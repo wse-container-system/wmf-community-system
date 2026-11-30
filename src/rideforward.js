@@ -18,7 +18,7 @@ const ACTS = [
 const CODE = "HWCS50ALL"; // 50% discount on RaceResult
 const PLAN = [
   ["07:00", "Community Ride and Yoga", "Community Ride (14 km) alongside the Hudayriyat Women's Series activities · Yoga at Colnago Caffè"],
-  ["08:30", "Ride It Forward presentation", "Presentation and distribution of items at Colnago Caffè"],
+  ["09:00", "Ride It Forward presentation", "Presentation and distribution of items at Colnago Caffè"],
 ];
 const planList = () => `<ol class="rif-plan">${PLAN.map(([tm, what, more]) => `<li><time>${tm}<small>am</small></time><div><b>${h(what)}</b>${more ? `<span>${h(more)}</span>` : ""}</div></li>`).join("")}</ol>`;
 const codeChip = () => `<span class="rif-code"><span>Code</span><b>${CODE}</b><button type="button" class="rif-copy" data-code="${CODE}" aria-label="Copy discount code">Copy</button></span>`;
