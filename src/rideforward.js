@@ -16,7 +16,11 @@ const ACTS = [
   { key: "yoga", name: "Yoga", tag: "", text: "A relaxed yoga session for everyone." },
 ];
 const CODE = "HWCS50ALL"; // 50% discount on RaceResult
-const PLAN = [["06:45", "Competitive races", ""], ["07:00", "Community rides", "Approximate start · Ride It Forward Ride · 14 km"]];
+const PLAN = [
+  ["07:00", "Community Ride and Yoga", "Community Ride (14 km) alongside the Hudayriyat Women's Series activities · Yoga at Colnago Caffè"],
+  ["08:30", "Ride It Forward presentation", "Presentation and distribution of items at Colnago Caffè"],
+];
+const planList = () => `<ol class="rif-plan">${PLAN.map(([tm, what, more]) => `<li><time>${tm}<small>am</small></time><div><b>${h(what)}</b>${more ? `<span>${h(more)}</span>` : ""}</div></li>`).join("")}</ol>`;
 const codeChip = () => `<span class="rif-code"><span>Code</span><b>${CODE}</b><button type="button" class="rif-copy" data-code="${CODE}" aria-label="Copy discount code">Copy</button></span>`;
 const COLLAB = "Hudayriyat Women's Cycling Race";
 /** Read the Dec 6 choices from a form: { acts: ["Community Ride", ...], rental } or null when nothing was picked. */
@@ -30,6 +34,7 @@ const dayNote = (d) => d ? `${d.acts.join(", ")} · Rental bike: ${d.rental ? "Y
 function dayPicker(v = {}, legend = "Which activities will you join?") {
   const keys = [].concat(v.day_act || []);
   return `<fieldset class="rif-pick"><legend>${h(legend)}</legend>
+    <div class="rif-agenda"><p class="rif-q">Approximate agenda</p>${planList()}</div>
     ${ACTS.map((a) => `<label class="check"><input type="checkbox" name="day_act" value="${a.key}" ${keys.includes(a.key) ? "checked" : ""}> <span><b>${h(a.name)}</b>${a.tag ? ` <span class="rif-pill">${h(a.tag)}</span>` : ""}</span></label>`).join("")}
     <p class="rif-q">Do you need a rental bike? <span class="hint">(Community Ride)</span></p>
     <div class="rif-yn"><label class="check"><input type="radio" name="rental" value="no" ${v.rental !== "yes" ? "checked" : ""}> <span>No, I have a bike</span></label>
@@ -194,9 +199,9 @@ module.exports = function rideForward(app, { need, page, actor, wrap, limit, qrP
       </div>
       <section class="rif-day" id="day"><div class="rif-day-head"><span class="rif-date" aria-hidden="true"><small>DEC</small>6</span><div>
         <p class="rif-kicker">${h(t.day_when)} · Presentation Day</p><h2>${h(t.day_title)}</h2><p>${para(t.day_text)}</p></div></div>
-        <div class="rif-panel"><h3>Itinerary</h3>
+        <div class="rif-panel"><h3>Approximate agenda</h3>
           <p class="rif-collab">In collaboration with <b>${h(COLLAB)}</b></p>
-          <ol class="rif-plan">${PLAN.map(([tm, what, more]) => `<li><time>${tm}<small>am</small></time><div><b>${h(what)}</b>${more ? `<span>${h(more)}</span>` : ""}</div></li>`).join("")}</ol></div>
+          ${planList()}</div>
         <div class="rif-panel"><h3>Activities to join</h3>
           <div class="rif-acts">${ACTS.map((x) => `<div class="rif-act"><div class="rif-act-top"><b>${h(x.name)}</b>${x.tag ? `<span class="rif-pill">${h(x.tag)}</span>` : ""}</div>
             <span>${h(x.text)}</span>
