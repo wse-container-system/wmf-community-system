@@ -552,7 +552,7 @@ test("cycling development hub", async (t) => {
     // event day: someone new gives name + mobile once; someone who donated just taps
     const fresh = client();
     const landDay = (await pub("/ride-it-forward")).text;
-    assert.match(landDay, /06:45[\s\S]*Competitive races[\s\S]*07:00[\s\S]*14 km or 29 km/);
+    assert.match(landDay, /Approximate agenda[\s\S]*07:00[\s\S]*Community Ride \(14 km\)[\s\S]*Colnago Caffè[\s\S]*08:30[\s\S]*distribution of items/);
     assert.match(landDay, /HWCS50ALL/); assert.match(landDay, /href="\/ride-it-forward\?join=yoga#rif-attend"/);
     assert.match((await pub("/ride-it-forward?join=yoga")).text, /value="yoga" checked/);
     assert.match(landDay, /my\.raceresult\.com\/423300\/registration/); assert.match(landDay, /booking\.bike\.rent/); assert.match(landDay, /50% off/);
