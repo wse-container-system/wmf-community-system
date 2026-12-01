@@ -633,6 +633,16 @@ test("cycling development hub", async (t) => {
     assert.match((await pub(`/f/${tok}`, { method: "POST", form: { q_rating: "4", q_again: "No", ["q_" + saved[2].id]: "3", ["q_" + saved[3].id]: "30 km" } })).text, /Thank you/);
     const sp2 = ok200(await admin(`/surveys/${sid}`), "survey results 2").text;
     assert.match(sp2, /How was the route\?/); assert.match(sp2, /30 km/); assert.match(sp2, /4\.5/);
+    // a grid question: statements × options, one pick per statement
+    const qs2 = [...saved.map((q) => ({ ...q })), { q: "How much do you agree?", type: "grid", options: ["Disagree", "Neutral", "Agree"], rows: ["The pace suited me", "I felt safe"], req: true }];
+    await admin(`/surveys/${sid}/questions`, { method: "POST", form: { questions: JSON.stringify(qs2) } });
+    const gq = (await pool.query("SELECT questions FROM surveys WHERE id = $1", [+sid])).rows[0].questions[4];
+    assert.deepEqual(gq.rows, ["The pace suited me", "I felt safe"]);
+    assert.match(ok200(await pub(`/f/${tok}`), "grid form").text, /class="qg-row"/);
+    assert.match((await pub(`/f/${tok}`, { method: "POST", form: { q_rating: "5", q_again: "Yes", [`q_${gq.id}_r0`]: "Agree" } })).text, /Please answer: How much do you agree/, "every statement needs an answer");
+    assert.match((await pub(`/f/${tok}`, { method: "POST", form: { q_rating: "5", q_again: "Yes", [`q_${gq.id}_r0`]: "Agree", [`q_${gq.id}_r1`]: "Neutral" } })).text, /Thank you/);
+    const sp3 = ok200(await admin(`/surveys/${sid}`), "grid results").text;
+    assert.match(sp3, /class="qg-res"/); assert.match(sp3, /I felt safe/);
     // newsletter photo: uploaded, public, in the email; delete + undo keeps it
     r = await admin("/newsletter/new", { method: "POST", form: { kind: "monthly", month: m } });
     const nid = r.location.split("/").pop();

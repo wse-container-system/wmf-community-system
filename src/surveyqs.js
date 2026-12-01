@@ -4,7 +4,8 @@
  * (star ratings, 1–10 scores, choices, written answers) and reading the answers back.
  * Used by the event follow-up surveys (src/surveys.js) and the end-of-season surveys (src/seasonsurvey.js).
  *
- * A question: { id, q, type, options?, req?, group?, other?, fixed? }
+ * A question: { id, q, type, options?, rows?, req?, group?, other?, fixed? }
+ *  - grid: rows are the statements, options the columns; the answer is { statement: option }
  *  - id stays the same when the wording changes, so answers and season comparisons keep matching
  *  - fixed: a built-in question whose type and options can't change (the wording can)
  */
@@ -17,9 +18,11 @@ const TYPES = {
   choice: "One choice",
   multi: "Several choices",
   scale: "Excellent … Poor",
+  grid: "Grid (statements × options)",
   text: "Written answer",
 };
-const HAS_OPTIONS = new Set(["choice", "multi", "scale"]);
+const HAS_OPTIONS = new Set(["choice", "multi", "scale", "grid"]);
+const LIKERT = ["Strongly disagree", "Disagree", "Neutral", "Agree", "Strongly agree"];
 const SCALE = ["Excellent", "Good", "Neutral", "Poor", "Didn't join"];
 const clean = (s) => String(s == null ? "" : s).replace(/\s+/g, " ").trim();
 
@@ -46,6 +49,11 @@ function parse(json, before = []) {
         if (q.type === "scale" && !q.options.length) q.options = SCALE;
         if (!q.options.length) return { err: `Add at least one option to “${q.q}”.` };
       }
+      if (q.type === "grid") {
+        const raw = Array.isArray(x.rows) ? x.rows : String(x.rows || "").split(/\r?\n/);
+        q.rows = [...new Set(raw.map((o) => clean(o).slice(0, 200)).filter(Boolean))].slice(0, 20);
+        if (!q.rows.length) return { err: `Add at least one statement to “${q.q}”.` };
+      }
       if (was && was.other && q.type === "multi") q.other = true;
       if (x.other && q.type === "multi") q.other = true;
     }
@@ -63,7 +71,7 @@ function editor({ questions, action, back, title, lead, answered = 0, extra = ""
       <a class="btn" href="${h(back)}">Back</a></div>
     ${answered ? `<p class="hint qe-warn">${answered} ${answered === 1 ? "person has" : "people have"} already answered. Rewording is fine. A question you remove keeps its answers but stops showing in the results.</p>` : ""}
     <form method="post" action="${h(action)}" class="form" id="qeForm">
-      <script type="application/json" id="qeData">${JSON.stringify({ questions, types: TYPES, scale: SCALE }).replace(/</g, "\\u003c")}</script>
+      <script type="application/json" id="qeData">${JSON.stringify({ questions, types: TYPES, scale: SCALE, likert: LIKERT }).replace(/</g, "\\u003c")}</script>
       <ol class="qe-list" id="qeList"></ol>
       <div class="qe-add"><span class="muted">Add a question</span>${Object.entries(TYPES).filter(([k]) => k !== "scale").map(([k, v]) => `<button class="btn tblbtn" type="button" data-add="${k}">+ ${h(v)}</button>`).join("")}</div>
       <input type="hidden" name="questions" id="qeOut">
@@ -88,6 +96,13 @@ function field(q, prefix = "q_") {
     return `<fieldset class="rate"><legend>${h(q.q)} <span class="hint">(choose any)</span></legend><div class="ss-checks">${q.options.map((o) => `<label class="check"><input type="checkbox" name="${h(name)}" value="${h(o)}"> <span>${h(o)}</span></label>`).join("")}
       ${q.other ? `<label>Other<input name="${h(name)}_other" maxlength="120"></label>` : ""}</div></fieldset>`;
   }
+  if (q.type === "grid") {
+    const cols = `grid-template-columns:minmax(120px,1.6fr) repeat(${q.options.length},minmax(0,1fr))`;
+    return `<fieldset class="rate qg"><legend>${h(q.q)}</legend><div class="qg-table" role="presentation">
+      <div class="qg-head" style="${cols}"><span></span>${q.options.map((o) => `<span>${h(o)}</span>`).join("")}</div>
+      ${q.rows.map((r, i) => `<div class="qg-row" role="radiogroup" aria-label="${h(r)}" style="${cols}"><span class="qg-st">${h(r)}</span>${q.options.map((o) =>
+        `<label class="qg-cell"><input type="radio" name="${h(name)}_r${i}" value="${h(o)}"${req}><span class="qg-dot" aria-hidden="true"></span><span class="qg-lbl">${h(o)}</span></label>`).join("")}</div>`).join("")}</div></fieldset>`;
+  }
   if (q.type === "scale") return `<div class="ss-grow"><span>${h(q.q)}</span><div class="rate-row sm">${q.options.map((o) => `<label><input type="radio" name="${h(name)}" value="${h(o)}"${req}><span>${h(o)}</span></label>`).join("")}</div></div>`;
   return `<label>${h(q.q)}<textarea name="${h(name)}" rows="3" maxlength="800"${req}></textarea></label>`;
 }
@@ -101,6 +116,11 @@ function read(q, body, prefix = "q_") {
     if (other) list.push(other);
     return list.length ? list : undefined;
   }
+  if (q.type === "grid") {
+    const out = {};
+    (q.rows || []).forEach((r, i) => { const x = body[prefix + q.id + "_r" + i]; if (q.options.includes(x)) out[r] = x; });
+    return Object.keys(out).length ? out : undefined;
+  }
   if (q.type === "choice" || q.type === "scale") return q.options.includes(v) ? v : undefined;
   if (q.type === "rating") return /^[1-5]$/.test(String(v)) ? String(v) : undefined;
   if (q.type === "rating10") return /^([1-9]|10)$/.test(String(v)) ? String(v) : undefined;
@@ -108,6 +128,6 @@ function read(q, body, prefix = "q_") {
   return t || undefined;
 }
 /** The required questions left unanswered. */
-const missing = (questions, answers) => questions.filter((q) => q.req && answers[q.id] === undefined);
+const missing = (questions, answers) => questions.filter((q) => q.req && (answers[q.id] === undefined || (q.type === "grid" && Object.keys(answers[q.id]).length < q.rows.length)));
 
-module.exports = { TYPES, SCALE, parse, editor, field, read, missing };
+module.exports = { TYPES, SCALE, LIKERT, parse, editor, field, read, missing };

@@ -90,6 +90,13 @@ function summarise(questions, rows) {
       out.avg = sc.length ? sc.reduce((a, x) => a + x, 0) / sc.length : null;
       out.rated = sc.length; out.notJoined = vals.length - sc.length;
       out.max = q.type === "rating10" ? 10 : 5;
+    } else if (q.type === "grid") {
+      // per statement: how many picked each option, and an average when the options run low → high (position 1…n)
+      out.grid = (q.rows || []).map((r) => {
+        const picks = vals.map((v) => (v && typeof v === "object" ? v[r] : null)).filter((x) => q.options.includes(x));
+        const counts = q.options.map((o) => picks.filter((x) => x === o).length);
+        return { row: r, n: picks.length, counts, avg: picks.length ? picks.reduce((a, x) => a + q.options.indexOf(x) + 1, 0) / picks.length : null };
+      });
     } else if (q.type === "text") {
       out.quotes = vals.map(clean).filter((v) => v.length > 2 && !/^(n\/?a|na|no|none|nope|-|\.+)$/i.test(v));
     } else {
@@ -308,6 +315,13 @@ function resultsHtml(questions, rows) {
       return `${head}<div class="hbar ss-r"><span class="hbar-l">${h(q.q)}</span><span class="hbar-t"><span style="width:${w}%;background:var(--s3)"></span></span>
         <span class="hbar-v"><b>${f1(q.avg)}</b><span class="muted"> / ${q.max}${q.notJoined ? ` · ${q.rated} joined` : ` · ${q.rated}`}</span></span></div>`;
     }
+    if (q.grid) {
+      const shade = (i) => `color-mix(in srgb, var(--s3) ${Math.round(25 + (75 * i) / Math.max(1, q.options.length - 1))}%, var(--surface))`;
+      return `${head}<div class="ss-q"><h4>${h(q.q)} <span class="muted">${q.n} answers</span></h4>
+        <div class="qg-legend">${q.options.map((o, i) => `<span><i style="background:${shade(i)}"></i>${h(o)}</span>`).join("")}</div>
+        ${q.grid.map((g) => `<div class="qg-res"><span class="qg-res-l">${h(g.row)}</span><span class="qg-stack">${g.counts.map((n, i) => (n ? `<i style="width:${(n / g.n) * 100}%;background:${shade(i)}" title="${h(q.options[i])}: ${n}"></i>` : "")).join("")}</span>
+          <span class="hbar-v">${g.n ? `${f1(g.avg)}<span class="muted"> / ${q.options.length}</span>` : "—"}</span></div>`).join("")}</div>`;
+    }
     if (q.counts) {
       const max = Math.max(1, ...q.counts.map((x) => x[1]));
       return `${head}<div class="ss-q"><h4>${h(q.q)} <span class="muted">${q.n} answers</span></h4>${q.counts.slice(0, 8).map(([k, n]) =>
@@ -476,7 +490,7 @@ module.exports = function seasonSurveys(app, { need, page, setFlash, actor, wrap
     if (!x || x.s.source !== "app") return res.redirect("/surveys/seasons");
     res.send(page(req, "Edit questions", Q.editor({ questions: x.s.questions, action: `/surveys/seasons/${x.s.id}/questions`, back: `/surveys/seasons/${x.s.id}`, title: `Questions: ${x.s.title}`, answered: x.rows.length,
       lead: "Reword, reorder, add or remove questions. Keep the wording of the core questions (organisation, coaches, how often, what held you back) close to before, so this season still compares with the others." }),
-    { active: "/surveys", wide: false, scripts: `<script src="/surveyedit.js"></script>` }));
+    { active: "/surveys", scripts: `<script src="/surveyedit.js"></script>` }));
   }));
   app.post("/surveys/seasons/:id/questions", STAFF, wrap(async (req, res) => {
     const x = await load(+req.params.id || 0);
