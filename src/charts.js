@@ -2,6 +2,9 @@
 /** Charts drawn on the server as inline SVG: no scripts, they print, and they follow the page theme. */
 const { h, nf } = require("./views");
 
+/** A small flag above a column or point that has a "what affected the numbers" note; hover or tap shows it, a click goes to the notes. */
+const mark = (cx, cy, text) => `<a href="#factors" class="pn-mark"><title>${h(text)}</title><circle cx="${cx.toFixed(1)}" cy="${Math.max(7, cy).toFixed(1)}" r="6.5"/><text x="${cx.toFixed(1)}" y="${(Math.max(7, cy) + 3.5).toFixed(1)}" text-anchor="middle">!</text></a>`;
+
 function niceMax(v) {
   if (v <= 5) return 5;
   const p = Math.pow(10, Math.floor(Math.log10(v))), n = v / p;
@@ -12,8 +15,8 @@ function niceMax(v) {
  * Column chart. series: [{ name, color, values[] }], stacked when more than one series and stacked=true.
  * The total sits above each column so the figures read without hovering.
  */
-function columns({ categories, series, stacked = true, height = 220, label = "Chart", short = (c) => c }) {
-  const W = Math.max(320, categories.length * 46 + 50), H = height, L = 34, B = 26, T = 18;
+function columns({ categories, series, stacked = true, height = 220, label = "Chart", short = (c) => c, marks = null }) {
+  const W = Math.max(320, categories.length * 46 + 50), H = height, L = 34, B = 26, T = marks && marks.some(Boolean) ? 34 : 18;
   const tot = categories.map((_, i) => stacked ? series.reduce((a, s) => a + (s.values[i] || 0), 0) : Math.max(...series.map((s) => s.values[i] || 0)));
   const max = niceMax(Math.max(1, ...tot)), ph = H - B - T, slot = (W - L) / Math.max(1, categories.length);
   const bw = Math.min(30, slot * 0.62) / (stacked ? 1 : series.length);
@@ -33,6 +36,7 @@ function columns({ categories, series, stacked = true, height = 220, label = "Ch
     });
     if (tot[i]) bars += `<text class="val" x="${cx}" y="${y(tot[i]) - 5}" text-anchor="middle">${nf(tot[i])}</text>`;
     bars += `<text x="${cx}" y="${H - 8}" text-anchor="middle">${h(short(c))}</text>`;
+    if (marks && marks[i]) bars += mark(cx, 8, marks[i]);
   });
   const legend = series.length > 1 ? `<div class="legend">${series.map((s) => `<span><i style="background:${s.color}"></i>${h(s.name)}</span>`).join("")}</div>` : "";
   return `${legend}<div class="tw"><svg class="svgchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${h(label)}" style="min-width:${Math.min(W, 640)}px;max-height:${H + 40}px"><line class="ax" x1="${L}" x2="${W}" y1="${y(0)}" y2="${y(0)}"/>${g}${bars}</svg></div>`;
@@ -65,8 +69,8 @@ function hbars2(items, { colorA, colorB, labelA, labelB, empty = "Nothing in thi
 }
 
 /** Line chart, one line per series (dashed lines tell series apart without colour). series: [{ name, color, values[], dash? }]. */
-function lines({ categories, series, height = 210, label = "Chart", short = (c) => c }) {
-  const W = Math.max(320, categories.length * 56 + 50), H = height, L = 34, B = 26, T = 16, R = 14;
+function lines({ categories, series, height = 210, label = "Chart", short = (c) => c, marks = null }) {
+  const W = Math.max(320, categories.length * 56 + 50), H = height, L = 34, B = 26, T = marks && marks.some(Boolean) ? 26 : 16, R = 14;
   const max = niceMax(Math.max(1, ...series.flatMap((s) => s.values.map((v) => v || 0))));
   const ph = H - B - T, x = (i) => L + (categories.length > 1 ? (i / (categories.length - 1)) * (W - L - R) : (W - L - R) / 2), y = (v) => T + ph - (v / max) * ph;
   let g = "";
@@ -77,7 +81,8 @@ function lines({ categories, series, height = 210, label = "Chart", short = (c) 
     return `<polyline fill="none" stroke="${s.color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" ${s.dash || dashes[j % 4] ? `stroke-dasharray="${s.dash || dashes[j % 4]}"` : ""} points="${pts}"/>`
       + s.values.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v || 0).toFixed(1)}" r="3.4" fill="${s.color}" stroke="var(--surface,#fff)" stroke-width="1.5"><title>${h(short(categories[i]))} · ${h(s.name)}: ${nf(v || 0)}</title></circle>`).join("");
   }).join("");
-  const labels = categories.map((c, i) => `<text x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="middle">${h(short(c))}</text>`).join("");
+  const labels = categories.map((c, i) => `<text x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="middle">${h(short(c))}</text>`
+    + (marks && marks[i] ? `<line class="pn-rule" x1="${x(i).toFixed(1)}" x2="${x(i).toFixed(1)}" y1="${T}" y2="${y(0)}"/>` + mark(x(i), 8, marks[i]) : "")).join("");
   const legend = series.length > 1 ? `<div class="legend">${series.map((s, j) => `<span><i class="line" style="background:${s.color}${dashes[j % 4] ? ";opacity:.85" : ""}"></i>${h(s.name)}</span>`).join("")}</div>` : "";
   return `${legend}<div class="tw"><svg class="svgchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${h(label)}" style="max-height:${H + 40}px"><line class="ax" x1="${L}" x2="${W}" y1="${y(0)}" y2="${y(0)}"/>${g}${ls}${labels}</svg></div>`;
 }
