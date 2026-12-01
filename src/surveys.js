@@ -96,7 +96,7 @@ module.exports = function surveys(app, { need, page, setFlash, actor, wrap, limi
 
   app.get("/surveys/questions", STAFF, wrap(async (req, res) => {
     res.send(page(req, "Survey questions", Q.editor({ questions: await defaultQuestions(), action: "/surveys/questions", back: "/surveys", title: "Questions for new event surveys",
-      lead: "Every new follow-up survey starts with these. Surveys already sent keep their own questions (open one and press Edit questions)." }), { active: "/surveys", wide: false, scripts: `<script src="/surveyedit.js"></script>` }));
+      lead: "Every new follow-up survey starts with these. Surveys already sent keep their own questions (open one and press Edit questions)." }), { active: "/surveys", scripts: `<script src="/surveyedit.js"></script>` }));
   }));
   app.post("/surveys/questions", STAFF, wrap(async (req, res) => {
     const p = Q.parse(req.body.questions, [...STANDARD, ...(await defaultQuestions())]);
@@ -164,7 +164,7 @@ module.exports = function surveys(app, { need, page, setFlash, actor, wrap, limi
     if (!s) return res.redirect("/surveys");
     res.send(page(req, "Edit questions", Q.editor({ questions: questionsOf(s), action: `/surveys/${s.id}/questions`, back: `/surveys/${s.id}`, title: `Questions: ${s.title}`, answered: s.n,
       extra: `<label class="check"><input type="checkbox" name="as_default" value="1"> <span>Also use these questions for new event surveys</span></label>` }),
-    { active: "/surveys", wide: false, scripts: `<script src="/surveyedit.js"></script>` }));
+    { active: "/surveys", scripts: `<script src="/surveyedit.js"></script>` }));
   }));
   app.post("/surveys/:id/questions", STAFF, wrap(async (req, res) => {
     const id = +req.params.id || 0;
