@@ -614,6 +614,14 @@ test("cycling development hub", async (t) => {
     await admin("/social", { method: "POST", form: { month: m, "whatsapp|Abu Dhabi": "110", "whatsapp|Dubai": "20", "strava|Abu Dhabi": "50" } });
     assert.ok((await pool.query("SELECT count(*)::int n FROM social_counts WHERE to_char(month,'YYYY-MM') = $1", [m])).rows[0].n >= 3);
     assert.equal((await pool.query("SELECT members FROM social_counts WHERE month = '2026-09-01' AND channel = 'whatsapp' AND city = 'Abu Dhabi'")).rows[0].members, 329, "the team's sheet is loaded at first start");
+    // a past month: the page opens it with ‹ previous month, saving and deleting work for it
+    const spast = ok200(await admin("/social?m=2025-01"), "past month").text;
+    assert.match(spast, /Numbers for <b>January 2025/); assert.match(spast, /href="\/social\?m=2024-12"/); assert.match(spast, /href="\/social\?m=2025-02"/);
+    await admin("/social", { method: "POST", form: { month: "2024-12", "whatsapp|Dubai": "7" } });
+    assert.equal((await pool.query("SELECT members FROM social_counts WHERE month = '2024-12-01' AND channel = 'whatsapp' AND city = 'Dubai'")).rows[0].members, 7);
+    assert.match(ok200(await admin("/social?m=2024-12"), "saved past month").text, /value="7"/);
+    await admin("/social/delete", { method: "POST", form: { month: "2024-12" } });
+    assert.equal((await pool.query("SELECT count(*)::int n FROM social_counts WHERE month = '2024-12-01'")).rows[0].n, 0, "month deleted");
     // undo: the social save can be put back; the flash carries the Undo button
     await admin("/social", { method: "POST", form: { month: m, "whatsapp|Abu Dhabi": "999" } });
     const sv = ok200(await admin(`/social?m=${m}`), "social after save").text;
