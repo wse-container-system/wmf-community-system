@@ -30,5 +30,14 @@
   // filters that apply as soon as they change
   document.addEventListener("change", function (e) {
     if (e.target.matches("[data-autosubmit]")) e.target.form.submit();
+    // Social growth: a month that has numbers opens them; an empty one keeps what is typed, so it can be saved (or moved) there
+    if (e.target.matches("[data-social-month]")) {
+      var v = e.target.value, saved = (e.target.getAttribute("data-saved") || "").split(","), f = e.target.form;
+      var from = f.querySelector("[name=from]").value;
+      if (v && v !== from && saved.indexOf(v) >= 0) { window.location = "/social?m=" + encodeURIComponent(v); return; }
+      var other = !!v && v !== from, move = f.querySelector("[data-social-move]"), note = f.querySelector("[data-social-note]");
+      if (move) move.hidden = !other;
+      if (note) note.hidden = !other || !!move;
+    }
   });
 })();
