@@ -4,12 +4,20 @@
  * The app never sends email itself. The recipient list contains only members who agreed to updates, and needs a password.
  */
 const bcrypt = require("bcryptjs");
+const crypto = require("crypto");
+const multer = require("multer");
+const U = require("./undo");
 const { pool, tx, audit } = require("./db");
 const R = require("./rules");
 const E = require("./engine");
 const { h, fmtDate } = require("./views");
 
 const H = E.helpers;
+// photos: made smaller in the browser before upload; served publicly from /nl/img/<token> so they show in the sent email
+const IMG = /^image\/(jpeg|png|gif|webp)$/;
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 14 } });
+const imgToken = () => crypto.randomBytes(12).toString("base64url");
+const TOKEN_RE = /^[\w-]{8,40}$/;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const monthName = (m) => MONTHS[+m.slice(5, 7) - 1] + " " + m.slice(0, 4);
@@ -74,8 +82,10 @@ async function draftEvent(activityId, base) {
 function renderEmail(n, base) {
   const esc = (s) => h(s).replace(/\n/g, "<br>");
   const btn = (t, u) => (t && /^https?:\/\//.test(u || "") ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:14px 0 4px"><tr><td style="border-radius:999px;background:#4a5bc4"><a href="${h(u)}" style="display:inline-block;padding:11px 22px;font:bold 15px Arial,sans-serif;color:#ffffff;text-decoration:none;border-radius:999px">${h(t)}</a></td></tr></table>` : "");
+  const pic = (t, alt, w) => (t && TOKEN_RE.test(t) ? `<img src="${h(base)}/nl/img/${h(t)}" width="${w}" alt="${h(alt || "")}" style="display:block;width:100%;max-width:${w}px;height:auto;border:0;border-radius:10px">` : "");
   const sec = (s) => `<tr><td style="padding:22px 32px 4px;font:15px/1.55 Arial,sans-serif;color:#3f4460">
-      <h2 style="margin:0 0 8px;font:bold 19px Arial,sans-serif;color:#14193a">${h(s.heading)}</h2><div>${esc(s.body)}</div>${btn(s.button_text, s.button_url)}</td></tr>`;
+      ${s.image ? `<div style="margin:0 0 14px">${pic(s.image, s.heading, 536)}</div>` : ""}${s.heading ? `<h2 style="margin:0 0 8px;font:bold 19px Arial,sans-serif;color:#14193a">${h(s.heading)}</h2>` : ""}<div>${esc(s.body)}</div>${btn(s.button_text, s.button_url)}</td></tr>`;
+  const hero = (n.options || {}).hero;
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${h(n.title)}</title></head>
 <body style="margin:0;padding:0;background:#fbf7f4">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fbf7f4"><tr><td align="center" style="padding:24px 12px">
@@ -83,8 +93,9 @@ function renderEmail(n, base) {
   <tr><td style="height:6px;background:#8299eb;background-image:linear-gradient(90deg,#6fd3b3,#8299eb,#d86a57)"></td></tr>
   <tr><td align="center" style="padding:26px 32px 6px"><img src="${h(base)}/brand/wmf-logo.png" width="260" alt="WMN Moving FWD" style="display:block;width:260px;max-width:80%;height:auto;border:0"></td></tr>
   <tr><td style="padding:10px 32px 0;font:bold 26px/1.15 Arial,sans-serif;color:#14193a;text-align:center">${h(n.title)}</td></tr>
+  ${hero && TOKEN_RE.test(hero) ? `<tr><td style="padding:18px 32px 0">${pic(hero, n.title, 536)}</td></tr>` : ""}
   ${n.intro ? `<tr><td style="padding:16px 32px 0;font:15px/1.55 Arial,sans-serif;color:#3f4460">${esc(n.intro)}</td></tr>` : ""}
-  ${(n.sections || []).filter((s) => s.heading || s.body).map(sec).join("")}
+  ${(n.sections || []).filter((s) => s.heading || s.body || s.image).map(sec).join("")}
   <tr><td style="padding:26px 32px 30px;font:13px/1.5 Arial,sans-serif;color:#5a5e76;border-top:1px solid #ece6e0">
     See you on the road!<br><b>The WMF team</b><br><br>
     <a href="${h(base)}/calendar" style="color:#4a5bc4">Calendar</a> · <a href="${h(base)}/events" style="color:#4a5bc4">Events</a> · <a href="${h(base)}/join" style="color:#4a5bc4">Register</a><br><br>
@@ -92,7 +103,7 @@ function renderEmail(n, base) {
 </table></td></tr></table></body></html>`;
 }
 
-module.exports = function newsletter(app, { need, page, setFlash, actor, user, wrap }) {
+module.exports = function newsletter(app, { need, page, setFlash, actor, user, wrap, limit }) {
   const STAFF = need("admin", "coordinator"), A = need("admin");
   const baseOf = (req) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
 
@@ -140,16 +151,25 @@ module.exports = function newsletter(app, { need, page, setFlash, actor, user, w
     if (!n) return res.redirect("/newsletter");
     const base = baseOf(req), a = await audience();
     const secs = [...n.sections, {}, {}].slice(0, Math.max(n.sections.length + 1, 3));
+    const photo = (name, tok, label) => `<div class="nl-photo" data-photo>
+        <img class="nl-thumb" alt="" ${tok && TOKEN_RE.test(tok) ? `src="/nl/img/${h(tok)}"` : "hidden"}>
+        <input type="hidden" name="${name}_keep" value="${h(tok || "")}">
+        <label class="btn tblbtn nl-pick">${tok ? "Change photo" : label}<input type="file" name="${name}_file" accept="image/*" class="sr"></label>
+        ${tok ? `<label class="check nl-rm"><input type="checkbox" name="${name}_rm" value="1"> <span>Remove photo</span></label>` : ""}</div>`;
+    const hero = (n.options || {}).hero;
     const isAdmin = user(req).role === "admin";
     res.send(page(req, n.title, `<div class="grid">
       <section class="card c6"><h2>Edit</h2>
-        <form class="form" method="post" action="/newsletter/${n.id}">
+        <form class="form" method="post" action="/newsletter/${n.id}" enctype="multipart/form-data" id="nlForm">
           <label>Title<input name="title" required maxlength="140" value="${h(n.title)}"></label>
+          <div class="nl-hero"><span class="nl-lbl">Main photo <span class="hint">(optional, shows under the title)</span></span>${photo("hero", hero, "Add main photo")}</div>
           <label>Opening<textarea name="intro" rows="4">${h(n.intro)}</textarea></label>
           ${secs.map((s, i) => `<fieldset style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;gap:8px"><legend style="font-weight:600;color:var(--ink-2);font-size:14px">Section ${i + 1}${s.heading ? "" : " (empty = left out)"}</legend>
+            ${photo("img_" + i, s.image, "Add a photo")}
             <input class="inp" name="heading_${i}" placeholder="Heading" value="${h(s.heading)}"><textarea class="inp" name="body_${i}" rows="5" placeholder="Text">${h(s.body)}</textarea>
             <div class="row2"><input class="inp" name="btext_${i}" placeholder="Button text (optional)" value="${h(s.button_text)}"><input class="inp" name="burl_${i}" placeholder="Button link https://…" value="${h(s.button_url)}"></div></fieldset>`).join("")}
           <input type="hidden" name="count" value="${secs.length}">
+          <p class="hint" id="nlPhotoMsg" style="margin:0">Photos are made smaller before upload and appear in the email for everyone who opens it.</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary">Save</button><button class="btn" name="add" value="1">Save and add a section</button></div>
         </form>
         <form method="post" action="/newsletter/${n.id}/delete" style="margin-top:12px"><button class="btn danger">Delete draft</button></form></section>
@@ -170,23 +190,63 @@ module.exports = function newsletter(app, { need, page, setFlash, actor, user, w
       </section>
       <section class="card c12"><h2>Preview</h2><div id="email-preview" style="border:1px solid var(--line);border-radius:12px;overflow:hidden">${renderEmail(n, base).replace(/^[\s\S]*<body[^>]*>/, "").replace(/<\/body>[\s\S]*$/, "")}</div>
         <template id="email-html">${h(renderEmail(n, base))}</template></section>
-    </div>`, { active: "/newsletter", scripts: `<script src="/newsletter.js"></script>` }));
+    </div>`, { active: "/newsletter", scripts: `<script src="/newsletter.js"></script><script src="/nlphotos.js"></script>` }));
   }));
 
-  app.post("/newsletter/:id", STAFF, wrap(async (req, res) => {
+  app.post("/newsletter/:id", STAFF, upload.any(), wrap(async (req, res) => {
+    const id = +req.params.id || 0;
+    const n = (await pool.query("SELECT * FROM newsletters WHERE id = $1", [id])).rows[0];
+    if (!n) return res.redirect("/newsletter");
     const b = req.body, count = Math.min(12, +b.count || 0), sections = [];
-    for (let i = 0; i < count; i++) {
-      const s = { heading: R.clean(b["heading_" + i]), body: String(b["body_" + i] || "").replace(/\r/g, "").trim(), button_text: R.clean(b["btext_" + i]), button_url: R.clean(b["burl_" + i]) };
-      if (s.button_url && !/^https?:\/\//.test(s.button_url)) s.button_url = "";
-      if (s.heading || s.body) sections.push(s);
-    }
-    if (b.add) sections.push({ heading: "New section", body: "" });
-    await pool.query("UPDATE newsletters SET title = $2, intro = $3, sections = $4, updated_at = now() WHERE id = $1",
-      [+req.params.id, R.clean(b.title) || "WMF newsletter", String(b.intro || "").replace(/\r/g, "").trim(), JSON.stringify(sections)]);
-    setFlash(req, "ok", "Saved.");
-    res.redirect("/newsletter/" + +req.params.id);
+    const files = new Map((req.files || []).filter((f) => IMG.test(f.mimetype)).map((f) => [f.fieldname, f]));
+    const skipped = (req.files || []).length - files.size;
+    const uid = await tx(async (c) => {
+      const w = await U.watch(c, [["newsletters", "id = $1", [id]]]);
+      // the photo for one slot: a new upload, else the one it had (unless removed)
+      const photoOf = async (name) => {
+        const f = files.get(name + "_file");
+        if (f) {
+          const t = imgToken();
+          await c.query("INSERT INTO newsletter_images (token, newsletter_id, mime, data, bytes, created_by) VALUES ($1,$2,$3,$4,$5,$6)", [t, id, f.mimetype, f.buffer, f.size, actor(req)]);
+          return t;
+        }
+        const keep = String(b[name + "_keep"] || "");
+        return !b[name + "_rm"] && TOKEN_RE.test(keep) ? keep : null;
+      };
+      for (let i = 0; i < count; i++) {
+        const s = { heading: R.clean(b["heading_" + i]), body: String(b["body_" + i] || "").replace(/\r/g, "").trim(), button_text: R.clean(b["btext_" + i]), button_url: R.clean(b["burl_" + i]) };
+        if (s.button_url && !/^https?:\/\//.test(s.button_url)) s.button_url = "";
+        const img = await photoOf("img_" + i);
+        if (img) s.image = img;
+        if (s.heading || s.body || s.image) sections.push(s);
+      }
+      if (b.add) sections.push({ heading: "New section", body: "" });
+      const options = { ...(n.options || {}) };
+      const hero = await photoOf("hero");
+      if (hero) options.hero = hero; else delete options.hero;
+      await c.query("UPDATE newsletters SET title = $2, intro = $3, sections = $4, options = $5, updated_at = now() WHERE id = $1",
+        [id, R.clean(b.title) || "WMF newsletter", String(b.intro || "").replace(/\r/g, "").trim(), JSON.stringify(sections), JSON.stringify(options)]);
+      return U.save(c, actor(req), `Newsletter “${R.clean(b.title) || n.title}” edited`, w);
+    });
+    setFlash(req, skipped ? "err" : "ok", skipped ? `Saved, but ${skipped} file${skipped > 1 ? "s were" : " was"} not a photo (use JPG or PNG).` : "Saved.", uid);
+    res.redirect("/newsletter/" + id);
   }));
-  app.post("/newsletter/:id/delete", STAFF, wrap(async (req, res) => { await pool.query("DELETE FROM newsletters WHERE id = $1", [+req.params.id]); setFlash(req, "ok", "Draft deleted."); res.redirect("/newsletter"); }));
+  app.post("/newsletter/:id/delete", STAFF, wrap(async (req, res) => {
+    const id = +req.params.id || 0;
+    const uid = await tx(async (c) => {
+      const w = await U.watch(c, [["newsletters", "id = $1", [id]], ["newsletter_images", "newsletter_id = $1", [id]]]);
+      const n = (await c.query("DELETE FROM newsletters WHERE id = $1 RETURNING title", [id])).rows[0];
+      return n ? U.save(c, actor(req), `Newsletter “${n.title}” deleted`, w) : null;
+    });
+    setFlash(req, "ok", "Draft deleted.", uid); res.redirect("/newsletter");
+  }));
+  // photos are public: they have to load in the inbox of everyone who gets the email
+  app.get("/nl/img/:token", limit("nlimg", 600, 60e3), wrap(async (req, res) => {
+    const t = String(req.params.token || "");
+    const p = TOKEN_RE.test(t) ? (await pool.query("SELECT mime, data FROM newsletter_images WHERE token = $1", [t])).rows[0] : null;
+    if (!p) return res.status(404).send("Not found");
+    res.set({ "Content-Type": p.mime, "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff" }).send(p.data);
+  }));
   app.get("/newsletter/:id/email.html", STAFF, wrap(async (req, res) => {
     const n = (await pool.query("SELECT * FROM newsletters WHERE id = $1", [+req.params.id || 0])).rows[0];
     if (!n) return res.status(404).send("Not found");

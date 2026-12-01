@@ -84,12 +84,12 @@ function need(...roles) {
 }
 const STAFF = ["admin", "coordinator"];
 const takeFlash = (req) => { const f = req.session.flash; delete req.session.flash; return f; };
-const setFlash = (req, type, text) => { req.session.flash = { type, text }; };
+const setFlash = (req, type, text, undo) => { req.session.flash = { type, text, ...(undo ? { undo } : {}) }; };
 // shared links (management, marketing, Dubai lead, surveys) always look the way their audience sees them: no hub menus, even for someone signed in
 const SHARED = /^\/(g|m|mk|l|f|fs|ride|shop)\//;
 const page = (req, title, body, opts = {}) => SHARED.test(req.path)
   ? layout(title, body, { user: null, flash: takeFlash(req), brandTitle: true, ...opts })
-  : layout(title, body, { user: user(req), flash: takeFlash(req), path: req.path, ...opts });
+  : layout(title, body, { user: user(req), flash: takeFlash(req), path: req.path, here: req.originalUrl, ...opts });
 
 // ======================= sign in =======================
 app.get("/login", (req, res) => {
@@ -739,7 +739,8 @@ require("./racewatch")(app, { need, page, setFlash, actor, user, wrap });
 require("./dupes")(app, { need, page, setFlash, actor, user, wrap });
 require("./activations")(app, { need, page, setFlash, actor, user, wrap });
 require("./overview")(app, { need, page, setFlash, actor, user, wrap });
-require("./newsletter")(app, { need, page, setFlash, actor, user, wrap });
+require("./newsletter")(app, { need, page, setFlash, actor, user, wrap, limit });
+require("./undo").routes(app, { need, page, setFlash, actor, user, wrap });
 require("./seasonsurvey")(app, { need, page, setFlash, actor, user, wrap, limit });
 require("./surveys")(app, { need, page, setFlash, actor, user, wrap, limit });
 require("./social")(app, { need, page, setFlash, actor, user, wrap });

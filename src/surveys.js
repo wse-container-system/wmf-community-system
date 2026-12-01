@@ -9,8 +9,25 @@ const { pool, tx, audit } = require("./db");
 const R = require("./rules");
 const { h, fmtDate } = require("./views");
 const { syncHeldEvents } = require("./activations");
+const Q = require("./surveyqs");
+const U = require("./undo");
 
 const AGAIN = ["Yes", "Maybe", "No"];
+/** The five standard questions. Their answers have their own columns, so their type is fixed; added questions go in answers. */
+const STANDARD = [
+  { id: "rating", q: "Overall, how was it?", type: "rating", req: true, fixed: true },
+  { id: "again", q: "Would you join another WMF ride or event?", type: "choice", options: AGAIN, req: true, fixed: true },
+  { id: "first_time", q: "Was this your first WMF event?", type: "choice", options: ["Yes", "No"], fixed: true },
+  { id: "liked", q: "What did you enjoy most?", type: "text", fixed: true },
+  { id: "improve", q: "What could we do better?", type: "text", fixed: true },
+];
+const BUILTIN = new Set(STANDARD.map((q) => q.id));
+/** The questions new event surveys start with (staff can change them on /surveys/questions). */
+async function defaultQuestions() {
+  const r = (await pool.query("SELECT value FROM settings WHERE key = 'eventSurveyQuestions'")).rows[0];
+  return r && Array.isArray(r.value) && r.value.length ? r.value : STANDARD;
+}
+const questionsOf = (s) => (Array.isArray(s.questions) && s.questions.length ? s.questions : STANDARD);
 const baseOf = (req) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
 const token = () => crypto.randomBytes(9).toString("base64url");
 
@@ -55,7 +72,7 @@ module.exports = function surveys(app, { need, page, setFlash, actor, wrap, limi
         ${acts.length ? `<form class="form" method="post" action="/surveys">
           <label>Event<select name="activation_id" required>${acts.map((a) => `<option value="${a.id}" ${pre && a.activity_id === pre ? "selected" : ""}>${h(a.title)} · ${when(a)}</option>`).join("")}</select></label>
           <button class="btn primary">Create the survey link</button></form>` : `<p class="muted">Every event of the last six months already has a survey. Events move to <a href="/activations">Activations</a> once their date has passed.</p>`}
-        <p class="hint" style="margin-top:10px">The questions: how was it (1–5), would you join again, was it your first WMF event, what did you enjoy, what could be better.</p></section>
+        <p class="hint" style="margin-top:10px">The questions: ${h((await defaultQuestions()).map((q) => q.q.replace(/[?.]$/, "")).join(" · "))}. <a href="/surveys/questions">Edit the questions</a></p></section>
       <section class="card c7"><h2>Surveys</h2>
         <div class="tw"><table><thead><tr><th>Event</th><th class="n">Answers</th><th class="n">Rating</th><th>Status</th></tr></thead><tbody>
         ${list.map((s) => `<tr><td><a href="/surveys/${s.id}"><b>${h(s.act_title || s.title)}</b></a><br><span class="muted">${s.event_date || s.month ? when(s) : ""}</span></td>
@@ -69,14 +86,30 @@ module.exports = function surveys(app, { need, page, setFlash, actor, wrap, limi
     const id = await tx(async (c) => {
       const ex = (await c.query("SELECT id FROM surveys WHERE activation_id = $1", [a.id])).rows[0];
       if (ex) return ex.id;
-      const sid = (await c.query("INSERT INTO surveys (token, activity_id, activation_id, title, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING id",
-        [token(), a.activity_id, a.id, a.title, actor(req)])).rows[0].id;
+      const sid = (await c.query("INSERT INTO surveys (token, activity_id, activation_id, title, created_by, questions) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id",
+        [token(), a.activity_id, a.id, a.title, actor(req), JSON.stringify(await defaultQuestions())])).rows[0].id;
       await audit(c, actor(req), "survey.create", "survey", String(sid), null, { activation: a.id, title: a.title });
       return sid;
     });
     res.redirect("/surveys/" + id);
   }));
 
+  app.get("/surveys/questions", STAFF, wrap(async (req, res) => {
+    res.send(page(req, "Survey questions", Q.editor({ questions: await defaultQuestions(), action: "/surveys/questions", back: "/surveys", title: "Questions for new event surveys",
+      lead: "Every new follow-up survey starts with these. Surveys already sent keep their own questions (open one and press Edit questions)." }), { active: "/surveys", wide: false, scripts: `<script src="/surveyedit.js"></script>` }));
+  }));
+  app.post("/surveys/questions", STAFF, wrap(async (req, res) => {
+    const p = Q.parse(req.body.questions, [...STANDARD, ...(await defaultQuestions())]);
+    if (p.err) { setFlash(req, "err", p.err); return res.redirect("/surveys/questions"); }
+    const uid = await tx(async (c) => {
+      const w = await U.watch(c, [["settings", "key = $1", ["eventSurveyQuestions"]]]);
+      await c.query("INSERT INTO settings (key, value) VALUES ('eventSurveyQuestions', $1) ON CONFLICT (key) DO UPDATE SET value = $1", [JSON.stringify(p.questions)]);
+      await audit(c, actor(req), "survey.defaultQuestions", "settings", "eventSurveyQuestions", null, p.questions);
+      return U.save(c, actor(req), "Questions for new event surveys changed", w);
+    });
+    setFlash(req, "ok", "Saved. New event surveys start with these questions.", uid);
+    res.redirect("/surveys");
+  }));
   app.get("/surveys/:id", STAFF, wrap(async (req, res) => {
     const s = (await pool.query("SELECT s.*, a.event_date, a.month, a.participants FROM surveys s LEFT JOIN activations a ON a.id = s.activation_id WHERE s.id = $1", [+req.params.id || 0])).rows[0];
     if (!s) return res.redirect("/surveys");
@@ -92,9 +125,11 @@ module.exports = function surveys(app, { need, page, setFlash, actor, wrap, limi
     const r = await results([s.id]);
     const pct = (n) => (r.n ? Math.round((n / r.n) * 100) + "%" : "—");
     const maxD = Math.max(1, ...r.dist);
+    const extra = questionsOf(s).filter((q) => !BUILTIN.has(q.id));
+    const extraRows = extra.length ? (await pool.query("SELECT coalesce(answers, '{}'::jsonb) AS answers FROM survey_responses WHERE survey_id = $1", [s.id])).rows : [];
     res.send(page(req, "Survey", `<div class="grid">
       <section class="card c7"><div class="card-head"><div><h2>${h(s.title)}</h2><p class="lead">Follow-up survey${s.event_date ? " · event on " + fmtDate(s.event_date) : ""} · ${s.open ? "open for answers" : "closed"}</p></div>
-          <form method="post" action="/surveys/${s.id}/toggle"><button class="btn">${s.open ? "Close the survey" : "Open again"}</button></form></div>
+          <div class="toolbar" style="margin:0"><a class="btn" href="/surveys/${s.id}/questions">Edit questions</a><form method="post" action="/surveys/${s.id}/toggle" style="margin:0"><button class="btn">${s.open ? "Close the survey" : "Open again"}</button></form></div></div>
         <div class="tiles" style="margin:4px 0 14px">
           <div class="tile"><span class="lbl">Answers</span><span class="val">${r.n}</span><span class="note">${to.length ? `from ${to.length} ${came.length ? "who came" : "who signed up"}` : ""}</span></div>
           <div class="tile"><span class="lbl">Average rating</span><span class="val">${r.avg ? r.avg.toFixed(1) : "—"}</span><span class="note">out of 5</span></div>
@@ -102,7 +137,8 @@ module.exports = function surveys(app, { need, page, setFlash, actor, wrap, limi
           <div class="tile"><span class="lbl">First WMF event</span><span class="val">${r.first}</span></div></div>
         ${r.n ? `<div class="hbars" aria-label="Ratings">${[5, 4, 3, 2, 1].map((k) => `<div class="hbar"><span class="hbar-l">${"★".repeat(k)}</span><span class="hbar-t"><span style="width:${(r.dist[k - 1] / maxD) * 100}%;background:var(--s3)"></span></span><span class="hbar-v">${r.dist[k - 1]}</span></div>`).join("")}</div>
           <div class="grid" style="margin-top:12px"><div class="c6"><h3>What they enjoyed</h3><ul class="quotes">${r.liked.slice(0, 12).map((t) => `<li>${h(t)}</li>`).join("") || '<li class="muted">—</li>'}</ul></div>
-            <div class="c6"><h3>What could be better</h3><ul class="quotes">${r.improve.slice(0, 12).map((t) => `<li>${h(t)}</li>`).join("") || '<li class="muted">—</li>'}</ul></div></div>` : `<p class="muted">No answers yet. Send the link from the panel on the right.</p>`}
+            <div class="c6"><h3>What could be better</h3><ul class="quotes">${r.improve.slice(0, 12).map((t) => `<li>${h(t)}</li>`).join("") || '<li class="muted">—</li>'}</ul></div></div>
+          ${extra.length ? `<div class="ss-extra" style="margin-top:14px">${require("./seasonsurvey").resultsHtml(extra, extraRows)}</div>` : ""}` : `<p class="muted">No answers yet. Send the link from the panel on the right.</p>`}
       </section>
       <section class="card c5"><h2>Send it</h2>
         <div class="sc-row"><input class="inp" value="${h(link)}" readonly aria-label="Survey link"><button class="btn" type="button" data-copy="${h(link)}">Copy</button></div>
@@ -122,18 +158,37 @@ module.exports = function surveys(app, { need, page, setFlash, actor, wrap, limi
     res.redirect("/surveys/" + (+req.params.id || ""));
   }));
 
+  // ---------- questions: one survey, or the set new surveys start with ----------
+  app.get("/surveys/:id/questions", STAFF, wrap(async (req, res) => {
+    const s = (await pool.query("SELECT s.*, (SELECT count(*)::int FROM survey_responses r WHERE r.survey_id = s.id) AS n FROM surveys s WHERE s.id = $1", [+req.params.id || 0])).rows[0];
+    if (!s) return res.redirect("/surveys");
+    res.send(page(req, "Edit questions", Q.editor({ questions: questionsOf(s), action: `/surveys/${s.id}/questions`, back: `/surveys/${s.id}`, title: `Questions: ${s.title}`, answered: s.n,
+      extra: `<label class="check"><input type="checkbox" name="as_default" value="1"> <span>Also use these questions for new event surveys</span></label>` }),
+    { active: "/surveys", wide: false, scripts: `<script src="/surveyedit.js"></script>` }));
+  }));
+  app.post("/surveys/:id/questions", STAFF, wrap(async (req, res) => {
+    const id = +req.params.id || 0;
+    const s = (await pool.query("SELECT * FROM surveys WHERE id = $1", [id])).rows[0];
+    if (!s) return res.redirect("/surveys");
+    const p = Q.parse(req.body.questions, [...STANDARD, ...questionsOf(s)]);
+    if (p.err) { setFlash(req, "err", p.err); return res.redirect(`/surveys/${id}/questions`); }
+    const uid = await tx(async (c) => {
+      const w = await U.watch(c, [["surveys", "id = $1", [id]], ...(req.body.as_default ? [["settings", "key = $1", ["eventSurveyQuestions"]]] : [])]);
+      await c.query("UPDATE surveys SET questions = $2 WHERE id = $1", [id, JSON.stringify(p.questions)]);
+      if (req.body.as_default) await c.query("INSERT INTO settings (key, value) VALUES ('eventSurveyQuestions', $1) ON CONFLICT (key) DO UPDATE SET value = $1", [JSON.stringify(p.questions)]);
+      await audit(c, actor(req), "survey.questions", "survey", String(id), questionsOf(s), p.questions);
+      return U.save(c, actor(req), `Questions of “${s.title}” changed`, w);
+    });
+    setFlash(req, "ok", "Questions saved. The survey link shows them straight away.", uid);
+    res.redirect("/surveys/" + id);
+  }));
+
   // ---------- public: answering ----------
   const byToken = async (t) => (await pool.query("SELECT * FROM surveys WHERE token = $1", [String(t || "").slice(0, 40)])).rows[0];
-  const stars = [1, 2, 3, 4, 5];
   const formHtml = (s, err) => `<section class="card"><h2>How was ${h(s.title)}?</h2><p class="lead">Thank you for joining WMN Moving FWD. Your answers help us plan the next rides and events. Under a minute.</p>
     ${err ? `<div class="flash err" role="alert">${h(err)}</div>` : ""}
     <form class="form" method="post">
-      <fieldset class="rate"><legend>Overall, how was it?</legend><div class="rate-row">${stars.map((k) => `<label><input type="radio" name="rating" value="${k}" required><span>${k}</span></label>`).join("")}</div>
-        <div class="rate-ends"><span>Not good</span><span>Excellent</span></div></fieldset>
-      <fieldset class="rate"><legend>Would you join another WMF ride or event?</legend><div class="rate-row">${AGAIN.map((a) => `<label><input type="radio" name="again" value="${a}" required><span>${a}</span></label>`).join("")}</div></fieldset>
-      <fieldset class="rate"><legend>Was this your first WMF event?</legend><div class="rate-row">${["Yes", "No"].map((a) => `<label><input type="radio" name="first_time" value="${a}"><span>${a}</span></label>`).join("")}</div></fieldset>
-      <label>What did you enjoy most?<textarea name="liked" rows="3" maxlength="600"></textarea></label>
-      <label>What could we do better?<textarea name="improve" rows="3" maxlength="600"></textarea></label>
+      ${questionsOf(s).map((q) => Q.field(q)).join("")}
       <label>Your name <span class="hint">(optional)</span><input name="name" maxlength="80" autocomplete="name"></label>
       <input name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-5000px" aria-hidden="true">
       <button class="btn primary big">Send</button></form></section>`;
@@ -146,14 +201,21 @@ module.exports = function surveys(app, { need, page, setFlash, actor, wrap, limi
     const s = await byToken(req.params.token), b = req.body || {};
     if (!s || !s.open) return res.redirect("/f/" + encodeURIComponent(req.params.token));
     if (b.website) return res.redirect("/calendar");
-    const rating = +b.rating;
-    if (!(rating >= 1 && rating <= 5) || !AGAIN.includes(b.again)) return res.send(page(req, "Survey", formHtml(s, "Please choose a rating and whether you'd join again."), { wide: false }));
-    const txt = (v) => String(v || "").replace(/\r/g, "").trim().slice(0, 600) || null;
-    await pool.query("INSERT INTO survey_responses (survey_id, rating, again, first_time, liked, improve, name) VALUES ($1,$2,$3,$4,$5,$6,$7)",
-      [s.id, rating, b.again, ["Yes", "No"].includes(b.first_time) ? b.first_time : null, txt(b.liked), txt(b.improve), R.clean(b.name).slice(0, 80) || null]);
+    const qs = questionsOf(s), ans = {};
+    const body = { ...b };
+    for (const id of BUILTIN) if (body["q_" + id] === undefined && b[id] !== undefined) body["q_" + id] = b[id]; // a form opened before the questions became editable
+    for (const q of qs) { const v = Q.read(q, body); if (v !== undefined) ans[q.id] = v; }
+    const miss = Q.missing(qs, ans);
+    if (miss.length) return res.send(page(req, "Survey", formHtml(s, `Please answer: ${miss.map((q) => q.q).join(" · ")}`), { wide: false }));
+    if (!Object.keys(ans).length) return res.send(page(req, "Survey", formHtml(s, "Please answer at least one question."), { wide: false }));
+    const own = Object.fromEntries(Object.entries(ans).filter(([k]) => !BUILTIN.has(k)));
+    await pool.query("INSERT INTO survey_responses (survey_id, rating, again, first_time, liked, improve, name, answers) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+      [s.id, ans.rating ? +ans.rating : null, ans.again || null, ans.first_time || null, ans.liked || null, ans.improve || null, R.clean(b.name).slice(0, 80) || null,
+        Object.keys(own).length ? JSON.stringify(own) : null]);
     res.send(page(req, "Thank you", `<section class="card" style="display:grid;gap:10px"><h2>Thank you!</h2><p class="lead">Your feedback goes straight to the WMF team.</p>
       <p><a class="btn primary" href="/calendar">See upcoming rides and events</a></p></section>`, { wide: false }));
   }));
 };
 module.exports.results = results;
 module.exports.periodResults = periodResults;
+module.exports.STANDARD = STANDARD;

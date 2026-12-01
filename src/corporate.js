@@ -1,4 +1,5 @@
 "use strict";
+const U = require("./undo");
 /** Corporate Cycling Programme pages: dashboard, attendance, events, participants, QR check-in, scanner, reports and exports. */
 const multer = require("multer");
 const crypto = require("crypto");
@@ -342,8 +343,12 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
   }));
   app.post("/corporate/session/:id/delete", A, wrap(async (req, res) => {
     const L = await loadSession(req, req.params.id); if (!L) return res.redirect("/corporate");
-    await tx(async (c) => { await c.query("DELETE FROM corp_sessions WHERE id = $1", [L.s.id]); await audit(c, actor(req), "corp.session.delete", "corp_session", String(L.s.id), L.s, null); });
-    setFlash(req, "ok", "Session deleted.");
+    const uid = await tx(async (c) => {
+      const w = await U.watch(c, [["corp_sessions", "id = $1", [L.s.id]], ["corp_attendance", "session_id = $1", [L.s.id]]]);
+      await c.query("DELETE FROM corp_sessions WHERE id = $1", [L.s.id]); await audit(c, actor(req), "corp.session.delete", "corp_session", String(L.s.id), L.s, null);
+      return U.save(c, actor(req), `Session of ${L.s.session_date || ""} deleted`.replace(" of  ", " "), w);
+    });
+    setFlash(req, "ok", "Session deleted.", uid);
     const back = String((req.body || {}).back || "");
     res.redirect(back.startsWith("/corporate/") ? back : "/corporate/attendance?company=" + L.co.code);
   }));
@@ -668,12 +673,14 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
   }));
   app.post("/corporate/participants/:pid/delete", A, wrap(async (req, res) => {
     const L = await loadParticipant(req); if (!L) return res.redirect("/corporate/participants");
-    await tx(async (c) => {
+    const uid = await tx(async (c) => {
+      const w = await U.watch(c, [["corp_participants", "id = $1", [L.p.id]], ...["corp_attendance", "corp_points", "corp_season_members"].map((t) => [t, "participant_id = $1", [L.p.id]])]);
       const n = (await c.query("SELECT count(*)::int n FROM corp_attendance WHERE participant_id = $1", [L.p.id])).rows[0].n;
       await c.query("DELETE FROM corp_participants WHERE id = $1", [L.p.id]); // their attendance goes with them
       await audit(c, actor(req), "corp.participant.delete", "corp_participant", L.p.pid, L.p, { sessionsRemoved: n });
+      return U.save(c, actor(req), `${L.p.full_name} (${L.p.pid}) deleted`, w);
     });
-    setFlash(req, "ok", `${L.p.full_name} (${L.p.pid}) deleted.`);
+    setFlash(req, "ok", `${L.p.full_name} (${L.p.pid}) deleted.`, uid);
     res.redirect("/corporate/participants?company=" + L.co.code);
   }));
   app.post("/corporate/participants/:pid/merge", A, wrap(async (req, res) => {

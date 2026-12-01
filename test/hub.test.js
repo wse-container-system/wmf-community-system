@@ -614,6 +614,42 @@ test("cycling development hub", async (t) => {
     await admin("/social", { method: "POST", form: { month: m, "whatsapp|Abu Dhabi": "110", "whatsapp|Dubai": "20", "strava|Abu Dhabi": "50" } });
     assert.ok((await pool.query("SELECT count(*)::int n FROM social_counts WHERE to_char(month,'YYYY-MM') = $1", [m])).rows[0].n >= 3);
     assert.equal((await pool.query("SELECT members FROM social_counts WHERE month = '2026-09-01' AND channel = 'whatsapp' AND city = 'Abu Dhabi'")).rows[0].members, 329, "the team's sheet is loaded at first start");
+    // undo: the social save can be put back; the flash carries the Undo button
+    await admin("/social", { method: "POST", form: { month: m, "whatsapp|Abu Dhabi": "999" } });
+    const sv = ok200(await admin(`/social?m=${m}`), "social after save").text;
+    const uid = /action="\/undo\/(\d+)"/.exec(sv)[1];
+    await admin(`/undo/${uid}`, { method: "POST", form: { back: "/social" } });
+    assert.equal((await pool.query("SELECT members FROM social_counts WHERE month = $1::date AND channel = 'whatsapp' AND city = 'Abu Dhabi'", [m + "-01"])).rows[0].members, 110, "undo restores the old number");
+    assert.ok((await pool.query("SELECT count(*)::int n FROM social_counts WHERE month = $1::date", [m + "-01"])).rows[0].n >= 3, "undo brings back deleted counts");
+    assert.match(ok200(await admin("/undo"), "undo page").text, /Social numbers for .* saved/);
+    // survey questions: add a star rating and a choice, answer, see results; old answers still count
+    const qs = [{ id: "rating", q: "How was it overall?", type: "rating", req: true }, { id: "again", q: "Again?", type: "choice" }, { q: "How was the route?", type: "rating" }, { q: "Distance", type: "choice", options: ["14 km", "30 km"] }];
+    r = await admin(`/surveys/${sid}/questions`, { method: "POST", form: { questions: JSON.stringify(qs) } });
+    const saved = (await pool.query("SELECT questions FROM surveys WHERE id = $1", [+sid])).rows[0].questions;
+    assert.equal(saved.length, 4); assert.deepEqual(saved[1].options, ["Yes", "Maybe", "No"], "built-in options stay"); assert.equal(saved[0].q, "How was it overall?");
+    const form = ok200(await pub(`/f/${tok}`), "edited form").text;
+    assert.match(form, /How was the route\?/); assert.match(form, /class="stars"/); assert.doesNotMatch(form, /What did you enjoy most/);
+    assert.match((await pub(`/f/${tok}`, { method: "POST", form: { q_again: "Yes" } })).text, /Please answer: How was it overall/);
+    assert.match((await pub(`/f/${tok}`, { method: "POST", form: { q_rating: "4", q_again: "No", ["q_" + saved[2].id]: "3", ["q_" + saved[3].id]: "30 km" } })).text, /Thank you/);
+    const sp2 = ok200(await admin(`/surveys/${sid}`), "survey results 2").text;
+    assert.match(sp2, /How was the route\?/); assert.match(sp2, /30 km/); assert.match(sp2, /4\.5/);
+    // newsletter photo: uploaded, public, in the email; delete + undo keeps it
+    r = await admin("/newsletter/new", { method: "POST", form: { kind: "monthly", month: m } });
+    const nid = r.location.split("/").pop();
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    const fd = new FormData();
+    for (const [k, v] of Object.entries({ title: "Photo test", intro: "Hi", count: "1", heading_0: "Ride", body_0: "Text" })) fd.append(k, v);
+    fd.append("hero_file", new Blob([png], { type: "image/png" }), "a.png"); fd.append("img_0_file", new Blob([png], { type: "image/png" }), "b.png");
+    await admin(`/newsletter/${nid}`, { method: "POST", multipart: fd });
+    const em = (await admin(`/newsletter/${nid}/email.html`)).text;
+    const toks = [...em.matchAll(/\/nl\/img\/([\w-]+)/g)].map((x) => x[1]);
+    assert.equal(toks.length, 2, "main photo and section photo in the email");
+    const img = await pub(`/nl/img/${toks[0]}`, { raw: true });
+    assert.equal(img.status, 200, "photo loads without signing in");
+    await admin(`/newsletter/${nid}/delete`, { method: "POST", form: {} });
+    const nu = (await pool.query("SELECT id FROM undo_log WHERE label LIKE 'Newsletter%deleted' ORDER BY id DESC LIMIT 1")).rows[0].id;
+    await admin(`/undo/${nu}`, { method: "POST", form: { back: "/newsletter" } });
+    assert.equal((await admin(`/newsletter/${nid}/email.html`)).text.match(/\/nl\/img\//g).length, 2, "undo brings the draft back with its photos");
     // overview shows the database split; nav has no Scan QR
     const ov = ok200(await admin("/overview"), "overview").text;
     assert.match(ov, /Who is in the database/); assert.doesNotMatch(ov, />Scan QR</);

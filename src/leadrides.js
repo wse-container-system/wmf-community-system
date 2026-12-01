@@ -1,4 +1,5 @@
 "use strict";
+const U = require("./undo");
 /**
  * Rides reported by a city lead (WMF Dubai) through a share link: no sign-in, one short page.
  * The lead taps the ride type, checks the date, sets the number of riders and adds photos.
@@ -143,8 +144,12 @@ module.exports = function leadRides(app, { need, page, setFlash, actor, wrap, li
     setFlash(req, "ok", "Saved."); res.redirect("/dubai");
   }));
   app.post("/dubai/rides/:id/delete", STAFF, wrap(async (req, res) => {
-    await tx(async (c) => { const r = (await c.query("DELETE FROM lead_rides WHERE id = $1 RETURNING id, ride_type, ride_date, participants", [+req.params.id || 0])).rows[0]; if (r) await audit(c, actor(req), "leadride.delete", "lead_ride", String(r.id), r, null); });
-    setFlash(req, "ok", "Deleted."); res.redirect("/dubai");
+    const uid = await tx(async (c) => {
+      const w = await U.watch(c, [["lead_rides", "id = $1", [+req.params.id || 0]], ["lead_photos", "ride_id = $1", [+req.params.id || 0]]]);
+      const r = (await c.query("DELETE FROM lead_rides WHERE id = $1 RETURNING id, ride_type, ride_date, participants", [+req.params.id || 0])).rows[0];
+      if (r) { await audit(c, actor(req), "leadride.delete", "lead_ride", String(r.id), r, null); return U.save(c, actor(req), `Dubai ride of ${r.ride_date} deleted`, w); }
+    });
+    setFlash(req, "ok", "Deleted.", uid); res.redirect("/dubai");
   }));
   app.get("/dubai/photo/:id", STAFF, wrap(async (req, res) => {
     const p = (await pool.query("SELECT mime, data FROM lead_photos WHERE id = $1", [+req.params.id || 0])).rows[0];

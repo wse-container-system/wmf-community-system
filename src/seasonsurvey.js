@@ -13,6 +13,8 @@ const QR = require("qrcode");
 const { pool, tx, audit } = require("./db");
 const R = require("./rules");
 const { h, fmtDate, nf } = require("./views");
+const Q = require("./surveyqs");
+const U = require("./undo");
 
 // ---------------------------------------------------------------- the standard survey
 const DEFAULTS = {
@@ -376,7 +378,7 @@ module.exports = function seasonSurveys(app, { need, page, setFlash, actor, wrap
           <textarea name="activities" rows="9" data-winter="${h(d.Winter.activities.join("\n"))}" data-summer="${h(d.Summer.activities.join("\n"))}">${h(d[season].activities.join("\n"))}</textarea></label>
         <label>Weekly rides this season <span class="hint">(one per line)</span>
           <textarea name="rides" rows="5" data-winter="${h(d.Winter.rides.join("\n"))}" data-summer="${h(d.Summer.rides.join("\n"))}">${h(d[season].rides.join("\n"))}</textarea></label>
-        <p class="hint" style="margin:0">Changing the season fills in last ${h(season === "Winter" ? "winter's" : "summer's")} lists; edit them to match this season.</p>
+        <p class="hint" style="margin:0">Changing the season fills in last ${h(season === "Winter" ? "winter's" : "summer's")} lists; edit them to match this season. Once it's created you can reword, add (star ratings, choices, written answers) or remove questions with <b>Edit questions</b>.</p>
         <button class="btn primary">Create the survey</button></form></section>`, { active: "/surveys", wide: false, scripts: `<script src="/seasonsurvey.js"></script>` }));
   });
   app.post("/surveys/seasons/new", STAFF, wrap(async (req, res) => {
@@ -438,7 +440,7 @@ module.exports = function seasonSurveys(app, { need, page, setFlash, actor, wrap
           ${emails.length ? `<button class="btn" type="button" data-copy="${h(emails.join(", "))}">Copy ${emails.length} emails</button>` : ""}</div>
         <details><summary class="muted">Message text</summary><p style="white-space:pre-line">${h(msg)}</p><button class="btn tblbtn" type="button" data-copy="${h(msg)}">Copy message</button></details>
         <p class="hint">${emails.length ? `The emails are members who rode in the last six months and agreed to updates. Paste them into BCC.` : ""} Show the QR code at the last rides of the season too.</p>
-        <form method="post" action="/surveys/seasons/${s.id}/toggle" style="margin-top:8px"><button class="btn">${s.open ? "Close the survey" : "Open it again"}</button></form></section>`;
+        <div class="toolbar" style="margin:8px 0 0"><a class="btn" href="/surveys/seasons/${s.id}/questions">Edit questions</a><form method="post" action="/surveys/seasons/${s.id}/toggle" style="margin:0"><button class="btn">${s.open ? "Close the survey" : "Open it again"}</button></form></div></section>`;
     }
     res.send(page(req, s.title, `<div class="grid">
       <section class="card ${send ? "c7" : "c12"}"><div class="card-head"><div><h2>${h(s.title)}</h2><p class="lead">${s.source === "import" ? "Imported" : s.open ? "Open for answers" : "Closed"}${s.opened ? " · " + fmtDate(s.opened) : ""} · <a href="/surveys/seasons">All seasons</a></p></div>
@@ -468,17 +470,32 @@ module.exports = function seasonSurveys(app, { need, page, setFlash, actor, wrap
     setFlash(req, "ok", "Deleted."); res.redirect("/surveys/seasons");
   }));
 
+  // ----- edit the questions (surveys made in the app)
+  app.get("/surveys/seasons/:id/questions", STAFF, wrap(async (req, res) => {
+    const x = await load(+req.params.id || 0);
+    if (!x || x.s.source !== "app") return res.redirect("/surveys/seasons");
+    res.send(page(req, "Edit questions", Q.editor({ questions: x.s.questions, action: `/surveys/seasons/${x.s.id}/questions`, back: `/surveys/seasons/${x.s.id}`, title: `Questions: ${x.s.title}`, answered: x.rows.length,
+      lead: "Reword, reorder, add or remove questions. Keep the wording of the core questions (organisation, coaches, how often, what held you back) close to before, so this season still compares with the others." }),
+    { active: "/surveys", wide: false, scripts: `<script src="/surveyedit.js"></script>` }));
+  }));
+  app.post("/surveys/seasons/:id/questions", STAFF, wrap(async (req, res) => {
+    const x = await load(+req.params.id || 0);
+    if (!x || x.s.source !== "app") return res.redirect("/surveys/seasons");
+    const p = Q.parse(req.body.questions, x.s.questions);
+    if (p.err) { setFlash(req, "err", p.err); return res.redirect(`/surveys/seasons/${x.s.id}/questions`); }
+    const uid = await tx(async (c) => {
+      const w = await U.watch(c, [["season_surveys", "id = $1", [x.s.id]]]);
+      await c.query("UPDATE season_surveys SET questions = $2 WHERE id = $1", [x.s.id, JSON.stringify(p.questions)]);
+      await audit(c, actor(req), "season_survey.questions", "season_survey", String(x.s.id), x.s.questions, p.questions);
+      return U.save(c, actor(req), `Questions of “${x.s.title}” changed`, w);
+    });
+    setFlash(req, "ok", "Questions saved. The survey link shows them straight away.", uid);
+    res.redirect("/surveys/seasons/" + x.s.id);
+  }));
+
   // ----- public form
   const byToken = async (t) => (await pool.query("SELECT * FROM season_surveys WHERE token = $1 AND source = 'app'", [String(t || "").slice(0, 40)])).rows[0];
-  const field = (q) => {
-    const name = `q_${q.id}`;
-    if (q.type === "choice") return `<fieldset class="rate"><legend>${h(q.q)}</legend><div class="rate-row">${q.options.map((o) => `<label><input type="radio" name="${name}" value="${h(o)}"><span>${h(o)}</span></label>`).join("")}</div></fieldset>`;
-    if (q.type === "multi") return `<fieldset class="rate"><legend>${h(q.q)} <span class="hint">(choose any)</span></legend><div class="ss-checks">${q.options.map((o) => `<label class="check"><input type="checkbox" name="${name}" value="${h(o)}"> <span>${h(o)}</span></label>`).join("")}
-      ${q.other ? `<label>Other<input name="${name}_other" maxlength="120"></label>` : ""}</div></fieldset>`;
-    if (q.type === "rating") return `<fieldset class="rate"><legend>${h(q.q)}</legend><div class="rate-row">${[1, 2, 3, 4, 5].map((k) => `<label><input type="radio" name="${name}" value="${k}"><span>${k}</span></label>`).join("")}</div><div class="rate-ends"><span>Poor</span><span>Excellent</span></div></fieldset>`;
-    if (q.type === "scale") return `<div class="ss-grow"><span>${h(q.q)}</span><div class="rate-row sm">${q.options.map((o) => `<label><input type="radio" name="${name}" value="${h(o)}"><span>${h(o)}</span></label>`).join("")}</div></div>`;
-    return `<label>${h(q.q)}<textarea name="${name}" rows="3" maxlength="800"></textarea></label>`;
-  };
+  const field = (q) => Q.field(q);
   function formHtml(s, err) {
     let lastGroup = null;
     const body = s.questions.map((q) => {
@@ -486,7 +503,7 @@ module.exports = function seasonSurveys(app, { need, page, setFlash, actor, wrap
       if (q.group !== lastGroup) { if (lastGroup) pre += "</fieldset>"; if (q.group) pre += `<fieldset class="rate ss-gridset"><legend>${h(q.group)}</legend>`; lastGroup = q.group || null; }
       return pre + field(q);
     }).join("") + (lastGroup ? "</fieldset>" : "");
-    return `<section class="card"><h2>${h(s.title)}</h2><p class="lead">Thank you for riding with WMN Moving FWD this ${h(s.season.toLowerCase())}. About 3 minutes. Every question is optional, and your answers are anonymous.</p>
+    return `<section class="card"><h2>${h(s.title)}</h2><p class="lead">Thank you for riding with WMN Moving FWD this ${h(s.season.toLowerCase())}. About 3 minutes. ${s.questions.some((q) => q.req) ? "Your answers are anonymous." : "Every question is optional, and your answers are anonymous."}</p>
       ${err ? `<div class="flash err" role="alert">${h(err)}</div>` : ""}
       <form class="form" method="post">${body}
         <input name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-5000px" aria-hidden="true">
@@ -502,17 +519,9 @@ module.exports = function seasonSurveys(app, { need, page, setFlash, actor, wrap
     if (!s || !s.open) return res.redirect("/fs/" + encodeURIComponent(req.params.token));
     if (b.website) return res.redirect("/calendar");
     const answers = {};
-    for (const q of s.questions) {
-      const v = b[`q_${q.id}`];
-      if (q.type === "multi") {
-        const list = (Array.isArray(v) ? v : v ? [v] : []).filter((x) => q.options.includes(x));
-        const other = clean(b[`q_${q.id}_other`]).slice(0, 120);
-        if (other) list.push(other);
-        if (list.length) answers[q.id] = list;
-      } else if (q.type === "choice" || q.type === "scale") { if (q.options.includes(v)) answers[q.id] = v; }
-      else if (q.type === "rating") { if (/^[1-5]$/.test(String(v))) answers[q.id] = String(v); }
-      else { const t = String(v || "").replace(/\r/g, "").trim().slice(0, 800); if (t) answers[q.id] = t; }
-    }
+    for (const q of s.questions) { const v = Q.read(q, b); if (v !== undefined) answers[q.id] = v; }
+    const miss = Q.missing(s.questions, answers);
+    if (miss.length) return res.send(page(req, s.title, formHtml(s, `Please answer: ${miss.map((q) => q.q).join(" · ")}`), { wide: false }));
     if (!Object.keys(answers).length) return res.send(page(req, s.title, formHtml(s, "Please answer at least one question."), { wide: false }));
     await pool.query("INSERT INTO season_answers (survey_id, answers, at) VALUES ($1, $2, now())", [s.id, JSON.stringify(answers)]);
     res.send(page(req, "Thank you", `<section class="card" style="display:grid;gap:10px"><h2>Thank you!</h2><p class="lead">Your answers go straight to the WMF team and shape next ${h(s.season.toLowerCase())}.</p>
@@ -522,6 +531,7 @@ module.exports = function seasonSurveys(app, { need, page, setFlash, actor, wrap
 module.exports.parseFormsExport = parseFormsExport;
 module.exports.sheetRows = sheetRows;
 module.exports.summarise = summarise;
+module.exports.resultsHtml = resultsHtml;
 module.exports.kpis = kpis;
 module.exports.themesOf = themesOf;
 module.exports.seed = seed;

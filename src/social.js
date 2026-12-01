@@ -1,4 +1,5 @@
 "use strict";
+const U = require("./undo");
 /** Social growth: WhatsApp community and Strava club sizes per city, entered once a month, with growth month on month. */
 const { pool, tx, audit } = require("./db");
 const R = require("./rules");
@@ -116,15 +117,17 @@ module.exports = function social(app, { need, page, setFlash, actor, wrap }) {
       const raw = String(req.body[`${k}|${c}`] ?? "").replace(/[^\d]/g, "");
       vals.push([k, c, raw === "" ? null : Math.min(1e6, +raw)]);
     }
-    await tx(async (c) => {
+    const uid = await tx(async (c) => {
+      const w = await U.watch(c, [["social_counts", "month = $1::date", [m + "-01"]]]);
       for (const [k, city, v] of vals) {
         if (v == null) await c.query("DELETE FROM social_counts WHERE month = $1::date AND channel = $2 AND city = $3", [m + "-01", k, city]);
         else await c.query(`INSERT INTO social_counts (month, channel, city, members, updated_by) VALUES ($1::date, $2, $3, $4, $5)
           ON CONFLICT (month, channel, city) DO UPDATE SET members = EXCLUDED.members, updated_by = EXCLUDED.updated_by, updated_at = now()`, [m + "-01", k, city, v, actor(req)]);
       }
       await audit(c, actor(req), "social.save", "social", m, null, Object.fromEntries(vals.map(([k, ci, v]) => [`${k} ${ci}`, v])));
+      return U.save(c, actor(req), `Social numbers for ${monLabel(m, true)} saved`, w);
     });
-    setFlash(req, "ok", `Saved ${monLabel(m, true)}.`);
+    setFlash(req, "ok", `Saved ${monLabel(m, true)}.`, uid);
     res.redirect("/social?m=" + m);
   }));
 };

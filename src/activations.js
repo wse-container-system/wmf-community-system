@@ -1,4 +1,5 @@
 "use strict";
+const U = require("./undo");
 /**
  * WMF activations: events, campaigns, workshops and partner events, with participation, partners and impact.
  * History comes from the "WMF Activation" workbook (one sheet per year); new ones are added in the app.
@@ -300,11 +301,13 @@ module.exports = function routes(app, { need, page, setFlash, actor, user, wrap 
     res.redirect(id ? "/activations/" + id : "/activations");
   }));
   app.post("/activations/:id/delete", STAFF, wrap(async (req, res) => {
-    await tx(async (c) => {
-      const a = (await c.query("DELETE FROM activations WHERE id = $1 RETURNING *", [+req.params.id])).rows[0];
-      if (a) await audit(c, actor(req), "activation.delete", "activation", String(a.id), a, null);
+    const uid = await tx(async (c) => {
+      const id = +req.params.id || 0;
+      const w = await U.watch(c, [["activations", "id = $1", [id]], ["activation_partners", "activation_id = $1", [id]], ["surveys", "activation_id = $1", [id]], ["marketing_actions", "activation_id = $1", [id]]]);
+      const a = (await c.query("DELETE FROM activations WHERE id = $1 RETURNING *", [id])).rows[0];
+      if (a) { await audit(c, actor(req), "activation.delete", "activation", String(a.id), a, null); return U.save(c, actor(req), `Activation “${a.title}” deleted`, w); }
     });
-    setFlash(req, "ok", "Deleted.");
+    setFlash(req, "ok", "Deleted.", uid);
     res.redirect("/activations");
   }));
 

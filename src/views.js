@@ -47,7 +47,7 @@ function pickActive(links, active, path) {
   return all.filter((href) => p === href || p.startsWith(href + "/")).sort((a, b) => b.length - a.length)[0] || active;
 }
 
-function layout(title, body, { user, active, path, flash, scripts = "", wide = true, brandTitle = false } = {}) {
+function layout(title, body, { user, active, path, here, flash, scripts = "", wide = true, brandTitle = false } = {}) {
   const sec0 = SECTIONS.find((x) => x.match.test(active || path || ""));
   active = sec0 ? pickActive(sec0.links, active, path) : active || path;
   const sec = sectionOf(active);
@@ -71,7 +71,7 @@ function layout(title, body, { user, active, path, flash, scripts = "", wide = t
        ${user || brandTitle ? `<div class="brand-name"><h1>Community System</h1></div>` : ""}`
     : `<span class="cd-mark" aria-hidden="true"><svg viewBox="0 0 40 40" width="40" height="40"><circle cx="11" cy="26" r="8" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="29" cy="26" r="8" fill="none" stroke="currentColor" stroke-width="3"/><path d="M11 26 L18 13 L26 13 M18 13 L23 26 L29 26 M24 9 h5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
        <div class="brand-name"><h1>Cycling Development</h1><p class="sub">${h(cur ? cur.label === "WMF" ? "WMN Moving FWD" : cur.label === "Corporate" ? "Corporate Cycling Programme" : cur.label === "Reports" ? "WMF & Corporate performance" : "Department admin" : sec === "admin" ? "Administration" : "Department hub")}</p></div>`;
-  const fl = flash ? `<div class="flash ${h(flash.type || "info")}" role="status">${h(flash.text)}</div>` : "";
+  const fl = flash ? `<div class="flash ${h(flash.type || "info")}${flash.undo ? " has-undo" : ""}" role="status"><span>${h(flash.text)}</span>${flash.undo && user ? require("./undo").button(flash.undo, here || path) : ""}</div>` : "";
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${h(title)} · ${isWmf ? "WMN Moving FWD" : "Cycling Development"}</title>
@@ -83,6 +83,7 @@ function layout(title, body, { user, active, path, flash, scripts = "", wide = t
   <header class="top">
     ${brandTitle ? `<span class="brand">${brand}</span>` : `<a class="brand" href="/" style="text-decoration:none;color:inherit">${brand}</a>`}
     ${user ? `<nav class="shell-nav" aria-label="Main">${top}
+      ${user.role === "admin" || user.role === "coordinator" ? `<a href="/undo" title="Undo a recent change" ${path === "/undo" ? 'aria-current="page"' : ""}>↶ Undo</a>` : ""}
       <a href="/account/password" title="${h(user.email)}">${h(ROLE_TEXT[user.role])}${user.company ? " · " + h(user.company) : ""}</a>
       <form method="post" action="/logout"><button class="btn ghost">Sign out</button></form></nav>` : ""}
   </header>
