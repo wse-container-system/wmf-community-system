@@ -9,6 +9,8 @@ const { columns } = require("./charts");
 const CH = [["whatsapp", "WhatsApp"], ["strava", "Strava"]], CITIES = ["Abu Dhabi", "Dubai"];
 const COLORS = { "Abu Dhabi": "var(--s1)", Dubai: "#e8833a" };
 const pct = (a, b) => (a != null && b ? ((a - b) / b) * 100 : null);
+/** "2026-12" moved by n months, e.g. shift("2026-01", -1) = "2025-12". */
+const shift = (m, n) => { const d = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7) - 1 + n, 1)); return d.toISOString().slice(0, 7); };
 const fmtPct = (p) => (p == null ? "—" : `${p > 0 ? "+" : ""}${p.toFixed(1)}%`);
 
 /** { months: ["2026-09", …], get(month, channel, city) } for every month entered. */
@@ -76,20 +78,22 @@ module.exports = function social(app, { need, page, setFlash, actor, wrap }) {
     const thisM = R.todayLocal().slice(0, 7);
     const m = /^\d{4}-\d{2}$/.test(req.query.m || "") ? req.query.m : thisM;
     const val = (ch, c) => { const v = S.get(m, ch, c); return v == null ? "" : v; };
+    const has = S.months.includes(m);
     const rows = [...S.months].reverse();
     const prevOf = (x) => S.months[S.months.indexOf(x) - 1];
     const cell = (x, ch, c) => { const v = S.get(x, ch, c), p = prevOf(x) ? pct(v, S.get(prevOf(x), ch, c)) : null; return `<td class="n">${nf(v)}${p != null ? `<br><span class="${p > 0 ? "up" : p < 0 ? "down" : "muted"}" style="font-size:12px">${fmtPct(p)}</span>` : ""}</td>`; };
     const last12 = S.months.slice(-12);
     const chart = (ch, name) => last12.length ? `<h3 style="margin:6px 0">${name}</h3>${columns({ categories: last12, series: CITIES.map((c) => ({ name: c, color: COLORS[c], values: last12.map((x) => S.get(x, ch, c) || 0) })), label: `${name} members by month`, short: (x) => monLabel(x) })}` : "";
     res.send(page(req, "Social growth", `<div class="grid">
-      <section class="card c5"><h2>Enter this month's numbers</h2><p class="lead">Once a month, copy the member counts from the WhatsApp communities and the Strava clubs. Growth is worked out for you and goes into the report.</p>
-        <form method="get" class="toolbar" style="margin:0 0 10px"><input class="inp" type="month" name="m" value="${h(m)}" aria-label="Month" style="width:auto"><button class="btn">Show month</button></form>
+      <section class="card c5"><h2>Enter a month's numbers</h2><p class="lead">Once a month, copy the member counts from the WhatsApp communities and the Strava clubs. Growth is worked out for you and goes into the report. Any month can be filled in or corrected, including past months.</p>
+        <form method="get" class="toolbar" style="margin:0 0 10px;flex-wrap:wrap;gap:8px"><a class="btn" href="/social?m=${shift(m, -1)}" aria-label="Previous month">‹ ${h(monLabel(shift(m, -1)))}</a><input class="inp" type="month" name="m" value="${h(m)}" aria-label="Month" style="width:auto" data-autosubmit><button class="btn">Open month</button>${m < thisM ? `<a class="btn" href="/social?m=${shift(m, 1)}" aria-label="Next month">${h(monLabel(shift(m, 1)))} ›</a>` : ""}</form>
         <form class="form" method="post" action="/social"><input type="hidden" name="month" value="${h(m)}">
-          <p style="margin:0"><b>${h(monLabel(m, true))}</b></p>
+          <p style="margin:0;font-size:17px">Numbers for <b>${h(monLabel(m, true))}</b> ${has ? `<span class="muted" style="font-size:13px">(saved, edit and Save to change)</span>` : `<span class="muted" style="font-size:13px">(nothing saved yet)</span>`}</p>
           ${CH.map(([k, name]) => `<fieldset style="border:1px solid var(--line);border-radius:10px;padding:10px 12px"><legend style="font-weight:600;font-size:14px">${name}</legend>
             <div class="row2">${CITIES.map((c) => `<label>${c}<input type="number" min="0" max="1000000" name="${k}|${c}" value="${val(k, c)}" inputmode="numeric"></label>`).join("")}</div></fieldset>`).join("")}
-          <button class="btn primary">Save</button></form>
-        <p class="hint" style="margin-top:8px">Saving a month that already has numbers replaces them. Leave a box empty if you don't have that number.</p>
+          <button class="btn primary">Save ${h(monLabel(m, true))}</button></form>
+        <p class="hint" style="margin-top:8px">To add a past month, tap ‹ or pick it in the month box: it opens straight away. Saving a month that already has numbers replaces them. Leave a box empty if you don't have that number.</p>
+        ${has ? `<form method="post" action="/social/delete" data-confirm="Delete all numbers for ${h(monLabel(m, true))}?" style="margin-top:6px"><input type="hidden" name="month" value="${h(m)}"><button class="btn">Delete ${h(monLabel(m, true))}</button></form>` : ""}
         <form class="form" method="post" action="/social/upload" enctype="multipart/form-data" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
           <label>Or upload the Social growth sheet <span class="hint">(Excel with Month, AUH / DXB WhatsApp and Strava columns; growth % is worked out here)</span><input type="file" name="file" accept=".xlsx" required></label>
           <button class="btn">Upload and update</button></form></section>
@@ -108,6 +112,18 @@ module.exports = function social(app, { need, page, setFlash, actor, wrap }) {
     const ms = [...new Set(rows.map((r) => r.month))].sort();
     setFlash(req, "ok", `Updated ${rows.length} counts, ${monLabel(ms[0], true)} to ${monLabel(ms[ms.length - 1], true)}.`);
     res.redirect("/social");
+  }));
+  app.post("/social/delete", STAFF, wrap(async (req, res) => {
+    const m = /^\d{4}-\d{2}$/.test(req.body.month || "") ? req.body.month : null;
+    if (!m) return res.redirect("/social");
+    const uid = await tx(async (c) => {
+      const w = await U.watch(c, [["social_counts", "month = $1::date", [m + "-01"]]]);
+      await c.query("DELETE FROM social_counts WHERE month = $1::date", [m + "-01"]);
+      await audit(c, actor(req), "social.delete", "social", m, null, null);
+      return U.save(c, actor(req), `Social numbers for ${monLabel(m, true)} deleted`, w);
+    });
+    setFlash(req, "ok", `Deleted ${monLabel(m, true)}.`, uid);
+    res.redirect("/social?m=" + m);
   }));
   app.post("/social", STAFF, wrap(async (req, res) => {
     const m = /^\d{4}-\d{2}$/.test(req.body.month || "") ? req.body.month : null;
