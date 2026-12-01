@@ -133,6 +133,9 @@ module.exports = function overview(app, { need, page, wrap }) {
     const bigNames = (settings.separateEvents || []).join(", ") || "none";
     const tile = (lbl, val, sub, note) => `<div class="tile big"><span class="lbl">${lbl}</span><span class="val">${val}</span>${sub || ""}${note ? `<span class="note">${note}</span>` : ""}</div>`;
     const q = (r) => `?year=${r}`;
+    const canEdit = ["admin", "coordinator"].includes((req.session && req.session.user && req.session.user.role) || "");
+    const PN = await require("./perfnotes").forPage(req, { everything: true, areas: [["all", "Everything"], ["rides", "WMF rides"], ["community", "Members & activations"], ["social", "Social media"], ["corporate", "Corporate programme"]],
+      start, end, canEdit, label: periodName });
     res.send(page(req, "Overview", `
       <section class="ov-head"><div><div class="wc-eyebrow">WMF at a glance</div><h2 class="ov-title">${h(periodName)}</h2>
         <p class="lead" style="margin:4px 0 0">How the Women Moving Forward community is doing: who joins, who rides, what we organise and who we work with. Figures as of ${fmtDate(today)}${isCurrent ? `, compared with the same dates in ${year - 1}` : `, compared with ${year - 1}`}.</p></div>
@@ -145,7 +148,7 @@ module.exports = function overview(app, { need, page, wrap }) {
             <h3>New members by month</h3>${mini(["Month", "Joined"], newByMonth.map((x, i) => [monLabel(months[i], true), nf(x.value)]), { num: [1] })}` } },
         { label: "Active riders now", value: nf(k.activeMembers), note: "2+ rides in the last 90 days, or a first ride in that time",
           detail: { title: "Riders this period", html: mini(["", "People"], [["Rode at least once", nf(k.participants)], ["Came back (rode before this period)", nf(k.returning)], ["First ride with WMF", nf(k.firstTimers)], ["Active now (last 90 days)", nf(k.activeMembers)]], { num: [1] }) } },
-        { label: "Ride attendances", value: nf(k.rideAttendance), note: `${delta(k.rideAttendance, prev.rideAttendance, `in ${year - 1}`)}<br>${nf(sessions)} rides held${avgPerRide ? ` · about ${avgPerRide} per ride` : ""}`,
+        { label: "Ride attendances", value: nf(k.rideAttendance), note: `${delta(k.rideAttendance, prev.rideAttendance, `in ${year - 1}`)}${PN.why({ inButton: true })}<br>${nf(sessions)} rides held${avgPerRide ? ` · about ${avgPerRide} per ride` : ""}`,
           detail: { title: "Ride attendances by month", html: mini(["Month", "Attendances"], trend.map((t) => [monLabel(t.month, true), nf(t.rideAttendance)]), { num: [1] }) + `<p class="hint">For each ride, see <a href="/wmf/rides">Rides</a>.</p>` } },
         { label: "Events & activations", value: nf(done.length), note: `${delta(done.length, donePrev.length, `in ${year - 1}`)}<br>${nf(people(done))} participants`,
           detail: { title: `Events & activations · ${h(periodName)}`, html: mini(["Month", "Activation", "Type", "Participants", "Partners"], [...done].sort((a, b) => String(b.event_date || b.month).localeCompare(String(a.event_date || a.month))).map((a) => [a.event_date ? fmtDate(a.event_date) : monLabel(String(a.month).slice(0, 7), true),
@@ -178,10 +181,11 @@ module.exports = function overview(app, { need, page, wrap }) {
           ${hbars(topPartners.map(([p, s]) => ({ label: p, value: s.n, note: s.people ? `· ${nf(s.people)} people` : "", tip: `${p}: activations together, reaching ${nf(s.people)} participants` })), { label: "Top partners by number of activations" })}
           <p style="margin:10px 0 0"><a href="/partners">All partners</a></p></section>
 
-        <section class="card c12"><h2>Rides</h2><p class="lead">Ride attendances each month (one person at one ride = one attendance). ${k.rideCoverage !== "live" ? "Months up to mid-August 2026 use the historical headcounts, which include riders who weren't registered." : ""}</p>
+        <section class="card c12"><h2>Rides${PN.why()}</h2><p class="lead">Ride attendances each month (one person at one ride = one attendance). ${k.rideCoverage !== "live" ? "Months up to mid-August 2026 use the historical headcounts, which include riders who weren't registered." : ""}</p>
           ${barChart(rideBars, { label: "Ride attendances by month", color: "var(--s1)", height: 220, width: 1240 })}
           ${tableToggle("t-rides", ["Month", "Ride attendances"], rideBars.map((g) => [g.label, nf(g.value)]))}</section>
 
+        ${PN.notes.length || canEdit ? PN.panel : ""}
         <section class="card c12"><h2>Highlights and impact</h2><p class="lead">The biggest activations of ${h(periodName)} and what they achieved, in the team's own words.</p>
           <div class="hl-grid">${highlights.map((a) => `<article class="hl"><div class="hl-top"><span class="badge">${h(a.category)}</span><span class="muted">${a.event_date ? fmtDate(a.event_date) : monLabel(String(a.month).slice(0, 7), true)}</span></div>
             <h3><a href="/activations/${a.id}">${h(a.title)}</a></h3><p class="hl-n"><b>${nf(a.participants)}</b> participants${a.partners.length ? ` · with ${h(a.partners.join(", "))}` : ""}</p>

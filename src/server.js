@@ -748,6 +748,7 @@ require("./management")(app, { need, page, setFlash, actor, user, wrap, limit })
 require("./mkinputs")(app);
 require("./marketing")(app, { need, page, setFlash, actor, user, wrap, limit });
 require("./ridesperf")(app, { need, page, wrap, user, setFlash, actor });
+require("./perfnotes").routes(app, { need, setFlash, actor, wrap });
 require("./leadrides")(app, { need, page, setFlash, actor, user, wrap, limit });
 require("./report")(app, { need, page, setFlash, actor, user, wrap });
 
