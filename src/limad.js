@@ -1,4 +1,5 @@
 "use strict";
+const U = require("./undo");
 /**
  * L'imad programme dashboard (/corporate/limad): the L'imad view of the corporate programme, in five tabs.
  *   Overview · Department League (can be switched off) · Registration (form + QR code) · Annual framework · Reports
@@ -273,9 +274,12 @@ module.exports = function limad(app, { need, page, setFlash, actor, user, wrap, 
     res.redirect("/corporate?company=LIMAD&tab=league");
   }));
   app.post("/corporate/limad/points/:id/delete", S, wrap(async (req, res) => {
-    const r = (await pool.query("DELETE FROM corp_points WHERE id = $1 RETURNING *", [+req.params.id || 0])).rows[0];
-    if (r) await audit(pool, actor(req), "limad.points.remove", "corp_points", String(r.id), r, null);
-    setFlash(req, "ok", "Points removed.");
+    const uid = await tx(async (c) => {
+      const w = await U.watch(c, [["corp_points", "id = $1", [+req.params.id || 0]]]);
+      const r = (await c.query("DELETE FROM corp_points WHERE id = $1 RETURNING *", [+req.params.id || 0])).rows[0];
+      if (r) { await audit(c, actor(req), "limad.points.remove", "corp_points", String(r.id), r, null); return U.save(c, actor(req), `${r.points ?? ""} League points removed`.trim(), w); }
+    });
+    setFlash(req, "ok", "Points removed.", uid);
     res.redirect("/corporate?company=LIMAD&tab=league");
   }));
 

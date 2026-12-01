@@ -1,4 +1,5 @@
 "use strict";
+const U = require("./undo");
 /**
  * WMF calendar inside the app. WMF rides on the calendar tell the scanner which ride is on today;
  * WMF events on the calendar are linked to an event in the app, so sign-up opens from the calendar.
@@ -219,14 +220,18 @@ module.exports = function calendar(app, { need, page, setFlash, actor, wrap }) {
     res.redirect(back || "/calendar/manage");
   }));
   app.post("/calendar/items/:id/delete", STAFF, wrap(async (req, res) => {
-    await tx(async (c) => {
+    const uid = await tx(async (c) => {
+      const w = await U.watch(c, [["calendar_items", "id = $1", [+req.params.id || 0]], ["activities", "activity_id = (SELECT activity_id FROM calendar_items WHERE id = $1)", [+req.params.id || 0]],
+        ["race_watch_seen", "calendar_item_id = $1", [+req.params.id || 0]]]);
       const x = (await c.query("DELETE FROM calendar_items WHERE id = $1 RETURNING *", [+req.params.id])).rows[0];
       if (x) {
         if (x.activity_id) await c.query("UPDATE activities SET registration_open = FALSE WHERE activity_id = $1", [x.activity_id]);
         await audit(c, actor(req), "calendar.delete", "calendar", String(x.id), x, null);
+        w[1].where = "activity_id = $1"; w[1].params = [x.activity_id || ""]; // the entry is gone, so match its event directly
+        return U.save(c, actor(req), `Calendar entry “${x.title}” deleted`, w);
       }
     });
-    setFlash(req, "ok", "Deleted. Any sign-ups already made are kept.");
+    setFlash(req, "ok", "Deleted. Any sign-ups already made are kept.", uid);
     res.redirect(backOk((req.body || {}).back) || "/calendar/manage");
   }));
   // cancel (or bring back) one date: a repeating ride skips that day; a one-off entry is marked Cancelled

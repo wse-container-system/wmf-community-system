@@ -1,11 +1,12 @@
 "use strict";
+const U = require("./undo");
 /**
  * Department → Team calendar: one month view of what the team has on.
  * It shows the WMF rides and events (from the WMF calendar) and the corporate rides and sessions (from each company's
  * schedule and recorded sessions), plus the team's own entries — meetings, trainings, travel, anything — under any
  * category the team types, so new kinds of entries need no change to the app.
  */
-const { pool, audit } = require("./db");
+const { pool, tx, audit } = require("./db");
 const R = require("./rules");
 const E = require("./engine");
 const CAL = require("../public/calendar-core");
@@ -233,9 +234,12 @@ module.exports = function teamCalendar(app, { need, page, setFlash, actor, wrap 
     setFlash(req, "ok", "Saved."); res.redirect(backTo(req.body.back, `/department/calendar?m=${f.start_date.slice(0, 7)}`));
   }));
   app.post("/department/calendar/entry/:id/delete", S, wrap(async (req, res) => {
-    const r = await pool.query("DELETE FROM dept_calendar WHERE id = $1 RETURNING *", [+req.params.id || 0]);
-    if (r.rows[0]) await audit(pool, actor(req), "teamcal.delete", "dept_calendar", String(r.rows[0].id), r.rows[0], null);
-    setFlash(req, "ok", "Deleted."); res.redirect(backTo((req.body || {}).back, "/department/calendar"));
+    const uid = await tx(async (c) => {
+      const w = await U.watch(c, [["dept_calendar", "id = $1", [+req.params.id || 0]]]);
+      const r = await c.query("DELETE FROM dept_calendar WHERE id = $1 RETURNING *", [+req.params.id || 0]);
+      if (r.rows[0]) { await audit(c, actor(req), "teamcal.delete", "dept_calendar", String(r.rows[0].id), r.rows[0], null); return U.save(c, actor(req), `Team calendar entry “${r.rows[0].title || ""}” deleted`, w); }
+    });
+    setFlash(req, "ok", "Deleted.", uid); res.redirect(backTo((req.body || {}).back, "/department/calendar"));
   }));
 };
 module.exports.load = load;

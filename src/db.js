@@ -578,6 +578,19 @@ CREATE TABLE IF NOT EXISTS race_watch_seen (
   key TEXT PRIMARY KEY, source TEXT, title TEXT NOT NULL, start_date DATE NOT NULL,
   calendar_item_id INTEGER REFERENCES calendar_items(id) ON DELETE SET NULL, seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- undo: the rows a change touched, as they were before it (see src/undo.js)
+CREATE TABLE IF NOT EXISTS undo_log (
+  id SERIAL PRIMARY KEY, actor TEXT, label TEXT NOT NULL, ops JSONB NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), undone_at TIMESTAMPTZ, undone_by TEXT
+);
+CREATE INDEX IF NOT EXISTS undo_log_at ON undo_log (at);
+-- event follow-up surveys: their own questions (NULL = the standard five) and answers to added questions
+ALTER TABLE surveys ADD COLUMN IF NOT EXISTS questions JSONB;
+ALTER TABLE survey_responses ADD COLUMN IF NOT EXISTS answers JSONB;
+-- photos in newsletters: served from /nl/img/<token> so they show in the sent email
+CREATE TABLE IF NOT EXISTS newsletter_images (
+  id SERIAL PRIMARY KEY, token TEXT UNIQUE NOT NULL, newsletter_id INTEGER REFERENCES newsletters(id) ON DELETE SET NULL,
+  mime TEXT NOT NULL, data BYTEA NOT NULL, bytes INTEGER NOT NULL, created_by TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 `;
 
 const DEFAULT_SETTINGS = {
