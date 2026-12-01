@@ -75,20 +75,23 @@ module.exports = function social(app, { need, page, setFlash, actor, wrap }) {
     const thisM = R.todayLocal().slice(0, 7);
     const m = /^\d{4}-\d{2}$/.test(req.query.m || "") ? req.query.m : thisM;
     const val = (ch, c) => { const v = S.get(m, ch, c); return v == null ? "" : v; };
+    const has = S.months.includes(m);
     const rows = [...S.months].reverse();
     const prevOf = (x) => S.months[S.months.indexOf(x) - 1];
     const cell = (x, ch, c) => { const v = S.get(x, ch, c), p = prevOf(x) ? pct(v, S.get(prevOf(x), ch, c)) : null; return `<td class="n">${nf(v)}${p != null ? `<br><span class="${p > 0 ? "up" : p < 0 ? "down" : "muted"}" style="font-size:12px">${fmtPct(p)}</span>` : ""}</td>`; };
     const last12 = S.months.slice(-12);
     const chart = (ch, name) => last12.length ? `<h3 style="margin:6px 0">${name}</h3>${columns({ categories: last12, series: CITIES.map((c) => ({ name: c, color: COLORS[c], values: last12.map((x) => S.get(x, ch, c) || 0) })), label: `${name} members by month`, short: (x) => monLabel(x) })}` : "";
     res.send(page(req, "Social growth", `<div class="grid">
-      <section class="card c5"><h2>Enter this month's numbers</h2><p class="lead">Once a month, copy the member counts from the WhatsApp communities and the Strava clubs. Growth is worked out for you and goes into the report.</p>
-        <form method="get" class="toolbar" style="margin:0 0 10px"><input class="inp" type="month" name="m" value="${h(m)}" aria-label="Month" style="width:auto"><button class="btn">Show month</button></form>
-        <form class="form" method="post" action="/social"><input type="hidden" name="month" value="${h(m)}">
-          <p style="margin:0"><b>${h(monLabel(m, true))}</b></p>
+      <section class="card c5"><h2>Enter a month's numbers</h2><p class="lead">Once a month, copy the member counts from the WhatsApp communities and the Strava clubs. Growth is worked out for you and goes into the report.</p>
+        <form class="form" method="post" action="/social"><input type="hidden" name="from" value="${has ? h(m) : ""}">
+          <label>Month<input class="inp" type="month" name="month" value="${h(m)}" required style="width:auto" data-social-month data-saved="${h(S.months.join(","))}"></label>
+          <p class="hint" style="margin:-4px 0 0" data-social-note hidden>Nothing saved for this month yet. Save puts the numbers below under it.</p>
+          ${has ? `<label style="display:flex;gap:8px;align-items:center;font-weight:400" data-social-move hidden><input type="checkbox" name="move" value="1" checked style="width:auto"> Move them: remove the numbers from ${h(monLabel(m, true))}</label>` : ""}
           ${CH.map(([k, name]) => `<fieldset style="border:1px solid var(--line);border-radius:10px;padding:10px 12px"><legend style="font-weight:600;font-size:14px">${name}</legend>
             <div class="row2">${CITIES.map((c) => `<label>${c}<input type="number" min="0" max="1000000" name="${k}|${c}" value="${val(k, c)}" inputmode="numeric"></label>`).join("")}</div></fieldset>`).join("")}
           <button class="btn primary">Save</button></form>
-        <p class="hint" style="margin-top:8px">Saving a month that already has numbers replaces them. Leave a box empty if you don't have that number.</p>
+        <p class="hint" style="margin-top:8px">Pick a month to see or change its numbers. Saved under the wrong month? Pick the right one and Save: the numbers move across. Leave a box empty if you don't have that number.</p>
+        ${has ? `<form method="post" action="/social/delete" data-confirm="Delete all numbers for ${h(monLabel(m, true))}?" style="margin-top:6px"><input type="hidden" name="month" value="${h(m)}"><button class="btn">Delete ${h(monLabel(m, true))}</button></form>` : ""}
         <form class="form" method="post" action="/social/upload" enctype="multipart/form-data" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
           <label>Or upload the Social growth sheet <span class="hint">(Excel with Month, AUH / DXB WhatsApp and Strava columns; growth % is worked out here)</span><input type="file" name="file" accept=".xlsx" required></label>
           <button class="btn">Upload and update</button></form></section>
@@ -108,9 +111,17 @@ module.exports = function social(app, { need, page, setFlash, actor, wrap }) {
     setFlash(req, "ok", `Updated ${rows.length} counts, ${monLabel(ms[0], true)} to ${monLabel(ms[ms.length - 1], true)}.`);
     res.redirect("/social");
   }));
+  app.post("/social/delete", STAFF, wrap(async (req, res) => {
+    const m = /^\d{4}-\d{2}$/.test(req.body.month || "") ? req.body.month : null;
+    if (!m) return res.redirect("/social");
+    await tx(async (c) => { await c.query("DELETE FROM social_counts WHERE month = $1::date", [m + "-01"]); await audit(c, actor(req), "social.delete", "social", m, null, null); });
+    setFlash(req, "ok", `Deleted ${monLabel(m, true)}.`);
+    res.redirect("/social");
+  }));
   app.post("/social", STAFF, wrap(async (req, res) => {
     const m = /^\d{4}-\d{2}$/.test(req.body.month || "") ? req.body.month : null;
     if (!m) { setFlash(req, "err", "Choose the month."); return res.redirect("/social"); }
+    const from = req.body.move && /^\d{4}-\d{2}$/.test(req.body.from || "") ? req.body.from : null;
     const vals = [];
     for (const [k] of CH) for (const c of CITIES) {
       const raw = String(req.body[`${k}|${c}`] ?? "").replace(/[^\d]/g, "");
@@ -122,9 +133,10 @@ module.exports = function social(app, { need, page, setFlash, actor, wrap }) {
         else await c.query(`INSERT INTO social_counts (month, channel, city, members, updated_by) VALUES ($1::date, $2, $3, $4, $5)
           ON CONFLICT (month, channel, city) DO UPDATE SET members = EXCLUDED.members, updated_by = EXCLUDED.updated_by, updated_at = now()`, [m + "-01", k, city, v, actor(req)]);
       }
-      await audit(c, actor(req), "social.save", "social", m, null, Object.fromEntries(vals.map(([k, ci, v]) => [`${k} ${ci}`, v])));
+      if (from && from !== m) await c.query("DELETE FROM social_counts WHERE month = $1::date", [from + "-01"]);
+      await audit(c, actor(req), "social.save", "social", m, null, { ...Object.fromEntries(vals.map(([k, ci, v]) => [`${k} ${ci}`, v])), ...(from && from !== m ? { movedFrom: from } : {}) });
     });
-    setFlash(req, "ok", `Saved ${monLabel(m, true)}.`);
+    setFlash(req, "ok", from && from !== m ? `Moved to ${monLabel(m, true)}. ${monLabel(from, true)} is now empty.` : `Saved ${monLabel(m, true)}.`);
     res.redirect("/social?m=" + m);
   }));
 };
