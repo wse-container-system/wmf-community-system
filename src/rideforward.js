@@ -277,7 +277,7 @@ module.exports = function rideForward(app, { need, page, actor, wrap, limit, qrP
         <p><a href="/ride-it-forward">${h(link(req))}</a></p>
         <a class="btn primary" href="/ride-it-forward/qr.png">Download QR code</a></section>
       <section class="card c8"><div class="card-head"><div><h2>Donations</h2></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/activities/${EVENT}/signups">Applications (${apps.n}, ${apps.s} selected)</a><a class="btn" href="/activities/${DAY}/signups">Event day sign-ups (${daysign})</a><a class="btn" href="/activities/${EVENT}">Event settings</a><a class="btn primary" href="/ride-it-forward/email">Email participants</a></div></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/activities/${EVENT}/signups">Applications (${apps.n}, ${apps.s} selected)</a><a class="btn" href="/activities/${DAY}/signups">Event day sign-ups (${daysign})</a><a class="btn" href="/activities/${EVENT}">Event settings</a><a class="btn primary" href="/ride-it-forward/email">Email participants</a><a class="btn primary" href="/ride-it-forward/email?kind=chosen">Email the chosen: see you tomorrow 🎉</a></div></div>
         <div class="tiles" style="margin:6px 0 14px"><div class="tile"><span class="lbl">Donations</span><span class="val">${d.length}</span></div>
           <div class="tile"><span class="lbl">Received</span><span class="val">${d.filter((x) => x.received).length}</span></div></div>
         <p style="margin:0 0 6px"><b>6 December sign-ups</b></p>

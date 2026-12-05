@@ -602,6 +602,14 @@ test("cycling development hub", async (t) => {
     const emd = ok200(await admin("/ride-it-forward/email?list=day&who=rental"), "email day").text;
     assert.match(emd, /Day Rider/); assert.doesNotMatch(emd, /Gia Ver/); assert.match(emd, /href="https:\/\/wa\.me\/971501230000\?text=[^"]*HWCS50ALL/);
     assert.match((await admin(`/ride-it-forward/email/${p.id}/draft?list=apps&via=gmail`)).location, /^https:\/\/mail\.google\.com\//);
+    // the follow-up for the chosen: selected applicants only, congratulations and "come in person", logged apart
+    const ch = ok200(await admin("/ride-it-forward/email?kind=chosen"), "chosen email").text;
+    assert.match(ch, /You&#39;ve Been Chosen!|You've Been Chosen!/); assert.match(ch, /Dear Ana,/); assert.match(ch, /Your presence is required tomorrow, Sunday 6 December/);
+    assert.match(ch, /Selected \(1\)/); assert.match(ch, /Ana Rider/); assert.doesNotMatch(ch, /Emailed/);
+    const chd = await admin(`/ride-it-forward/email/${p.id}/draft?kind=chosen`);
+    assert.match(decodeURIComponent(chd.location), /subject=You've Been Chosen! 🎉 Ride It Forward – See You Tomorrow[\s\S]*Dear Ana,[\s\S]*will not be handed over[\s\S]*Warm regards,\nRona\nWomen Moving Forward/);
+    assert.match((await admin("/ride-it-forward/email?kind=chosen")).text, /Emailed/);
+    assert.match((await admin("/ride-it-forward/manage")).text, /href="\/ride-it-forward\/email\?kind=chosen"/);
     // member page: send the personal QR code on WhatsApp (to the member's number, with the QR link)
     const mp = ok200(await admin("/members/" + encodeURIComponent(p.member_id)), "member").text;
     assert.match(mp, /href="https:\/\/wa\.me\/9715\d+\?text=[^"]*%2Fq%2FWMF-\d{6}\./);
