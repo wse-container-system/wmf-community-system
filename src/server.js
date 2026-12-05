@@ -711,7 +711,7 @@ app.post("/participation/:id/void", need("admin"), wrap(async (req, res) => {
 
 // ======================= rides & events (see events.js, rides.js) =======================
 require("./events")(app, { need, page, setFlash, actor, user, wrap });
-require("./rideforward")(app, { need, page, actor, wrap, limit, qrPng, qrDataUrl });
+require("./rideforward")(app, { need, page, actor, wrap, limit, qrPng, qrDataUrl, setFlash });
 require("./rides")(app, { need, page, setFlash, actor, user, wrap, checkIn, qrSend, qrDataUrl });
 
 // ======================= WMF monthly export =======================

@@ -569,6 +569,30 @@ test("cycling development hub", async (t) => {
     assert.equal((await pool.query("SELECT count(*)::int n FROM participation WHERE activity_id = 'ACT-RIDE-IT-FORWARD-DAY' AND voided_at IS NULL")).rows[0].n, 2);
     assert.match(ok200(await admin("/ride-it-forward/manage"), "manage").text, /Community Ride<\/span><span class="val">1<[\s\S]*Yoga<\/span><span class="val">2<[\s\S]*Rental bikes<\/span><span class="val">1</);
     assert.match((await admin("/activities/ACT-RIDE-IT-FORWARD-DAY/signups")).text, /Yoga · Rental bike: No/);
+    // sizes to order: per size and in total, selected applicants by default
+    const sz = ok200(await admin(`/activities/${id}/signups`), "sizes").text;
+    assert.match(sz, /Sizes to order/); assert.match(sz, /Jersey<\/th>(<td[^>]*>\d+<\/td>){2}<td class="">1<\/td>[\s\S]*?<td class="tot">1<\/td>/);
+    assert.match(sz, /Selected \(1\)/); assert.match(sz, /href="\/ride-it-forward\/email\?list=apps"/);
+    // read-only manager view: story, sizes, no contact details; a new link closes the old one
+    const man2 = ok200(await admin("/ride-it-forward/manage"), "manage").text;
+    const vtok = man2.match(/\/ride-it-forward\/view\/([\w-]+)/)[1];
+    const view = ok200(await pub("/ride-it-forward/view/" + vtok), "manager view").text;
+    assert.match(view, /build my confidence/); assert.match(view, /Sizes to order/); assert.match(view, /Day Rider/); assert.match(view, /Applications and stories/);
+    assert.doesNotMatch(view, /ana\.rider@example|0501239876/);
+    assert.match((await pub("/ride-it-forward/view/" + vtok + "?apps=review")).text, /No applications in this list/);
+    assert.equal((await pub("/ride-it-forward/view/nope")).status, 404);
+    await admin("/ride-it-forward/view-link/new", { method: "POST", form: {} });
+    assert.equal((await pub("/ride-it-forward/view/" + vtok)).status, 404);
+    // email participants: their own choices plus the day; drafts open a ready-written email, WhatsApp when there's no email
+    const em = ok200(await admin("/ride-it-forward/email"), "email page").text;
+    assert.match(em, /Ana Rider/); assert.match(em, /Draft email/); assert.match(em, /jersey M, bib shorts S/); assert.match(em, /Selected! You&#39;ll receive|Selected! You'll receive/);
+    const dr = await admin(`/ride-it-forward/email/${p.id}/draft?list=apps&note=${encodeURIComponent("Bring water")}`);
+    assert.equal(dr.status, 302); assert.match(dr.location, /^https:\/\/outlook\.office\.com\/mail\/deeplink\/compose\?to=ana\.rider%40example\.org/);
+    assert.match(decodeURIComponent(dr.location), /Bring water[\s\S]*jersey M, bib shorts S[\s\S]*09:00 am/);
+    assert.match((await admin("/ride-it-forward/email")).text, /Emailed/);
+    const emd = ok200(await admin("/ride-it-forward/email?list=day&who=rental"), "email day").text;
+    assert.match(emd, /Day Rider/); assert.doesNotMatch(emd, /Gia Ver/); assert.match(emd, /href="https:\/\/wa\.me\/971501230000\?text=[^"]*HWCS50ALL/);
+    assert.match((await admin(`/ride-it-forward/email/${p.id}/draft?list=apps&via=gmail`)).location, /^https:\/\/mail\.google\.com\//);
     // member page: send the personal QR code on WhatsApp (to the member's number, with the QR link)
     const mp = ok200(await admin("/members/" + encodeURIComponent(p.member_id)), "member").text;
     assert.match(mp, /href="https:\/\/wa\.me\/9715\d+\?text=[^"]*%2Fq%2FWMF-\d{6}\./);

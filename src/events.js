@@ -132,10 +132,11 @@ module.exports = function events(app, { need, page, setFlash, actor, wrap }) {
     const paid = Number(a.price_aed) > 0;
     const count = (s) => rows.filter((r) => (r.payment_status || "") === s).length;
     const collected = count("Paid") * Number(a.price_aed || 0);
+    const rif = { "ACT-RIDE-IT-FORWARD": "apps", "ACT-RIDE-IT-FORWARD-DAY": "day" }[a.activity_id];
     const ap = !!a.apply_form, sel = (s) => rows.filter((r) => (r.selection || "") === s).length, nt = rows.some((r) => r.notes);
     res.send(page(req, "Sign-ups", `<section class="card">
       <div class="card-head"><div><h2>${h(a.name)}</h2><p class="lead">${fmtDate(a.event_date)} · ${h(money(a.price_aed))}${a.capacity ? ` · capacity ${a.capacity}` : ""}</p></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/activities/${encodeURIComponent(a.activity_id)}">Event settings</a><a class="btn" href="/activities/${encodeURIComponent(a.activity_id)}/signups.csv">Download list (CSV)</a></div></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/activities/${encodeURIComponent(a.activity_id)}">Event settings</a><a class="btn" href="/activities/${encodeURIComponent(a.activity_id)}/signups.csv">Download list (CSV)</a>${rif ? `<a class="btn primary" href="/ride-it-forward/email?list=${rif}">Email participants</a>` : ""}</div></div>
       <div class="tiles" style="margin:6px 0 14px">
         <div class="tile"><span class="lbl">${ap ? "Applications" : "Signed up"}</span><span class="val">${rows.length}</span></div>
         ${ap ? `<div class="tile"><span class="lbl">Selected</span><span class="val">${sel("Selected")}</span></div>
@@ -145,6 +146,7 @@ module.exports = function events(app, { need, page, setFlash, actor, wrap }) {
         <div class="tile ${count("Unpaid") ? "attn" : ""}"><span class="lbl">Not paid yet</span><span class="val">${count("Unpaid")}</span></div>
         <div class="tile"><span class="lbl">Collected</span><span class="val">${h(money(collected))}</span><span class="note">Paid × fee</span></div>` : ""}
       </div>
+      ${ap && rows.length ? APPLY.sizesCard(rows, req.query.sizes, (k) => `/activities/${encodeURIComponent(a.activity_id)}/signups?sizes=${k}`) : ""}
       <p class="lead" style="margin:0 0 8px">After the event, tick who came: the attendance goes to the activation report.</p>
       <div class="tw"><table><thead><tr><th>#</th><th>Member</th><th>Contact</th>${ap ? "<th>Application</th><th>Selection</th>" : ""}${nt ? "<th>Choices</th>" : ""}<th>Signed up</th><th>Came</th>${paid ? "<th>Payment</th>" : ""}</tr></thead><tbody>
       ${rows.map((r, i) => `<tr><td>${i + 1}</td><td><a href="/members/${encodeURIComponent(r.member_id || "")}">${h(r.full_name || r.member_name || "—")}</a><br><span class="muted">${h(r.member_id || "")} · ${h(r.record_id || "")}</span></td>

@@ -1132,3 +1132,26 @@ td { font-size: 13.5px; }
 .qg-stack { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--line); }
 .qg-stack i { display: block; height: 100%; }
 @media (max-width: 560px) { .qg-res { grid-template-columns: 1fr 60px; } .qg-stack { grid-column: 1 / -1; order: 3; } }
+/* Ride It Forward: sizes to order, manager view, emails */
+.sizes-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 0 0 14px; background: var(--surface); }
+.sizes-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.sizes-head h3 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--accent, #4a4fb5); }
+table.sizes { width: 100%; min-width: 0; }
+table.sizes th, table.sizes td { text-align: center; padding: 6px 4px; font-variant-numeric: tabular-nums; }
+table.sizes th[scope="row"] { text-align: left; font-weight: 600; white-space: nowrap; }
+table.sizes td { font-size: 16px; font-weight: 600; }
+table.sizes td.zero { color: var(--muted); font-weight: 400; }
+table.sizes .tot { background: var(--accent-wash, #eef0fd); color: var(--accent, #4a4fb5); font-weight: 700; }
+.rv-apps { display: grid; gap: 10px; }
+.rv-app { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--surface); display: grid; gap: 4px; }
+.rv-app-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.rv-app-top b { font-size: 16px; }
+.rv-meta { font-size: 13.5px; color: var(--ink-2); }
+.rv-story { margin: 4px 0 0; line-height: 1.5; white-space: pre-wrap; }
+.rv-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rv-list li { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding: 6px 0; font-size: 14.5px; }
+.rv-list li span { color: var(--ink-2); font-size: 13.5px; }
+.mail-preview { white-space: pre-wrap; font: 14px/1.5 var(--f-body, inherit); background: var(--bg, #f7f7fb); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 0; max-height: 420px; overflow: auto; }
+.mail-who { display: grid; gap: 0; }
+.mail-who li { align-items: center; }
+.mail-who .toolbar { margin: 0; gap: 6px; }
