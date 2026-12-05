@@ -301,9 +301,11 @@ module.exports = function rideForward(app, { need, page, actor, wrap, limit, qrP
         <p style="margin:12px 0 0">${status(t)}</p>
         ${t.edited_by ? `<p class="muted" style="margin:6px 0 0">Last edit: ${h(t.edited_by)} · ${fmtTs(t.edited_at)}</p>` : ""}</section>
       <section class="card c4" id="manager-view"><h2>Manager view</h2>
-        <p class="lead">A read-only link for your manager: the event and plan for the day, the sign-ups, sizes to order and every application with its story. No contact details, no sign-in.</p>
+        <p class="lead">A link for your manager: the event and plan for the day, the sign-ups, sizes to order and every application with its story, with an Approve button. No contact details, no sign-in.</p>
         <p style="word-break:break-all"><a href="${h(view)}" target="_blank" rel="noopener">${h(view)}</a></p>
         <div class="toolbar" style="margin:0"><a class="btn primary" href="${h(waView)}" target="_blank" rel="noopener">WhatsApp ↗</a><a class="btn" href="${h(mailView)}">Email</a><a class="btn" href="${h(view)}" target="_blank" rel="noopener">Open</a></div>
+        <div class="rv-approval" style="margin:12px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px"><p style="margin:0">${SHARE.approvalLine(t.view_approval)}</p>
+          ${t.view_approval ? `<p class="hint" style="margin:4px 0 0">Approved: ${h(SHARE.approvalSnap(t.view_approval.snapshot))}.</p>${t.view_approval.note ? `<p class="muted" style="margin:4px 0 0">“${h(t.view_approval.note)}”</p>` : ""}` : `<p class="hint" style="margin:4px 0 0">Your manager can approve at the bottom of the link above.</p>`}</div>
         <form method="post" action="/ride-it-forward/view-link/new" style="margin:10px 0 0"><button class="btn tblbtn" data-confirm="Make a new link? The old one will stop working.">New link (old one stops working)</button></form></section>
       </div>`, { active: "/ride-it-forward/manage" }));
   }));

@@ -170,6 +170,21 @@ ${h(mail(sample, t, o.note, link).text)}</pre>
     setFlash(req, "ok", "New manager link made. The old link no longer opens.");
     res.redirect("/ride-it-forward/manage#manager-view");
   }));
+  // the manager's approval of the plan: applications, sign-ups and sizes as they stood when she approved
+  const approvalLine = (a) => a ? `<span class="badge good">✓ Approved</span> by <b>${h(a.by)}</b> · ${fmtTs(a.at)}` : '<span class="badge warn">Not approved yet</span>';
+  const n = (v, one, many) => `${v} ${v === 1 ? one : many}`;
+  const approvalSnap = (s) => s ? `${n(s.apps, "application", "applications")} (${s.selected} selected), ${n(s.day, "event day sign-up", "event day sign-ups")}, ${s.ride} Community Ride, ${s.yoga} Yoga, ${n(s.rental, "rental bike", "rental bikes")}` : "";
+  app.post("/ride-it-forward/view/:tok/approve", limit("rifapprove", 30, 60 * 60e3), wrap(async (req, res) => {
+    const t = await viewOk(req.params.tok);
+    if (!t) return res.status(404).send(page(req, "Ride It Forward", `<section class="card"><h2>This link doesn't work</h2><p class="lead">Ask the WMF team to send it again.</p></section>`, { wide: false }));
+    const apps = await people("apps"), day = await people("day");
+    const cnt = (k) => day.filter((p) => p.day && (k === "rental" ? p.day.rental : p.day.acts.includes(k))).length;
+    const a = { by: R.clean(req.body.who).slice(0, 80) || "Manager", note: readNote(req.body.note).slice(0, 400), at: new Date().toISOString(),
+      snapshot: { apps: apps.length, selected: apps.filter((p) => p.app && p.app.selection === "Selected").length, day: day.length, ride: cnt("Community Ride"), yoga: cnt("Yoga"), rental: cnt("rental") } };
+    await saveText({ view_approval: a });
+    await audit(pool, a.by + " (manager view)", "rif.view.approve", "settings", "rideItForward", t.view_approval || null, a, null);
+    res.redirect("/ride-it-forward/view/" + encodeURIComponent(req.params.tok) + "?approved=1#approve");
+  }));
   app.get("/ride-it-forward/view/:tok", limit("rifview", 120, 60 * 60e3), wrap(async (req, res) => {
     const t = await viewOk(req.params.tok);
     res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
@@ -187,7 +202,8 @@ ${h(mail(sample, t, o.note, link).text)}</pre>
     const badge = (s) => s === "Selected" ? '<span class="badge good">Selected</span>' : s === "Not selected" ? '<span class="badge">Not selected</span>' : '<span class="badge warn">To review</span>';
     res.send(page(req, "Ride It Forward · overview", `<div class="rif" style="gap:14px">
       <section class="rif-hero"><p class="rif-kicker">WMN Moving FWD · overview</p><h2>Ride It Forward</h2>
-        <p class="rif-tag">${para(t.tagline)}</p><p class="rif-sub">${para(t.intro)}</p></section>
+        <p class="rif-tag">${para(t.tagline)}</p><p class="rif-sub">${para(t.intro)}</p>
+        <p style="margin:12px 0 0"><a class="btn" style="background:#fff;color:#1d2340;border-color:#fff" href="#approve">${t.view_approval ? "✓ Approved · see details" : "Review and approve ↓"}</a></p></section>
       <section class="card"><h2>Where we are</h2>
         <div class="tiles">${tile("Applications", apps.length, `${sel} selected`)}${tile("Event day sign-ups", day.length)}${tile("Community Ride", cnt("Community Ride"))}${tile("Yoga", cnt("Yoga"))}${tile("Rental bikes", cnt("rental"))}${tile("Donations", don.length, `${don.filter((d) => d.received).length} received`)}</div></section>
       <section class="rif-day"><div class="rif-day-head"><span class="rif-date" aria-hidden="true"><small>DEC</small>6</span><div>
@@ -203,9 +219,18 @@ ${h(mail(sample, t, o.note, link).text)}</pre>
       <section class="card"><h2>Event day sign-ups</h2>
         <ul class="rv-list">${day.map((p) => `<li><b>${h(p.name)}</b><span>${h(p.day ? p.day.acts.join(" + ") + (p.day.rental ? " · rental bike" : "") : "No activities chosen")}</span></li>`).join("") || '<li class="muted">No sign-ups yet.</li>'}</ul></section>
       ${don.length ? `<section class="card"><h2>Gear donated</h2><ul class="rv-list">${Object.entries(items).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<li><b>${h(k)}</b><span>${v}</span></li>`).join("")}</ul></section>` : ""}
-      <p class="hint" style="text-align:center">Read-only overview for the WMF team's manager · updated live · contact details are not shown.</p>
+      <section class="card rv-approve" id="approve"><h2>Your approval</h2>
+        ${req.query.approved ? `<p class="flash ok" style="margin:0 0 10px">Thank you! Your approval is saved and the WMF team can see it in the Hub.</p>` : ""}
+        <p style="margin:0 0 6px">${approvalLine(t.view_approval)}</p>
+        ${t.view_approval ? `<p class="hint" style="margin:0 0 6px">At that time: ${h(approvalSnap(t.view_approval.snapshot))}.</p>${t.view_approval.note ? `<p class="rv-story" style="margin:0 0 6px">“${h(t.view_approval.note)}”</p>` : ""}` : ""}
+        <p class="lead">Approving confirms the applications, the event day sign-ups and the sizes to order above, so the team can prepare the gear.${t.view_approval ? " If the numbers have changed since, you can approve again." : ""}</p>
+        <form class="form" method="post" action="${tokPath}/approve" style="margin:0">
+          <label>Your name<input name="who" required maxlength="80" autocomplete="name" value="${h((t.view_approval && t.view_approval.by) || "")}"></label>
+          <label>Comment <span class="hint">(optional)</span><textarea name="note" maxlength="400" rows="2" style="font:inherit"></textarea></label>
+          <button class="btn primary" style="width:100%">${t.view_approval ? "Approve again" : "Approve"}</button></form></section>
+      <p class="hint" style="text-align:center">Overview for the WMF team's manager · updated live · contact details are not shown.</p>
     </div>`, { wide: false }));
   }));
 
-  return { viewToken };
+  return { viewToken, approvalLine, approvalSnap };
 };
