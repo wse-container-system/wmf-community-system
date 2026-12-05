@@ -142,7 +142,8 @@ function donateForm(v = {}, err) {
     </form><p style="margin:12px 0 0"><a href="/ride-it-forward">Back</a></p></section>`;
 }
 
-module.exports = function rideForward(app, { need, page, actor, wrap, limit, qrPng, qrDataUrl }) {
+module.exports = function rideForward(app, { need, page, actor, wrap, limit, qrPng, qrDataUrl, setFlash }) {
+  const SHARE = require("./rifshare")(app, { need, page, actor, wrap, limit, setFlash }, { EVENT, DAY, ACTS, PLAN, CODE, RACE_URL, RENT_URL, COLLAB, loadText, saveText, planList });
   const STAFF = need("admin", "coordinator");
   const pub = (req, title, body) => page(req, title, body, { wide: false, active: "/ride-it-forward" });
   const link = (req) => `${req.protocol}://${req.get("host")}/ride-it-forward`;
@@ -266,6 +267,9 @@ module.exports = function rideForward(app, { need, page, actor, wrap, limit, qrP
     const t = await loadText(), tok = await reviewToken();
     const review = `${link(req)}/review/${tok}`;
     const wa = "https://wa.me/?text=" + encodeURIComponent("Hi, here is the Ride It Forward page for your review. You can edit the text and approve it here: " + review);
+    const view = `${link(req)}/view/${await SHARE.viewToken()}`;
+    const waView = "https://wa.me/?text=" + encodeURIComponent("Hi, here is the Ride It Forward overview: the event, the sign-ups and every application with its story. It updates live: " + view);
+    const mailView = "mailto:?subject=" + encodeURIComponent("Ride It Forward: sign-ups and applications") + "&body=" + encodeURIComponent("Hi,\n\nHere is the Ride It Forward overview: the event and the plan for the day, the sign-ups, the sizes and every application with its story. It updates live, no sign-in needed:\n\n" + view + "\n");
     res.send(page(req, "Ride It Forward", `<div class="grid">
       <section class="card c4" style="text-align:center"><h2>QR code & link</h2>
         <p class="lead">One code for both: print it for the drop area and share the link on social media.</p>
@@ -273,7 +277,7 @@ module.exports = function rideForward(app, { need, page, actor, wrap, limit, qrP
         <p><a href="/ride-it-forward">${h(link(req))}</a></p>
         <a class="btn primary" href="/ride-it-forward/qr.png">Download QR code</a></section>
       <section class="card c8"><div class="card-head"><div><h2>Donations</h2></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/activities/${EVENT}/signups">Applications (${apps.n}, ${apps.s} selected)</a><a class="btn" href="/activities/${DAY}/signups">Event day sign-ups (${daysign})</a><a class="btn" href="/activities/${EVENT}">Event settings</a></div></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/activities/${EVENT}/signups">Applications (${apps.n}, ${apps.s} selected)</a><a class="btn" href="/activities/${DAY}/signups">Event day sign-ups (${daysign})</a><a class="btn" href="/activities/${EVENT}">Event settings</a><a class="btn primary" href="/ride-it-forward/email">Email participants</a></div></div>
         <div class="tiles" style="margin:6px 0 14px"><div class="tile"><span class="lbl">Donations</span><span class="val">${d.length}</span></div>
           <div class="tile"><span class="lbl">Received</span><span class="val">${d.filter((x) => x.received).length}</span></div></div>
         <p style="margin:0 0 6px"><b>6 December sign-ups</b></p>
@@ -296,6 +300,11 @@ module.exports = function rideForward(app, { need, page, actor, wrap, limit, qrP
         <a class="btn primary" href="${h(wa)}" target="_blank" rel="noopener">Send by WhatsApp ↗</a>
         <p style="margin:12px 0 0">${status(t)}</p>
         ${t.edited_by ? `<p class="muted" style="margin:6px 0 0">Last edit: ${h(t.edited_by)} · ${fmtTs(t.edited_at)}</p>` : ""}</section>
+      <section class="card c4" id="manager-view"><h2>Manager view</h2>
+        <p class="lead">A read-only link for your manager: the event and plan for the day, the sign-ups, sizes to order and every application with its story. No contact details, no sign-in.</p>
+        <p style="word-break:break-all"><a href="${h(view)}" target="_blank" rel="noopener">${h(view)}</a></p>
+        <div class="toolbar" style="margin:0"><a class="btn primary" href="${h(waView)}" target="_blank" rel="noopener">WhatsApp ↗</a><a class="btn" href="${h(mailView)}">Email</a><a class="btn" href="${h(view)}" target="_blank" rel="noopener">Open</a></div>
+        <form method="post" action="/ride-it-forward/view-link/new" style="margin:10px 0 0"><button class="btn tblbtn" data-confirm="Make a new link? The old one will stop working.">New link (old one stops working)</button></form></section>
       </div>`, { active: "/ride-it-forward/manage" }));
   }));
   app.post("/ride-it-forward/text", STAFF, wrap(async (req, res) => {
@@ -349,6 +358,7 @@ module.exports = function rideForward(app, { need, page, actor, wrap, limit, qrP
   }));
 };
 module.exports.EVENT = EVENT;
+module.exports.DAY = DAY;
 module.exports.markAttending = markAttending;
 module.exports.attendBox = attendBox;
 module.exports.readDay = readDay;

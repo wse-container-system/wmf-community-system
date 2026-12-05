@@ -39,4 +39,33 @@ function summary(a) {
 const csvCols = ["Experience", "Has bike", "Jersey size", "Bib shorts size", "Story", "OK to share story"];
 const csvRow = (a = {}) => [a.experience, a.has_bike, a.jersey_size, a.bib_size, a.story, a.share_story ? "Yes" : a.story ? "No" : ""];
 
-module.exports = { fields, read, summary, csvCols, csvRow, SELECTION: ["Selected", "Not selected"] };
+/** How many of each size were asked for: { jersey: { XS: 0, ... }, bib: {...}, n } (rows = participation rows with answers). */
+function sizeCounts(rows) {
+  const out = { jersey: Object.fromEntries(SIZES.map((s) => [s, 0])), bib: Object.fromEntries(SIZES.map((s) => [s, 0])), n: 0 };
+  for (const r of rows) {
+    const a = r.answers || {};
+    if (SIZES.includes(a.jersey_size)) out.jersey[a.jersey_size]++;
+    if (SIZES.includes(a.bib_size)) out.bib[a.bib_size]++;
+    if (a.jersey_size || a.bib_size) out.n++;
+  }
+  return out;
+}
+/** Sizes to order: one row for jerseys, one for bib shorts, a column per size and the total. */
+function sizeTable(c) {
+  const sum = (o) => Object.values(o).reduce((x, y) => x + y, 0);
+  const row = (label, o) => `<tr><th scope="row">${label}</th>${SIZES.map((s) => `<td class="${o[s] ? "" : "zero"}">${o[s]}</td>`).join("")}<td class="tot">${sum(o)}</td></tr>`;
+  return `<div class="tw"><table class="sizes"><thead><tr><th></th>${SIZES.map((s) => `<th>${s}</th>`).join("")}<th class="tot">Total</th></tr></thead>
+    <tbody>${row("Jersey", c.jersey)}${row("Bib shorts", c.bib)}</tbody></table></div>`;
+}
+/** The sizes card: switch between all applications and the selected ones (?sizes=all|selected). */
+function sizesCard(rows, which, href) {
+  const sel = rows.filter((r) => r.selection === "Selected");
+  const w = which === "all" || !sel.length ? "all" : "selected";
+  const c = sizeCounts(w === "selected" ? sel : rows);
+  const tab = (k, label, n) => `<a class="${w === k ? "on" : ""}" href="${href(k)}" ${w === k ? 'aria-current="true"' : ""}>${label} (${n})</a>`;
+  return `<div class="sizes-card"><div class="sizes-head"><h3>Sizes to order</h3>
+    <div class="seg">${tab("selected", "Selected", sel.length)}${tab("all", "All applications", rows.length)}</div></div>
+    ${sizeTable(c)}<p class="hint" style="margin:6px 0 0">${c.n} ${c.n === 1 ? "person" : "people"} · ${w === "selected" ? "selected applicants only" : "every application"}</p></div>`;
+}
+
+module.exports = { fields, read, summary, csvCols, csvRow, sizeCounts, sizeTable, sizesCard, SIZES, SELECTION: ["Selected", "Not selected"] };
