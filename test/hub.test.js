@@ -581,6 +581,15 @@ test("cycling development hub", async (t) => {
     assert.doesNotMatch(view, /ana\.rider@example|0501239876/);
     assert.match((await pub("/ride-it-forward/view/" + vtok + "?apps=review")).text, /No applications in this list/);
     assert.equal((await pub("/ride-it-forward/view/nope")).status, 404);
+    // the manager approves from the view; the manage page shows who, when and what she approved
+    assert.match(view, /Not approved yet/); assert.match(view, />Approve<\/button>/);
+    const ap = await pub("/ride-it-forward/view/" + vtok + "/approve", { method: "POST", form: { who: "Lynsey", note: "Go ahead with the order" } });
+    assert.equal(ap.status, 302); assert.match(ap.location, /approved=1#approve$/);
+    const view2 = (await pub(ap.location.replace(/#.*/, ""))).text;
+    assert.match(view2, /Thank you! Your approval is saved/); assert.match(view2, /Approved<\/span> by <b>Lynsey<\/b>/); assert.match(view2, /Approve again/);
+    const man3 = (await admin("/ride-it-forward/manage")).text;
+    assert.match(man3, /Approved<\/span> by <b>Lynsey<\/b>/); assert.match(man3, /Go ahead with the order/); assert.match(man3, /\d+ applications? \(1 selected\)/);
+    assert.equal((await pub("/ride-it-forward/view/nope/approve", { method: "POST", form: { who: "X" } })).status, 404);
     await admin("/ride-it-forward/view-link/new", { method: "POST", form: {} });
     assert.equal((await pub("/ride-it-forward/view/" + vtok)).status, 404);
     // email participants: their own choices plus the day; drafts open a ready-written email, WhatsApp when there's no email
