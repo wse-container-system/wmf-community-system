@@ -136,7 +136,7 @@ module.exports = function events(app, { need, page, setFlash, actor, wrap }) {
     const ap = !!a.apply_form, sel = (s) => rows.filter((r) => (r.selection || "") === s).length, nt = rows.some((r) => r.notes);
     res.send(page(req, "Sign-ups", `<section class="card">
       <div class="card-head"><div><h2>${h(a.name)}</h2><p class="lead">${fmtDate(a.event_date)} · ${h(money(a.price_aed))}${a.capacity ? ` · capacity ${a.capacity}` : ""}</p></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/activities/${encodeURIComponent(a.activity_id)}">Event settings</a><a class="btn" href="/activities/${encodeURIComponent(a.activity_id)}/signups.csv">Download list (CSV)</a>${rif ? `<a class="btn primary" href="/ride-it-forward/email?list=${rif}">Email participants</a>` : ""}</div></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/activities/${encodeURIComponent(a.activity_id)}">Event settings</a><a class="btn" href="/activities/${encodeURIComponent(a.activity_id)}/signups.csv">Download list (CSV)</a>${rif ? `<a class="btn primary" href="/ride-it-forward/email?list=${rif}">Email participants</a>` : ""}${rif === "apps" ? `<a class="btn primary" href="/ride-it-forward/email?kind=chosen">Email the chosen: see you tomorrow 🎉</a>` : ""}</div></div>
       <div class="tiles" style="margin:6px 0 14px">
         <div class="tile"><span class="lbl">${ap ? "Applications" : "Signed up"}</span><span class="val">${rows.length}</span></div>
         ${ap ? `<div class="tile"><span class="lbl">Selected</span><span class="val">${sel("Selected")}</span></div>

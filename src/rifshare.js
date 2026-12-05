@@ -72,85 +72,111 @@ module.exports = function rifShare(app, { need, page, actor, wrap, setFlash, lim
     L.push("", `All the details: ${link}`, "", "See you there!", "WMN Moving FWD");
     return { subject: `${t.day_title} · ${t.day_when}: your details`, text: L.join("\n") };
   }
+  // the follow-up for the women chosen for gear: congratulations, and come in person to receive it
+  function chosenMail(p, t) {
+    const L = [`Dear ${p.first},`, "",
+      "Great news: you have been selected for the Ride It Forward initiative! Congratulations! 🎉", "",
+      "We are thrilled to have you as part of this special day and can't wait to hand over your gear.", "",
+      `IMPORTANT: Your presence is required tomorrow, ${t.day_when.replace(/,? 20\d\d$/, "").replace(",", "")}, to receive your items in person.`, "",
+      "Please note that if you are unable to attend, the items will not be handed over and will be reallocated to another participant.", "",
+      "Here's the plan for the day:", "",
+      "🚴 07:00 AM – Community Ride (14 km / 29 km) · 32 AED with food & merchandise",
+      "🧘 08:30 AM – Free Yoga at Colnago Caffè",
+      "🎁 09:30 / 10:00 AM – Ride It Forward presentation & gear distribution at Colnago Caffè", "",
+      "Please make sure to arrive on time for the activities you signed up for.", "",
+      "If you have any questions or need to let us know about your attendance, please reply to this email.", "",
+      "See you tomorrow!", "",
+      "Warm regards,", "Rona", "Women Moving Forward"];
+    return { subject: "You've Been Chosen! 🎉 Ride It Forward – See You Tomorrow", text: L.join("\n") };
+  }
+  const KINDS = [["details", "Their details & the day"], ["chosen", "You've been chosen 🎉"]];
+  const compose = (o, p, t, link) => o.kind === "chosen" ? chosenMail(p, t) : mail(p, t, o.note, link);
   const DRAFT = {
     outlook: (to, m) => `https://outlook.office.com/mail/deeplink/compose?to=${encodeURIComponent(to)}&subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.text)}`,
     gmail: (to, m) => `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.text)}`,
     mailto: (to, m) => `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.text)}`,
   };
   const APPS = [["outlook", "Outlook"], ["gmail", "Gmail"], ["mailto", "Mail app"]];
-  async function sentLog() { const r = (await pool.query("SELECT value FROM settings WHERE key = 'rifMailed'")).rows[0]; return (r && r.value) || {}; }
-  async function markSent(ids, how) {
-    const v = await sentLog(), now = new Date().toISOString();
+  // who was emailed, kept apart for each message so the follow-up doesn't show as already sent
+  const logKey = (kind) => kind === "chosen" ? "rifMailedChosen" : "rifMailed";
+  async function sentLog(kind) { const r = (await pool.query("SELECT value FROM settings WHERE key = $1", [logKey(kind)])).rows[0]; return (r && r.value) || {}; }
+  async function markSent(ids, how, kind) {
+    const v = await sentLog(kind), now = new Date().toISOString();
     for (const id of ids) v[id] = { at: now, how };
-    await pool.query("INSERT INTO settings (key, value) VALUES ('rifMailed', $1) ON CONFLICT (key) DO UPDATE SET value = $1", [JSON.stringify(v)]);
+    await pool.query("INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2", [logKey(kind), JSON.stringify(v)]);
   }
   const q = (o) => "?" + new URLSearchParams(Object.entries(o).filter(([, v]) => v)).toString();
   const readNote = (s) => String(s || "").replace(/\r/g, "").trim().slice(0, 600);
   const opts = (req) => {
-    const list = req.query.list === "day" || (req.body && req.body.list === "day") ? "day" : "apps";
     const src = { ...req.query, ...(req.body || {}) };
-    const who = FILTERS[list].some(([k]) => k === src.who) ? src.who : "all";
-    return { list, who, note: readNote(src.note), via: APPS.some(([k]) => k === src.via) ? src.via : "outlook" };
+    const kind = src.kind === "chosen" ? "chosen" : "details";
+    // the follow-up goes to applicants, and to the selected ones unless another filter is picked
+    const list = kind === "chosen" ? "apps" : src.list === "day" ? "day" : "apps";
+    const who = FILTERS[list].some(([k]) => k === src.who) ? src.who : kind === "chosen" && !src.who ? "selected" : "all";
+    return { kind, list, who, note: readNote(src.note), via: APPS.some(([k]) => k === src.via) ? src.via : "outlook" };
   };
 
   app.get("/ride-it-forward/email", STAFF, wrap(async (req, res) => {
     const o = opts(req), t = await loadText(), link = base(req) + "/ride-it-forward";
-    const all = await people(o.list), ps = pick(all, o.list, o.who), log = await sentLog();
+    const all = await people(o.list), ps = pick(all, o.list, o.who), log = await sentLog(o.kind);
+    const K = o.kind === "chosen" ? '<input type="hidden" name="kind" value="chosen">' : "";
+    const dflt = o.kind === "chosen" ? "selected" : "all";
     const withEmail = ps.filter((p) => p.email), on = MAIL.configured();
     const sample = ps[0] || all[0] || { first: "Sara", day: { acts: ["Community Ride"], rental: false }, app: null };
-    const href = (patch) => "/ride-it-forward/email" + q({ ...o, ...patch, via: o.via === "outlook" ? "" : o.via });
+    const href = (patch) => { const x = { ...o, ...patch }; return "/ride-it-forward/email" + q({ ...x, kind: x.kind === "chosen" ? "chosen" : "", who: x.who === (x.kind === "chosen" ? "selected" : "all") ? "" : x.who, via: x.via === "outlook" ? "" : x.via }); };
     const row = (p) => {
-      const m = mail(p, t, o.note, link), s = log[p.id];
-      const draft = p.email ? `/ride-it-forward/email/${p.id}/draft${q({ list: o.list, note: o.note, via: o.via })}` : "";
+      const m = compose(o, p, t, link), s = log[p.id];
+      const draft = p.email ? `/ride-it-forward/email/${p.id}/draft${q({ kind: o.kind === "chosen" ? "chosen" : "", list: o.list, note: o.note, via: o.via })}` : "";
       const wa = R.normPhone(p.mobile).length >= 9 ? `https://wa.me/${R.normPhone(p.mobile)}?text=${encodeURIComponent(m.text)}` : "";
       const what = [p.day ? p.day.acts.join(" + ") + (p.day.rental ? " · rental bike" : "") : "", p.app ? (p.app.selection || "To review") + (p.app.answers && p.app.answers.jersey_size ? ` · ${p.app.answers.jersey_size}/${p.app.answers.bib_size}` : "") : ""].filter(Boolean).join(" · ");
       return `<li><div><b>${h(p.name)}</b><br><span>${h(what || "No choices yet")}${s ? ` · <span class="badge good">Emailed ${fmtTs(s.at)}</span>` : ""}</span></div>
         <div class="toolbar">${!p.email ? '<span class="muted" style="font-size:13px">No email</span>'
-          : on ? `<form method="post" action="/ride-it-forward/email/send" style="margin:0"><input type="hidden" name="list" value="${o.list}"><input type="hidden" name="note" value="${h(o.note)}"><input type="hidden" name="id" value="${p.id}"><button class="btn tblbtn">${s ? "Send again" : "Send"}</button></form>`
+          : on ? `<form method="post" action="/ride-it-forward/email/send" style="margin:0">${K}<input type="hidden" name="list" value="${o.list}"><input type="hidden" name="note" value="${h(o.note)}"><input type="hidden" name="id" value="${p.id}"><button class="btn tblbtn">${s ? "Send again" : "Send"}</button></form>`
           : `<a class="btn tblbtn" href="${h(draft)}" target="_blank" rel="noopener">${s ? "Draft again" : "Draft email"}</a>`}
           ${wa ? `<a class="btn tblbtn" href="${h(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}</div></li>`;
     };
     res.send(page(req, "Email participants", `<p class="muted" style="margin:0 0 6px"><a href="/ride-it-forward/manage">‹ Ride It Forward</a></p>
       <div class="grid">
       <section class="card c7"><div class="card-head"><div><h2>Email participants</h2>
-        <p class="lead">Each person gets their own choices, then the plan for ${h(t.day_when)}.</p></div></div>
-        <div class="toolbar" style="margin:0 0 8px"><div class="seg"><a class="${o.list === "apps" ? "on" : ""}" href="${href({ list: "apps", who: "" })}">Applications</a><a class="${o.list === "day" ? "on" : ""}" href="${href({ list: "day", who: "" })}">Event day sign-ups</a></div></div>
-        <div class="toolbar" style="margin:0 0 12px"><div class="seg">${FILTERS[o.list].map(([k, l]) => `<a class="${o.who === k ? "on" : ""}" href="${href({ who: k === "all" ? "" : k })}">${l} (${pick(all, o.list, k).length})</a>`).join("")}</div></div>
-        ${on ? `<form method="post" action="/ride-it-forward/email/send" style="margin:0 0 10px"><input type="hidden" name="list" value="${o.list}"><input type="hidden" name="who" value="${o.who}"><input type="hidden" name="note" value="${h(o.note)}">
+        <p class="lead">${o.kind === "chosen" ? "The follow-up for the women chosen for gear: congratulations, and they must come in person tomorrow to receive it." : `Each person gets their own choices, then the plan for ${h(t.day_when)}.`}</p></div></div>
+        <div class="toolbar" style="margin:0 0 8px"><span class="hint" style="margin-right:6px">Message:</span><div class="seg">${KINDS.map(([k, l]) => `<a class="${o.kind === k ? "on" : ""}" href="${href({ kind: k, list: "apps", who: k === "chosen" ? "selected" : "all", note: "" })}">${h(l)}</a>`).join("")}</div></div>
+        ${o.kind === "chosen" ? "" : `<div class="toolbar" style="margin:0 0 8px"><div class="seg"><a class="${o.list === "apps" ? "on" : ""}" href="${href({ list: "apps", who: "all" })}">Applications</a><a class="${o.list === "day" ? "on" : ""}" href="${href({ list: "day", who: "all" })}">Event day sign-ups</a></div></div>`}
+        <div class="toolbar" style="margin:0 0 12px"><div class="seg">${FILTERS[o.list].map(([k, l]) => `<a class="${o.who === k ? "on" : ""}" href="${href({ who: k })}">${l} (${pick(all, o.list, k).length})</a>`).join("")}</div></div>
+        ${on ? `<form method="post" action="/ride-it-forward/email/send" style="margin:0 0 10px">${K}<input type="hidden" name="list" value="${o.list}"><input type="hidden" name="who" value="${o.who}"><input type="hidden" name="note" value="${h(o.note)}">
             <button class="btn primary" ${withEmail.length ? "" : "disabled"} data-confirm="Send the email to ${withEmail.length} ${withEmail.length === 1 ? "person" : "people"}?">Send to all ${withEmail.length} with an email</button></form>`
           : `<p class="hint" style="margin:0 0 10px">"Draft email" opens a ready-written email for one person. Draft in: <span class="seg" style="vertical-align:middle">${APPS.map(([k, l]) => `<a class="${o.via === k ? "on" : ""}" href="${href({ via: k })}">${l}</a>`).join("")}</span></p>`}
         <ul class="rv-list mail-who">${ps.map(row).join("") || '<li class="muted">Nobody in this list yet.</li>'}</ul>
         ${ps.length - withEmail.length ? `<p class="hint" style="margin:10px 0 0">${ps.length - withEmail.length} without an email: use WhatsApp, it sends the same message.</p>` : ""}</section>
       <section class="card c5"><h2>The message</h2>
-        <form class="form" method="get" action="/ride-it-forward/email" style="margin:0 0 12px"><input type="hidden" name="list" value="${o.list}"><input type="hidden" name="who" value="${o.who === "all" ? "" : o.who}">${o.via !== "outlook" ? `<input type="hidden" name="via" value="${o.via}">` : ""}
+        ${o.kind === "chosen" ? "" : `<form class="form" method="get" action="/ride-it-forward/email" style="margin:0 0 12px"><input type="hidden" name="list" value="${o.list}"><input type="hidden" name="who" value="${o.who === "all" ? "" : o.who}">${o.via !== "outlook" ? `<input type="hidden" name="via" value="${o.via}">` : ""}
           <label>Personal note at the top <span class="hint">(optional, for everyone)</span><textarea name="note" maxlength="600" rows="3" style="font:inherit">${h(o.note)}</textarea></label>
-          <button class="btn">Update the message</button></form>
+          <button class="btn">Update the message</button></form>`}
         <p class="hint" style="margin:0 0 6px">Preview for ${h(sample.first)}${ps[0] ? "" : " (example)"}:</p>
-        <pre class="mail-preview"><b>${h(mail(sample, t, o.note, link).subject)}</b>
+        <pre class="mail-preview"><b>${h(compose(o, sample, t, link).subject)}</b>
 
-${h(mail(sample, t, o.note, link).text)}</pre>
+${h(compose(o, sample, t, link).text)}</pre>
         <p class="hint" style="margin:10px 0 0">${on ? `<span class="badge good">Sending on</span> from ${h(process.env.MAIL_FROM || process.env.SMTP_USER)}.` : `<span class="badge">Sending off</span> To send in one click, add SMTP_HOST, SMTP_USER and SMTP_PASS in Render.`} The text on the Ride It Forward page (date, title) comes from <a href="/ride-it-forward/manage">Page text</a>.</p></section>
       </div>`, { active: "/ride-it-forward/manage" }));
   }));
   app.get("/ride-it-forward/email/:id/draft", STAFF, wrap(async (req, res) => {
     const o = opts(req), t = await loadText();
     const p = (await people(o.list)).find((x) => x.id === +req.params.id);
-    if (!p || !p.email) { setFlash(req, "err", "There's no email for this person."); return res.redirect("/ride-it-forward/email" + q({ list: o.list })); }
-    await markSent([p.id], "draft");
+    if (!p || !p.email) { setFlash(req, "err", "There's no email for this person."); return res.redirect("/ride-it-forward/email" + q({ kind: o.kind === "chosen" ? "chosen" : "", list: o.list })); }
+    await markSent([p.id], "draft", o.kind);
     await audit(pool, actor(req), "rif.email.draft", "participation", String(p.id), null, { to: p.email }, null);
-    res.redirect(DRAFT[o.via](p.email, mail(p, t, o.note, base(req) + "/ride-it-forward")));
+    res.redirect(DRAFT[o.via](p.email, compose(o, p, t, base(req) + "/ride-it-forward")));
   }));
   app.post("/ride-it-forward/email/send", STAFF, limit("rifmail", 120, 60 * 60e3, { perUser: true }), wrap(async (req, res) => {
-    const o = opts(req), t = await loadText(), back = "/ride-it-forward/email" + q({ list: o.list, who: o.who === "all" ? "" : o.who, note: o.note });
+    const o = opts(req), t = await loadText(), back = "/ride-it-forward/email" + q({ kind: o.kind === "chosen" ? "chosen" : "", list: o.list, who: o.who, note: o.note });
     if (!MAIL.configured()) { setFlash(req, "err", "Email sending isn't switched on: SMTP_HOST, SMTP_USER and SMTP_PASS aren't all set in Render."); return res.redirect(back); }
     const all = await people(o.list);
     const to = (req.body.id ? all.filter((p) => p.id === +req.body.id) : pick(all, o.list, o.who)).filter((p) => p.email);
     const ok = [], failed = [];
     for (const p of to) {
-      try { await MAIL.send({ to: p.email, ...mail(p, t, o.note, base(req) + "/ride-it-forward") }); ok.push(p.id); } catch (e) { failed.push(p.name); }
+      try { await MAIL.send({ to: p.email, ...compose(o, p, t, base(req) + "/ride-it-forward") }); ok.push(p.id); } catch (e) { failed.push(p.name); }
     }
-    if (ok.length) await markSent(ok, "sent");
-    await audit(pool, actor(req), "rif.email.send", "activity", o.list === "day" ? DAY : EVENT, null, { sent: ok.length, failed: failed.length }, null);
+    if (ok.length) await markSent(ok, "sent", o.kind);
+    await audit(pool, actor(req), "rif.email.send", "activity", o.list === "day" ? DAY : EVENT, null, { kind: o.kind, sent: ok.length, failed: failed.length }, null);
     setFlash(req, failed.length ? "err" : "ok", `Sent ${ok.length} ${ok.length === 1 ? "email" : "emails"}.${failed.length ? " Not sent: " + failed.join(", ") + "." : ""}`);
     res.redirect(back);
   }));
