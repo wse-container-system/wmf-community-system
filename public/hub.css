@@ -741,6 +741,7 @@ a.btn.done { opacity: .7; }
 .rif-plan li { display: flex; gap: 12px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
 .rif-plan time { flex: none; min-width: 58px; font-weight: 700; font-size: 18px; color: var(--accent, #4a4fb5); }
 .rif-plan time small { font-size: 11px; font-weight: 600; margin-left: 2px; }
+.rif-plan time .rif-or { display: block; margin: 0; font-size: 12px; }
 .rif-plan div { display: grid; }
 .rif-plan div span { font-size: 14px; color: var(--ink-2); }
 .rif-acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }

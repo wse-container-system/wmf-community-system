@@ -68,7 +68,7 @@ module.exports = function rifShare(app, { need, page, actor, wrap, setFlash, lim
       if (p.day.rental) L.push(`Book your rental bike: ${RENT_URL}`);
       L.push("By joining, you ride at your own risk and follow the ride leader.");
     }
-    if (p.day && p.day.acts.includes("Yoga")) L.push("", "YOGA", `${ACTS[1].text} At Colnago Caffè, at 07:00 am.`);
+    if (p.day && p.day.acts.includes("Yoga")) L.push("", "YOGA", `${ACTS[1].text} At Colnago Caffè, at ${PLAN[1][0]} am.`);
     L.push("", `All the details: ${link}`, "", "See you there!", "WMN Moving FWD");
     return { subject: `${t.day_title} · ${t.day_when}: your details`, text: L.join("\n") };
   }

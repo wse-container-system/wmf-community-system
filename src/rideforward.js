@@ -12,15 +12,16 @@ const ITEMS = ["Helmet", "Jersey", "Bib shorts", "Gloves", "Cycling shoes", "Lig
 const RACE_URL = "https://my.raceresult.com/423300/registration";
 const RENT_URL = "https://app.booking.bike.rent/book?store=wolfis";
 const ACTS = [
-  { key: "ride", name: "Community Ride", tag: "50% off · food included", text: "The Ride It Forward Ride: a 14 km ride at a social pace. Register on RaceResult with this code for 50% off:" },
+  { key: "ride", name: "Community Ride", tag: "32 AED · food & merchandise", text: "The Ride It Forward Ride: 14 km or 29 km at a social pace. Register on RaceResult with this code for 50% off:" },
   { key: "yoga", name: "Yoga", tag: "", text: "A relaxed yoga session for everyone." },
 ];
 const CODE = "HWCS50ALL"; // 50% discount on RaceResult
 const PLAN = [
-  ["07:00", "Community Ride and Yoga", "Community Ride (14 km) alongside the Hudayriyat Women's Series activities · Yoga at Colnago Caffè"],
-  ["09:00", "Ride It Forward presentation", "Presentation and distribution of items at Colnago Caffè"],
+  ["07:00", "Community Ride (14 km / 29 km)", "32 AED with food and merchandise"],
+  ["08:30", "Free Yoga at Colnago Caffè", ""],
+  ["09:30 or 10:00", "Ride It Forward presentation & gear distribution at Colnago Caffè", ""],
 ];
-const planList = () => `<ol class="rif-plan">${PLAN.map(([tm, what, more]) => `<li><time>${tm}<small>am</small></time><div><b>${h(what)}</b>${more ? `<span>${h(more)}</span>` : ""}</div></li>`).join("")}</ol>`;
+const planList = () => `<ol class="rif-plan">${PLAN.map(([tm, what, more]) => `<li><time>${tm.split(" or ")[0]}<small>am</small>${tm.includes(" or ") ? `<small class="rif-or">or ${tm.split(" or ")[1]}</small>` : ""}</time><div><b>${h(what)}</b>${more ? `<span>${h(more)}</span>` : ""}</div></li>`).join("")}</ol>`;
 const codeChip = () => `<span class="rif-code"><span>Code</span><b>${CODE}</b><button type="button" class="rif-copy" data-code="${CODE}" aria-label="Copy discount code">Copy</button></span>`;
 const COLLAB = "Hudayriyat Women's Cycling Race";
 /** Read the Dec 6 choices from a form: { acts: ["Community Ride", ...], rental } or null when nothing was picked. */
