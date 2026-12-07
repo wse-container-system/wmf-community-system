@@ -596,6 +596,8 @@ CREATE TABLE IF NOT EXISTS newsletter_images (
   id SERIAL PRIMARY KEY, token TEXT UNIQUE NOT NULL, newsletter_id INTEGER REFERENCES newsletters(id) ON DELETE SET NULL,
   mime TEXT NOT NULL, data BYTEA NOT NULL, bytes INTEGER NOT NULL, created_by TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- an event whose activation was deleted: it must not be made into an activation again when the list loads
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS activation_hidden BOOLEAN NOT NULL DEFAULT FALSE;
 `;
 
 const DEFAULT_SETTINGS = {

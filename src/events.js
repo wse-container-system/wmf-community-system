@@ -1,6 +1,7 @@
 "use strict";
 /** Rides & events page, event settings (including price and payment link), and each event's sign-up list. */
 const { pool, tx, audit } = require("./db");
+const U = require("./undo");
 const { syncHeldEvents } = require("./activations");
 const R = require("./rules");
 const { h, fmtDate, fmtTs } = require("./views");
@@ -10,6 +11,8 @@ const LOCS = ["Abu Dhabi", "Dubai", "Other"];
 const money = (n) => (Number(n) > 0 ? "AED " + Number(n).toLocaleString("en-GB", { maximumFractionDigits: 2 }) : "Free");
 const PAY = ["Unpaid", "Paid", "Refunded", "Waived"];
 const { CATEGORIES } = require("./activations");
+// these events run the Ride It Forward pages (sign-up, manage, manager view, emails) and are put back at start-up, so they can't be deleted
+const KEEP = new Set(["ACT-RIDE-IT-FORWARD", "ACT-RIDE-IT-FORWARD-DAY"]);
 function readEvent(b, a = {}) {
   const url = R.clean(b.payment_url), strava = R.clean(b.strava_url);
   if (url && !/^https:\/\//i.test(url)) return { err: "The payment link must start with https://" };
@@ -100,7 +103,9 @@ module.exports = function events(app, { need, page, setFlash, actor, wrap }) {
     const act = (await pool.query("SELECT id FROM activations WHERE activity_id = $1 ORDER BY id LIMIT 1", [a.activity_id])).rows[0];
     res.send(page(req, a.name, `<section class="card"><div class="card-head"><div><h2>${h(a.name)}</h2><p class="lead">${h(a.activity_id)}</p></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/activities/${encodeURIComponent(a.activity_id)}/signups">Sign-ups</a><a class="btn primary" href="/activities/${encodeURIComponent(a.activity_id)}/thank-you">Thank-you email</a>${act ? `<a class="btn" href="/activations/${act.id}">Activation report</a>` : ""}${a.registration_open ? `<a class="btn" href="/events/${encodeURIComponent(a.activity_id)}">Public page</a>` : ""}</div></div>
-      <form class="form" method="post" action="/activities/${encodeURIComponent(a.activity_id)}">${eventFields(a)}<button class="btn primary">Save</button></form></section>`, { active: "/activities", wide: false }));
+      <form class="form" method="post" action="/activities/${encodeURIComponent(a.activity_id)}">${eventFields(a)}<button class="btn primary">Save</button></form>
+      ${KEEP.has(a.activity_id) ? `<p class="hint" style="margin-top:14px">This event runs the Ride It Forward pages, so it can't be deleted. Set it to Inactive to hide it.</p>`
+        : `<form method="post" action="/activities/${encodeURIComponent(a.activity_id)}/delete" style="margin-top:14px" data-confirm="Delete “${h(a.name)}”? Its sign-ups, calendar entry and activation go too. You can undo it."><button class="btn ghost danger">Delete this event</button></form>`}</section>`, { active: "/activities", wide: false }));
   }));
   app.post("/activities/:id", STAFF, wrap(async (req, res) => {
     const back = "/activities/" + encodeURIComponent(req.params.id);
@@ -118,6 +123,30 @@ module.exports = function events(app, { need, page, setFlash, actor, wrap }) {
     });
     setFlash(req, err ? "err" : "ok", err || "Saved.");
     res.redirect(back);
+  }));
+
+  app.post("/activities/:id/delete", STAFF, wrap(async (req, res) => {
+    const id = req.params.id;
+    if (KEEP.has(id)) { setFlash(req, "err", "This event runs the Ride It Forward pages, so it can't be deleted. Set it to Inactive instead."); return res.redirect("/activities/" + encodeURIComponent(id)); }
+    const r = await tx(async (c) => {
+      const a = (await c.query("SELECT * FROM activities WHERE activity_id = $1 AND kind = 'event' FOR UPDATE", [id])).rows[0];
+      if (!a) return null;
+      // its own activation (made from it when the date passed) goes with it; one added by hand or imported only loses the link
+      const own = (await c.query("SELECT id FROM activations WHERE activity_id = $1 AND source = 'event'", [id])).rows.map((x) => x.id);
+      const w = await U.watch(c, [["activities", "activity_id = $1", [id]], ["activations", "activity_id = $1", [id]], ["activation_partners", "activation_id = ANY($1::int[])", [own]],
+        ["surveys", "activation_id = ANY($1::int[])", [own]], ["marketing_actions", "activation_id = ANY($1::int[])", [own]],
+        ["participation", "activity_id = $1 AND voided_at IS NULL", [id]], ["calendar_items", "activity_id = $1", [id]], ["settings", "key = $1", ["thankYou:" + id]]]);
+      const n = (await c.query("UPDATE participation SET voided_at = now(), void_reason = 'Event deleted' WHERE activity_id = $1 AND voided_at IS NULL", [id])).rowCount;
+      await c.query("DELETE FROM activations WHERE id = ANY($1::int[])", [own]);
+      await c.query("UPDATE activations SET activity_id = NULL WHERE activity_id = $1", [id]);
+      await c.query("DELETE FROM calendar_items WHERE activity_id = $1", [id]);
+      await c.query("DELETE FROM settings WHERE key = $1", ["thankYou:" + id]);
+      await c.query("DELETE FROM activities WHERE activity_id = $1", [id]);
+      await audit(c, actor(req), "activity.delete", "activity", id, a, null, `${n} sign-up(s) removed`);
+      return { name: a.name, uid: await U.save(c, actor(req), `Event “${a.name}” deleted`, w) };
+    });
+    setFlash(req, r ? "ok" : "err", r ? `Deleted ${r.name}.` : "Event not found.", r && r.uid);
+    res.redirect("/activities");
   }));
 
   // ---------- sign-ups and payments ----------
@@ -148,7 +177,7 @@ module.exports = function events(app, { need, page, setFlash, actor, wrap }) {
       </div>
       ${ap && rows.length ? APPLY.sizesCard(rows, req.query.sizes, (k) => `/activities/${encodeURIComponent(a.activity_id)}/signups?sizes=${k}`) : ""}
       <p class="lead" style="margin:0 0 8px">After the event, tick who came: the attendance goes to the activation report.</p>
-      <div class="tw"><table><thead><tr><th>#</th><th>Member</th><th>Contact</th>${ap ? "<th>Application</th><th>Selection</th>" : ""}${nt ? "<th>Choices</th>" : ""}<th>Signed up</th><th>Came</th>${paid ? "<th>Payment</th>" : ""}</tr></thead><tbody>
+      <div class="tw"><table><thead><tr><th>#</th><th>Member</th><th>Contact</th>${ap ? "<th>Application</th><th>Selection</th>" : ""}${nt ? "<th>Choices</th>" : ""}<th>Signed up</th><th>Came</th>${paid ? "<th>Payment</th>" : ""}<th aria-label="Remove"></th></tr></thead><tbody>
       ${rows.map((r, i) => `<tr><td>${i + 1}</td><td><a href="/members/${encodeURIComponent(r.member_id || "")}">${h(r.full_name || r.member_name || "—")}</a><br><span class="muted">${h(r.member_id || "")} · ${h(r.record_id || "")}</span></td>
         <td>${h(R.maskEmail(r.primary_email || r.member_email) || "—")}<br><span class="muted">${h(R.maskPhone(r.mobile || r.phone))}</span></td>
         ${ap ? `<td style="min-width:240px">${APPLY.summary(r.answers)}</td><td><form method="post" action="/participation/${r.id}/selection" class="toolbar" style="margin:0;align-items:center">
@@ -158,7 +187,8 @@ module.exports = function events(app, { need, page, setFlash, actor, wrap }) {
         ${paid ? `<td><form method="post" action="/participation/${r.id}/payment" class="toolbar" style="margin:0;align-items:center">
           <select class="inp" name="status" style="width:auto;min-height:32px;font-size:14px">${PAY.map((s) => `<option ${(r.payment_status || "Unpaid") === s ? "selected" : ""}>${s}</option>`).join("")}</select>
           <input class="inp" name="note" value="${h(r.payment_note || "")}" placeholder="Ref / note" style="max-width:140px;min-height:32px;font-size:13px">
-          <button class="btn tblbtn">Save</button></form>${r.paid_at ? `<span class="muted" style="font-size:12px">Paid ${fmtTs(r.paid_at)}</span>` : ""}</td>` : ""}</tr>`).join("") || `<tr><td colspan="8" class="muted">No sign-ups yet.</td></tr>`}
+          <button class="btn tblbtn">Save</button></form>${r.paid_at ? `<span class="muted" style="font-size:12px">Paid ${fmtTs(r.paid_at)}</span>` : ""}</td>` : ""}
+        <td><form method="post" action="/participation/${r.id}/remove" style="margin:0" data-confirm="Remove ${h(r.full_name || r.member_name || "this sign-up")} from the list? You can undo it."><button class="btn tblbtn ghost rm-btn" title="Remove sign-up" aria-label="Remove ${h(r.full_name || r.member_name || "sign-up")}">✕</button></form></td></tr>`).join("") || `<tr><td colspan="9" class="muted">No sign-ups yet.</td></tr>`}
       </tbody></table></div></section>`, { active: "/activities" }));
   }));
   app.get("/activities/:id/signups.csv", STAFF, wrap(async (req, res) => {
@@ -179,6 +209,19 @@ module.exports = function events(app, { need, page, setFlash, actor, wrap }) {
       await c.query("UPDATE participation SET status = $2 WHERE id = $1", [p.id, status]);
       await audit(c, actor(req), "event.attended", "participation", p.record_id, { status: p.status }, { status });
     });
+    res.redirect("/activities/" + encodeURIComponent(p.activity_id) + "/signups");
+  }));
+  app.post("/participation/:id/remove", STAFF, wrap(async (req, res) => {
+    const p = (await pool.query("SELECT * FROM participation WHERE id = $1 AND record_type = 'Event Registration' AND voided_at IS NULL", [+req.params.id])).rows[0];
+    if (!p) return res.redirect("/activities");
+    const who = p.member_name || p.record_id || "Sign-up";
+    const uid = await tx(async (c) => {
+      const w = await U.watch(c, [["participation", "id = $1", [p.id]]]);
+      await c.query("UPDATE participation SET voided_at = now(), void_reason = 'Removed from the sign-up list' WHERE id = $1", [p.id]);
+      await audit(c, actor(req), "signup.remove", "participation", p.record_id || String(p.id), p, null);
+      return U.save(c, actor(req), `${who} removed from ${p.activity_name || p.activity_id}`, w);
+    });
+    setFlash(req, "ok", `Removed ${who}.`, uid);
     res.redirect("/activities/" + encodeURIComponent(p.activity_id) + "/signups");
   }));
   app.post("/participation/:id/selection", STAFF, wrap(async (req, res) => {
