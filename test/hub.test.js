@@ -694,6 +694,7 @@ test("cycling development hub", async (t) => {
     assert.match(sp3, /class="qg-res"/); assert.match(sp3, /I felt safe/);
     // community voice: the summary card on the survey page and in the management report (live), and removing a test answer
     assert.match(sp3, /Community voice · Test Women Ride/); assert.match(sp3, /Would join again/); assert.match(sp3, /Each answer \(3\)/);
+    assert.match(sp3, /At a glance/); assert.match(sp3, /class="sv-sat/, "grid shown as satisfaction bars"); assert.match(sp3, /100%<span class="muted"> positive/, "Agree counts as positive");
     const mg = ok200(await admin(`/report/management?period=month&p=${m}`), "management with event survey").text;
     assert.match(mg, /Community voice · Test Women Ride/); assert.match(mg, /3 members answered/);
     assert.doesNotMatch(mg, /latest end-of-season survey/, "an older end-of-season survey leaves the report when a fresher event survey is there");

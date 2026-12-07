@@ -91,11 +91,16 @@ async function voiceOf(s) {
   // bar charts: picked options (choice / multi), grid statements, or themes from what people wrote
   const pickQs = S.filter((q) => (q.type === "choice" || q.type === "multi") && !BUILTIN.has(q.id) && q.counts && q.counts.length && q.n);
   const bars = pickQs.map((q) => ({ title: headQ(q), items: q.counts.slice(0, 3).map(([k, c]) => [k, c / q.n]) }));
-  for (const q of S.filter((x) => x.grid)) {
-    const top = Math.max(1, Math.ceil(q.options.length / 2)); // top half of the scale counts as positive
-    const items = q.grid.filter((g) => g.n).map((g) => [g.row, g.counts.slice(-top).reduce((a, x) => a + x, 0) / g.n]).sort((a, b) => b[1] - a[1]).slice(0, 3);
-    if (items.length) bars.push({ title: headQ(q), items });
-  }
+  // satisfaction grids: share on the positive side per statement
+  const sat = S.filter((x) => x.grid && x.grid.some((g) => g.n)).slice(0, 3)
+    .map((q) => ({ title: headQ(q), full: q.q, rows: q.grid.filter((g) => g.n).slice(0, 6).map((g) => ({ row: g.row, pos: g.pos, neg: g.neg, n: g.n })) }));
+  const satRows = sat.flatMap((x) => x.rows);
+  const satAll = satRows.length ? satRows.reduce((a, r) => a + r.pos * r.n, 0) / satRows.reduce((a, r) => a + r.n, 0) : null;
+  const gridLabel = (t) => { t = String(t).replace(/\?$/, "").replace(/^how (satisfied|happy) were you with (the )?|^how would you rate (the )?/i, "").replace(/ offered$/i, "").replace(/ and .*$/i, "");
+    t = t.charAt(0).toUpperCase() + t.slice(1); return t.length > 26 ? t.slice(0, 24).replace(/\s+\S*$/, "") + "…" : t; };
+  const ringColors = ["#5b7cf0", "#9b7be0", "#d96fa8"];
+  sat.forEach((g, i) => { const n_ = g.rows.reduce((a, r) => a + r.n, 0); rings.push({ kind: "pct", label: gridLabel(g.full), value: g.rows.reduce((a, r) => a + r.pos * r.n, 0) / n_, color: ringColors[i % 3], sub: "satisfied" }); });
+  if (satAll != null && sat.length > 1) rings.push({ kind: "pct", label: "Satisfied overall", value: satAll, color: "#3fb68b" });
   const texts = S.filter((q) => q.type === "text");
   const improveQs = texts.filter((q) => q.id === "improve" || IMPROVE.test(q.q));
   const goodQs = texts.filter((q) => !improveQs.includes(q));
@@ -110,19 +115,32 @@ async function voiceOf(s) {
   if (bars[0]) columns.push({ ...bars[0], color: "#5b7cf0" });
   if (better) columns.push({ title: "What would make it even better", items: better, color: "#e8833a" });
   else if (bars[1]) columns.push({ ...bars[1], color: "#e8833a" });
-  if (!columns.length) { const loved = themeBars(goodQs); if (loved) columns.push({ title: "What they loved", items: loved, color: "#5b7cf0" }); }
-  // highlight: first-timers, else the best-rated part
+  if (!columns.length && !sat.length) { const loved = themeBars(goodQs); if (loved) columns.push({ title: "What they loved", items: loved, color: "#5b7cf0" }); }
+  // highlight: top marks in the satisfaction grids, else first-timers, else the best-rated part
+  const byPos = satRows.filter((r) => r.n >= 2).sort((x, y) => y.pos - x.pos || y.n - x.n);
+  const top = byPos[0] || null, grow = byPos.length > 1 && byPos[byPos.length - 1].pos < 0.9 ? byPos[byPos.length - 1] : null;
   const ft = S.find((q) => q.id === "first_time" && q.counts && q.n);
   const ftYes = ft ? (ft.counts.find(([k]) => /^yes/i.test(k)) || [, 0])[1] : 0;
+  const bestRing = rings.filter((r) => r.kind === "score" && r.label !== "Overall" && r.n >= 2).sort((x, y) => y.value / y.max - x.value / x.max)[0];
   let highlight = null;
-  if (ftYes) highlight = { label: "New faces", value: ftYes / ft.n, text: `came to their first WMF event`, of: `${ftYes} of ${ft.n}` };
-  else { const best = rings.filter((r) => r.kind === "score" && r.label !== "Overall" && r.n >= 2).sort((a, b) => b.value / b.max - a.value / a.max)[0];
-    if (best) highlight = { label: "Rated highest", big: `${best.value.toFixed(1)}`, text: best.label, of: `out of ${best.max}` }; }
-  // quote: the warmest real answer of a reasonable length
-  const pool_ = rows.flatMap((r) => goodQs.map((q) => real(r.answers[q.id]))).filter((t) => t && t.length >= 25 && t.length <= 220 && words(t).length >= 5);
-  const warm = /love|amazing|great|fun|enjoy|best|thank|happy|support|together|energy|grateful|fantastic|wonderful|beautiful|motivat/i;
-  const quote = pool_.sort((a, b) => (warm.test(b) - warm.test(a)) || b.length - a.length)[0] || null;
-  return { id: s.id, title: s.title, date: s.event_date || s.month || null, came: s.participants || null, open: s.open, n, rings: rings.slice(0, 4), columns, highlight, quote };
+  if (top) highlight = { label: "Top marks", value: top.pos, text: top.row, of: "satisfied" };
+  else if (ftYes) highlight = { label: "New faces", value: ftYes / ft.n, text: `came to their first WMF event`, of: `${ftYes} of ${ft.n}` };
+  else if (bestRing) highlight = { label: "Rated highest", big: `${bestRing.value.toFixed(1)}`, text: bestRing.label, of: `out of ${bestRing.max}` };
+  // quotes: up to three warm, real answers, from different people
+  const warm = /love|amazing|great|fun|enjoy|best|thank|happy|support|together|energy|grateful|fantastic|wonderful|beautiful|motivat|excellent|perfect|family|stars?/i;
+  const cand = rows.map((r, i) => goodQs.map((q) => real(r.answers[q.id])).filter((t) => t && t.length >= 12 && t.length <= 200 && words(t).length >= 3).map((t) => ({ t, i }))).flat();
+  cand.sort((x, y) => (warm.test(y.t) - warm.test(x.t)) || Math.min(y.t.length, 120) - Math.min(x.t.length, 120));
+  const quotes = [], who = new Set(), seen = new Set();
+  for (const c of cand) { const k = c.t.toLowerCase(); if (who.has(c.i) || seen.has(k)) continue; quotes.push(c.t); who.add(c.i); seen.add(k); if (quotes.length === 3) break; }
+  // at a glance: a few plain, positive sentences for management
+  const overall = rings.find((r) => r.label === "Overall"), again = rings.find((r) => r.label === "Would join again");
+  const glance = [];
+  glance.push(`${nf(n)}${s.participants ? ` of ${nf(s.participants)}` : ""} participants have shared their feedback${s.open ? " so far" : ""}.`);
+  if (overall) glance.push(`They rated the experience ${overall.value.toFixed(1)} out of ${overall.max}${again ? `, and ${Math.round(again.value * 100)}% would join again` : ""}.`);
+  else if (again) glance.push(`${Math.round(again.value * 100)}% would join another WMF ride or event.`);
+  if (satAll != null) glance.push(`${Math.round(satAll * 100)}% satisfied across ${satRows.length} parts of the experience${top ? `, with ${top.row.toLowerCase().replace(/\?$/, "")} the standout (${Math.round(top.pos * 100)}%)` : ""}.`);
+  if (grow) glance.push(`Room to grow: ${grow.row.toLowerCase().replace(/\?$/, "")} (${Math.round(grow.pos * 100)}% satisfied).`);
+  return { id: s.id, title: s.title, date: s.event_date || s.month || null, came: s.participants || null, open: s.open, n, rings: rings.slice(0, 4), columns, sat, highlight, quotes, quote: quotes[0] || null, glance };
 }
 
 /** Event surveys for a report period (events held between start and end); if none, the latest one with answers. */
@@ -163,19 +181,28 @@ function voiceHtml(V, { link } = {}) {
       <b>${big}</b><span>${h(lbl)}</span>${sub ? `<small>${h(sub)}</small>` : ""}</div>`; };
   const colors = ["#5b7cf0", "#9b7be0", "#4aa3c9", "#d96fa8"];
   let ci = 0;
-  const rings = V.rings.map((r) => (r.kind === "pct" ? ring(r.value, Math.round(r.value * 100) + "%", r.label, "", "#3fb68b")
+  const pc = (x) => Math.round(x * 100) + "%";
+  const rings = V.rings.map((r) => (r.kind === "pct" ? ring(r.value, pc(r.value), r.label, r.sub || "", r.color || "#3fb68b")
     : ring(r.value / r.max, r.value.toFixed(1), r.label, `out of ${r.max}`, colors[ci++ % colors.length]))).join("");
   const bars = (c) => `<div><h3 class="sv-h">${h(c.title)}</h3><div class="sv-bars">${c.items.map(([k, f]) => `<div class="sv-bar"><span class="sv-bl">${h(k)}</span>
-      <span class="sv-bt"><i style="width:${Math.round(f * 100)}%;background:${c.color}"></i></span><b>${Math.round(f * 100)}%</b></div>`).join("")}</div></div>`;
-  const cols = V.columns.length;
+      <span class="sv-bt"><i style="width:${pc(f)};background:${c.color}"></i></span><b>${pc(f)}</b></div>`).join("")}</div></div>`;
+  const sat = (V.sat || []).length ? `<div class="sv-sat sv-sat-${Math.min(3, V.sat.length)}">${V.sat.map((g) => `<div><h3 class="sv-h">${h(g.title)}</h3><div class="sv-bars">${g.rows.map((r) => `<div class="sv-bar"><span class="sv-bl">${h(r.row)}</span>
+      <span class="sv-bt sv-stack"><i style="width:${pc(r.pos)};background:#3fb68b"></i><i style="width:${pc(Math.max(0, 1 - r.pos - r.neg))};background:#d9d4cc"></i><i style="width:${pc(r.neg)};background:#e8833a"></i></span><b>${pc(r.pos)}</b></div>`).join("")}</div></div>`).join("")}
+      <p class="sv-key"><span><i style="background:#3fb68b"></i>Satisfied</span><span><i style="background:#d9d4cc"></i>Neutral</span><span><i style="background:#e8833a"></i>Not satisfied</span></p></div>` : "";
+  const hl = V.highlight, quotes = V.quotes || (V.quote ? [V.quote] : []);
+  const footIn = hl || quotes.length ? `${hl ? `<div class="sv-hold sv-good"><span class="sv-hl">${h(hl.label)}</span><b>${hl.big || pc(hl.value)}</b><span>${h(hl.text)} <span class="muted">(${h(hl.of)})</span></span></div>` : ""}
+      ${quotes.length ? `<div class="sv-quotes">${quotes.map((q) => `<blockquote class="sv-q">“${h(q)}”</blockquote>`).join("")}</div>` : ""}` : "";
+  const besideRings = !V.columns.length && sat && footIn; // no option charts: highlight and quotes sit next to the rings, the satisfaction charts below
+  const side = V.columns.length ? V.columns.map(bars).join("") : besideRings ? `<div class="sv-side">${footIn}</div>` : sat;
+  const cols = V.columns.length || (side ? 1 : 0);
   const answered = `${nf(V.n)} ${V.n === 1 ? "member" : "members"} answered${V.came ? ` <span class="muted">of ${nf(V.came)} who came</span>` : ""}`;
-  const hl = V.highlight;
-  return `<div class="sv-grid${cols < 2 ? " sv-grid-" + cols : ""}">
+  return `${(V.glance || []).length ? `<p class="sv-glance"><b>At a glance</b> ${h(V.glance.join(" "))}</p>` : ""}
+    <div class="sv-grid${cols < 2 ? " sv-grid-" + cols : ""}">
       <div class="sv-scores${V.rings.length === 4 ? " sv-4" : ""}">${rings}<p class="sv-n">${answered}${V.open ? ' · <span class="sv-live">live</span>' : ""}</p></div>
-      ${V.columns.map(bars).join("")}
+      ${side}
     </div>
-    ${hl || V.quote ? `<div class="sv-foot${hl ? "" : " sv-foot-q"}">${hl ? `<div class="sv-hold sv-good"><span class="sv-hl">${h(hl.label)}</span><b>${hl.big || Math.round(hl.value * 100) + "%"}</b><span>${h(hl.text)} <span class="muted">(${h(hl.of)})</span></span></div>` : ""}
-      ${V.quote ? `<blockquote class="sv-q">“${h(V.quote)}”</blockquote>` : ""}</div>` : ""}
+    ${sat && (V.columns.length || besideRings) ? `<div style="margin-top:18px">${sat}</div>` : ""}
+    ${footIn && !besideRings ? `<div class="sv-foot${hl ? "" : " sv-foot-q"}">${footIn}</div>` : ""}
     ${link ? `<p class="hint noprint" style="margin:10px 0 0"><a href="${h(link)}">All answers</a></p>` : ""}`;
 }
 
