@@ -120,6 +120,11 @@
 
     // --- exclusions, in a fixed order ---
     for (const r of rows) if (isTest(r.email, r.memberKey)) r.excluded = "Test entry (removed on request)";   // 0. test rows
+    // rides marked cancelled (weather, an event on the island…): not a ride held, so check-ins on them don't count
+    const cancelledRides = (data.cancelledRides || []).map((c) => ({ ...c, d: day(c.date), m: month(c.date), checkIns: 0, headcount: 0 }));
+    const cancelKey = (d, loc, series) => d + "|" + norm(loc) + "|" + norm(series);
+    const cancelOf = new Map(cancelledRides.map((c) => [cancelKey(c.d, c.location, c.series), c]));
+    for (const r of rows) if (!r.excluded && r.kind === "ride") { const c = cancelOf.get(cancelKey(r.d, r.location, r.series)); if (c) { r.excluded = "Ride cancelled"; c.checkIns++; } }
     for (const r of rows) r.separate = r.kind === "event" && separate.has(norm(r.activity));          // large events reported on their own
     const seen = new Map();
     for (const r of rows) {                                   // 1. repeated copies of one form response
@@ -151,14 +156,15 @@
       p.everActive = p.rideDates.length > 0;   // under the 1 Oct rule every rider is active for at least 90 days after a first ride
     }
 
-    const historyRides = (data.historyRides || []).map((h) => ({ ...h, d: day(h.date), m: month(h.date) }));
+    const historyRides = (data.historyRides || []).map((h) => ({ ...h, d: day(h.date), m: month(h.date) }))
+      .filter((h) => { const c = cancelOf.get(cancelKey(h.d, h.location, h.series)); if (c) c.headcount += h.attendees || 0; return !c; });
     const historyEvents = (data.historyEvents || []).map((h) => ({ ...h, d: day(h.month), m: month(h.month), separate: separate.has(norm(h.name)) }));
     // headcounts sent by a city lead (h.lead) add rides; only the historical summary replaces live check-ins on its dates
     const historyEnd = historyRides.filter((h) => !h.lead).reduce((a, h) => (h.d > a ? h.d : a), "");
     const historyDays = new Set(historyRides.filter((h) => !h.lead).map((h) => h.d));
     for (const r of rows) r.coveredByHistory = r.kind === "ride" && r.d <= historyEnd && historyDays.has(r.d);
 
-    const P = { meta: data.meta || {}, config: cfg, members, rows, persons, historyRides, historyEvents, historyEnd, rules: RULES,
+    const P = { meta: data.meta || {}, config: cfg, members, rows, persons, historyRides, historyEvents, historyEnd, cancelledRides, rules: RULES,
       removedTestMembers: data.members.length - members.length };
     P.quality = qualityChecks(P);
     const flagged = new Set();
@@ -458,6 +464,11 @@
   function isMixChanged(a, b) { return !!(a && b && (a.rideCoverage !== b.rideCoverage || a.rideCoverage === "mixed")); }
   function fmt(n) { return n == null ? "—" : Number(n).toLocaleString("en-GB", { maximumFractionDigits: 1 }); }
 
-  const api = { RULES, prepare, compute, commentary, isMixChanged, previousPeriod, classify, sessionSeries, locationOf, helpers: { addDays, diffDays, addMonths, monthEnd, monthsBetween, quarterOf, clean, norm } };
+  /** Rides marked cancelled between two days (one city, or both), newest first. */
+  function cancelledIn(P, start, end, location) {
+    return (P.cancelledRides || []).filter((c) => c.d >= start && c.d <= end && (!location || c.location === location)).sort((a, b) => b.d.localeCompare(a.d) || a.series.localeCompare(b.series));
+  }
+
+  const api = { RULES, prepare, compute, cancelledIn, commentary, isMixChanged, previousPeriod, classify, sessionSeries, locationOf, helpers: { addDays, diffDays, addMonths, monthEnd, monthsBetween, quarterOf, clean, norm } };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.WMFEngine = api;
 })(typeof self !== "undefined" ? self : this);

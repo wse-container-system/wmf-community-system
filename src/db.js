@@ -583,6 +583,11 @@ CREATE TABLE IF NOT EXISTS undo_log (
   id SERIAL PRIMARY KEY, actor TEXT, label TEXT NOT NULL, ops JSONB NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), undone_at TIMESTAMPTZ, undone_by TEXT
 );
 CREATE INDEX IF NOT EXISTS undo_log_at ON undo_log (at);
+-- a WMF ride that didn't happen (weather, an event on the island…): it isn't a ride held, and its riders aren't absent
+CREATE TABLE IF NOT EXISTS ride_cancellations (
+  ride_date DATE NOT NULL, city TEXT NOT NULL, series TEXT NOT NULL, activity_id TEXT, reason TEXT NOT NULL, note TEXT,
+  created_by TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (ride_date, city, series)
+);
 -- event follow-up surveys: their own questions (NULL = the standard five) and answers to added questions
 ALTER TABLE surveys ADD COLUMN IF NOT EXISTS questions JSONB;
 ALTER TABLE survey_responses ADD COLUMN IF NOT EXISTS answers JSONB;

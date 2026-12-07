@@ -9,6 +9,7 @@ const { buildData } = require("./snapshot");
 const CD = require("./corpdata");
 const { h, fmtDate, monLabel, nf, detailTiles, mini } = require("./views");
 const { columns } = require("./charts");
+const RC = require("./ridecancel");
 
 const H = E.helpers;
 const CITIES = { auh: { name: "Abu Dhabi", color: "#5b7cf0" }, dxb: { name: "Dubai", color: "#e8833a" } };
@@ -219,6 +220,8 @@ module.exports = function ridesPerf(app, { need, page, wrap, user, setFlash, act
     const cur = E.compute(P, { start: per.start, end, location: city.name }, today), k = cur.kpis;
     const prev = E.compute(P, { start: prevR.start, end: prevR.end, location: city.name }, today, { light: true }).kpis;
     const list = sessions(P, city.name, per.start, end);
+    // rides that didn't happen: not in the counts, but listed with their reason
+    const cancelled = E.cancelledIn(P, per.start, per.end, city.name), prevCancelled = E.cancelledIn(P, prevR.start, prevR.end, city.name).length;
     const vMap = new Map((await pool.query("SELECT ride_date::text AS d, series, venue FROM ride_venues WHERE city = $1 AND ride_date BETWEEN $2 AND $3", [city.name, per.start, end])).rows.map((r) => [r.d + "|" + r.series, r.venue]));
     const vDef = new Map((await pool.query("SELECT series, venue FROM ride_venue_defaults WHERE city = $1", [city.name])).rows.map((r) => [r.series, r.venue]));
     // a session without its own usual location falls back to the weekday ride's (set before sessions were split)
@@ -265,8 +268,10 @@ module.exports = function ridesPerf(app, { need, page, wrap, user, setFlash, act
       ${detailTiles([
         { label: "Participation", value: nf(people), note: delta, detail: { title: `Participation · ${city.name} · ${per.label}`, html: `<h3>By session</h3>${mini(["Session", "Rides", "Participation", "Avg. per ride"], bySeries.map((x) => [h(x.name), nf(x.rides), nf(x.people), nf(Math.round(x.people / x.rides))]), { num: [1, 2, 3] })}
           <h3>Compared with the period before</h3>${mini(["", "This period", "Period before"], [["Participation", nf(people), nf(prevPeople)], ["Rides held", nf(rides), nf(prevList.length)], ["Avg. per ride", avg ? nf(Math.round(avg)) : "—", prevList.length ? nf(Math.round(prevPeople / prevList.length)) : "—"]], { num: [1, 2] })}` } },
-        { label: "Rides held", value: nf(rides), note: prevList.length ? `${prevList.length} the period before` : "", detail: { title: "Rides held by weekday", html: mini(["Day", "Rides", "Participation", "Avg. per ride"],
-          ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((w) => { const l = list.filter((s) => R.weekdayOf(s.d) === w); return l.length ? [w, nf(l.length), nf(l.reduce((a, s) => a + s.n, 0)), nf(Math.round(l.reduce((a, s) => a + s.n, 0) / l.length))] : null; }).filter(Boolean), { num: [1, 2, 3] }) + '<p class="hint">Every ride is listed under “Every ride” below.</p>' } },
+        { label: "Rides held", value: nf(rides), note: [cancelled.length ? `<span class="rc-note">${nf(cancelled.length)} cancelled</span>` : "", prevList.length ? `${prevList.length} the period before` : ""].filter(Boolean).join(" · "), detail: { title: "Rides held by weekday", html: mini(["Day", "Rides", "Participation", "Avg. per ride"],
+          ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((w) => { const l = list.filter((s) => R.weekdayOf(s.d) === w); return l.length ? [w, nf(l.length), nf(l.reduce((a, s) => a + s.n, 0)), nf(Math.round(l.reduce((a, s) => a + s.n, 0) / l.length))] : null; }).filter(Boolean), { num: [1, 2, 3] })
+          + (cancelled.length ? `<h3>Cancelled · ${nf(cancelled.length)}</h3><p class="hint" style="margin:0 0 6px">${h(RC.reasonSummary(cancelled))}${prevCancelled ? ` · ${prevCancelled} the period before` : ""}. Not counted as rides held or in the averages.</p>${mini(["Date", "Ride", "Reason"], cancelled.map((c) => [fmtDate(c.d), h(c.series), h(RC.label(c))]))}` : "")
+          + '<p class="hint">Every ride is listed under “Every ride” below.</p>' } },
         { label: "Avg. riders per ride", value: avg ? nf(Math.round(avg)) : "—", detail: { title: "Best and lowest turnout", html: mini(["Date", "Ride", "Riders"], [...list].sort((a, b) => b.n - a.n).slice(0, 5).map((s) => [fmtDate(s.d), h(s.series), `<b>${nf(s.n)}</b>`]), { num: [2] })
           + `<h3>Lowest</h3>${mini(["Date", "Ride", "Riders"], [...list].sort((a, b) => a.n - b.n).slice(0, 5).map((s) => [fmtDate(s.d), h(s.series), nf(s.n)]), { num: [2] })}` } },
         { label: "New riders", value: lead && !k.firstTimers ? "—" : nf(k.firstTimers), note: lead && !k.firstTimers ? "Headcounts only: names aren't recorded" : "First ride with WMF",
@@ -285,12 +290,15 @@ module.exports = function ridesPerf(app, { need, page, wrap, user, setFlash, act
           ${mini(["Session", "Rides", "Riders", "Avg. per ride", "Before", "Change", "Best turnout"], bySeries.map((x) => [`<b>${h(x.name)}</b>`, nf(x.rides), nf(x.people), `<b>${nf(x.avg, 1)}</b>`, x.prevAvg == null ? "—" : nf(x.prevAvg, 1),
             x.ch == null ? '<span class="muted">new</span>' : `<span class="${x.ch >= 0 ? "rp-up" : "rp-down"}">${x.ch >= 0 ? "▲" : "▼"} ${Math.abs(x.ch)}%</span>`, `${nf(x.best.n)} <span class="muted">· ${fmtDate(x.best.d)}</span>`]), { num: [1, 2, 3, 4, 5] })}</section>` : ""}
         <section class="card c12"><div class="card-head"><div><h2>Every ride</h2>${dupes ? `<p class="lead" style="margin:0"><span class="badge warn">${dupes}</span> rides look entered twice (same day, same ride). Open one with Edit / delete to fix or remove it.</p>` : ""}</div>
-          <div class="toolbar" style="margin:0">${canEdit ? `<a class="btn primary" href="/wmf/rides/new?${h(new URLSearchParams({ city: cityKey, back }).toString())}">+ Add a ride</a>` : ""}${cityKey === "auh" ? `<a class="btn" href="/rides">Attendance per ride: check people in</a>` : `<a class="btn" href="/dubai">Dubai lead link &amp; photos</a>`}</div></div>
+          <div class="toolbar" style="margin:0">${canEdit ? `<a class="btn primary" href="/wmf/rides/new?${h(new URLSearchParams({ city: cityKey, back }).toString())}">+ Add a ride</a><a class="btn" href="${RC.cancelHref({ city: city.name, back })}">Ride cancelled</a>` : ""}${cityKey === "auh" ? `<a class="btn" href="/rides">Attendance per ride: check people in</a>` : `<a class="btn" href="/dubai">Dubai lead link &amp; photos</a>`}</div></div>
           <div class="tw"><table><thead><tr><th>Date</th><th>Session</th><th>Location</th><th class="n">Riders</th><th>How it was counted</th><th></th></tr></thead><tbody>
-          ${list.map((s) => `<tr${s.dupe ? ' class="rd-dupe"' : ""}><td style="white-space:nowrap">${fmtDate(s.d)}</td><td>${h(s.series)}${s.dupe ? ' <span class="badge warn">Possible duplicate</span>' : ""}</td>
+          ${[...list, ...cancelled.map((c) => ({ ...c, cancelled: true }))].sort((a, b) => b.d.localeCompare(a.d) || a.series.localeCompare(b.series)).map((s) => s.cancelled
+            ? `<tr class="rc-row"><td style="white-space:nowrap">${fmtDate(s.d)}</td><td>${h(s.series)}</td><td colspan="3">${RC.chip(s)}${s.checkIns || s.headcount ? ` <span class="muted">· ${nf(s.checkIns || s.headcount)} recorded, not counted</span>` : ""}</td>
+              <td style="white-space:nowrap">${canEdit ? `<a class="btn tblbtn" href="${RC.cancelHref({ d: s.d, city: city.name, activity: s.activityId, series: s.activityId ? "" : s.series, back })}">Edit</a> ${RC.uncancelBtn(s, back)}` : ""}</td></tr>`
+            : `<tr${s.dupe ? ' class="rd-dupe"' : ""}><td style="white-space:nowrap">${fmtDate(s.d)}</td><td>${h(s.series)}${s.dupe ? ' <span class="badge warn">Possible duplicate</span>' : ""}</td>
             <td>${s.venue ? `${h(s.venue)}${s.venueUsual ? ' <span class="muted" title="The usual location for this ride">(usual)</span>' : ""}` : '<span class="muted">—</span>'}</td><td class="n"><b>${nf(s.n)}</b></td>
             <td class="muted">${s.src === "l" ? (s.manual ? "Number of riders, added by the team" : "Sent by the ride lead") : s.src === "q" ? "QR check-ins" : "Attendance records"}</td>
-            <td>${canEdit ? `<a class="btn tblbtn" href="${h(editHref(s, back, city.name))}">Edit / delete</a>` : ""}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No rides in ${h(per.label)}.</td></tr>`}
+            <td style="white-space:nowrap">${canEdit ? `<a class="btn tblbtn" href="${h(editHref(s, back, city.name))}">Edit / delete</a> <a class="btn tblbtn ghost" href="${RC.cancelHref({ d: s.d, city: city.name, series: s.series, back })}" title="The ride didn't happen">Cancelled?</a>` : ""}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No rides in ${h(per.label)}.</td></tr>`}
           </tbody></table></div></section>
       </div>`, { active: "/wmf/rides" }));
   }));

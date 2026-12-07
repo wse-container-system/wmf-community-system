@@ -87,6 +87,9 @@ async function reportData(per) {
   }
   // every ride in the period, both cities (for the details behind the numbers)
   const RS = require("./ridesperf").sessions;
+  // rides that were cancelled (weather, an event on the island…): not rides held, listed with their reason
+  const cancelled = E.cancelledIn(P, start, end).map((c) => ({ d: c.d, series: c.series, city: c.location, reason: c.reason, note: c.note }));
+  for (const c of Object.keys(city)) city[c].cancelled = cancelled.filter((x) => x.city === c).length;
   const sessionsList = ["Abu Dhabi", "Dubai"].flatMap((c) => RS(P, c, start, end).map((s) => ({ d: s.d, series: s.series, n: s.n, city: c }))).sort((a, b) => b.d.localeCompare(a.d));
   // the same weekday in both cities is two rides: count sessions per city
   k.rideSessions = Object.values(city).reduce((a, c) => a + (c.sess || 0), 0);
@@ -173,7 +176,7 @@ async function reportData(per) {
 
   const fresh = await require("./surveys").freshSurveys(await require("./seasonsurvey").reportSurvey().catch(() => null), start, end);
   const season = fresh.season, voices = fresh.voices;
-  return { joinByMonth, champions, champAt, monthly, season, voices, newManual: fixNew != null ? { app: appNew, months: E.helpers.monthsBetween(start.slice(0, 7), end.slice(0, 7)).filter((m) => manual[m] != null) } : null, sessionsList, prevR, prevEvents: prevDone.length, prevEvPeople: prevDone.filter((a) => !isBig(a)).reduce((s, a) => s + (a.participants || 0), 0), per, start, end, today, k, prev, city, months, riders, firstRiders, db, joined, done, evPeople, spotlight, surveyOf, partners, corp, corpAll, soc, survey, upcoming, notes, wins, isDxb, isBig };
+  return { joinByMonth, champions, champAt, monthly, season, voices, newManual: fixNew != null ? { app: appNew, months: E.helpers.monthsBetween(start.slice(0, 7), end.slice(0, 7)).filter((m) => manual[m] != null) } : null, sessionsList, cancelled, prevR, prevEvents: prevDone.length, prevEvPeople: prevDone.filter((a) => !isBig(a)).reduce((s, a) => s + (a.participants || 0), 0), per, start, end, today, k, prev, city, months, riders, firstRiders, db, joined, done, evPeople, spotlight, surveyOf, partners, corp, corpAll, soc, survey, upcoming, notes, wins, isDxb, isBig };
 }
 
 // =====================================================================================================  HTML pages
