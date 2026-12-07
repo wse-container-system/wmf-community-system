@@ -166,7 +166,8 @@ async function syncHeldEvents(actor = "system") {
           AND q.activity_id IS DISTINCT FROM p.activity_id AND q.record_date < p.record_date))::int AS fresh,
       x.id AS act_id, x.auto_sync, x.participants AS x_participants, x.registrants AS x_registrants, x.new_contacts AS x_new
     FROM activities a LEFT JOIN LATERAL (SELECT * FROM activations y WHERE y.activity_id = a.activity_id ORDER BY y.id LIMIT 1) x ON TRUE
-    WHERE a.kind = 'event' AND a.status = 'Active' AND a.event_date IS NOT NULL AND a.event_date < $1::date`, [today])).rows;
+    WHERE a.kind = 'event' AND a.status = 'Active' AND a.event_date IS NOT NULL AND a.event_date < $1::date
+      AND (x.id IS NOT NULL OR NOT a.activation_hidden)`, [today])).rows;
   let created = 0;
   for (const e of evs) {
     const d = String(e.event_date).slice(0, 10);
@@ -264,7 +265,7 @@ module.exports = function routes(app, { need, page, setFlash, actor, user, wrap 
         <label>Link <span class="hint">(photos, post, report)</span><input type="url" name="link" maxlength="400" value="${h(a.link)}" ${ro}></label>
         ${canEdit(req) ? `<div style="display:flex;gap:8px"><button class="btn primary">Save</button><a class="btn" href="/activations">Cancel</a></div>` : ""}
       </form>
-      ${a.id && canEdit(req) ? `<form method="post" action="/activations/${a.id}/delete" style="margin-top:12px"><button class="btn danger">Delete</button></form>` : ""}</section>`;
+      ${a.id && canEdit(req) ? `<form method="post" action="/activations/${a.id}/delete" style="margin-top:12px" data-confirm="Delete this activation? It leaves the list and the reports. You can undo it."><button class="btn danger">Delete</button></form>` : ""}</section>`;
   }
   app.get("/activations/new", STAFF, wrap(async (req, res) => res.send(page(req, "Add activation", await form(req, { status: "Completed", category: "Themed Community Rides" }), { active: "/activations", wide: false }))));
   app.get("/activations/:id", READ, wrap(async (req, res) => {
@@ -303,11 +304,19 @@ module.exports = function routes(app, { need, page, setFlash, actor, user, wrap 
   app.post("/activations/:id/delete", STAFF, wrap(async (req, res) => {
     const uid = await tx(async (c) => {
       const id = +req.params.id || 0;
-      const w = await U.watch(c, [["activations", "id = $1", [id]], ["activation_partners", "activation_id = $1", [id]], ["surveys", "activation_id = $1", [id]], ["marketing_actions", "activation_id = $1", [id]]]);
+      const cur = (await c.query("SELECT activity_id FROM activations WHERE id = $1", [id])).rows[0];
+      if (!cur) return null;
+      const targets = [["activations", "id = $1", [id]], ["activation_partners", "activation_id = $1", [id]], ["surveys", "activation_id = $1", [id]], ["marketing_actions", "activation_id = $1", [id]]];
+      // an activation made from an app event would be made again the next time the list loads, so the event remembers it was deleted
+      if (cur.activity_id) targets.unshift(["activities", "activity_id = $1", [cur.activity_id]]);
+      const w = await U.watch(c, targets);
       const a = (await c.query("DELETE FROM activations WHERE id = $1 RETURNING *", [id])).rows[0];
-      if (a) { await audit(c, actor(req), "activation.delete", "activation", String(a.id), a, null); return U.save(c, actor(req), `Activation “${a.title}” deleted`, w); }
+      if (cur.activity_id && !(await c.query("SELECT 1 FROM activations WHERE activity_id = $1", [cur.activity_id])).rows[0])
+        await c.query("UPDATE activities SET activation_hidden = TRUE WHERE activity_id = $1", [cur.activity_id]);
+      await audit(c, actor(req), "activation.delete", "activation", String(a.id), a, null);
+      return U.save(c, actor(req), `Activation “${a.title}” deleted`, w);
     });
-    setFlash(req, "ok", "Deleted.", uid);
+    setFlash(req, uid ? "ok" : "err", uid ? "Deleted." : "Not found.", uid);
     res.redirect("/activations");
   }));
 

@@ -737,6 +737,69 @@ test("cycling development hub", async (t) => {
     assert.match(ok200(await admin("/calendar/manage"), "calendar manage").text, /Share the calendar with the community/);
   });
 
+  await t.test("WMF: delete an activation, an event and a sign-up, with Undo", async () => {
+    const H = E.helpers, past = H.addDays(today, -3), soon = H.addDays(today, 20);
+    const mkEvent = async (name, date) => decodeURIComponent((await admin("/activities", { method: "POST", form: { name, event_date: date, location: "Abu Dhabi", status: "Active", partners: "Del Partner" } })).location.split("/activities/")[1]);
+    const undoId = (html) => +/action="\/undo\/(\d+)"/.exec(html)[1];
+    const tiles = (html) => [...html.matchAll(/<span class="lbl">([^<]+)<\/span><span class="val">([^<]+)</g)].reduce((o, m) => ({ ...o, [m[1]]: m[2] }), {});
+    // a held event becomes an activation; deleting the activation must stick (it used to come straight back when the list reloaded)
+    const aid = await mkEvent("Del Test Held Ride", past);
+    const before = tiles(ok200(await admin("/activations?year=all"), "activations").text);
+    const act = (await pool.query("SELECT id FROM activations WHERE activity_id = $1", [aid])).rows[0];
+    assert.ok(act, "activation made from the held event");
+    assert.match(ok200(await admin(`/activations/${act.id}`), "activation").text, /data-confirm="Delete this activation/);
+    let r = await admin(`/activations/${act.id}/delete`, { method: "POST", form: {} });
+    let list = ok200(await admin(r.location + "?year=all"), "after delete").text;
+    assert.match(list, /Deleted\./); assert.doesNotMatch(list, /Del Test Held Ride/, "the deleted activation stays gone");
+    assert.equal((await pool.query("SELECT count(*)::int n FROM activations WHERE activity_id = $1", [aid])).rows[0].n, 0);
+    const after = tiles(list);
+    assert.equal(+after["Activations held"], +before["Activations held"] - 1, "held count drops");
+    assert.equal(+after["Partners involved"], +before["Partners involved"] - 1, "its partner no longer counted");
+    ok200(await admin("/activations?year=all"), "reload"); ok200(await admin("/activities"), "events page syncs too");
+    assert.equal((await pool.query("SELECT count(*)::int n FROM activations WHERE activity_id = $1", [aid])).rows[0].n, 0, "not made again");
+    await admin(`/undo/${undoId(list)}`, { method: "POST", form: { back: "/activations" } });
+    list = ok200(await admin("/activations?year=all"), "after undo").text;
+    assert.match(list, /Del Test Held Ride/, "undo brings it back");
+    assert.equal(+tiles(list)["Activations held"], +before["Activations held"]);
+    assert.equal((await pool.query("SELECT activation_hidden FROM activities WHERE activity_id = $1", [aid])).rows[0].activation_hidden, false);
+    // an upcoming event with sign-ups: remove one sign-up, undo it
+    const eid = await mkEvent("Del Test Future Ride", soon);
+    for (const [i, n] of [[1, "Del One"], [2, "Del Two"]]) await pool.query(`INSERT INTO participation (record_id, record_date, record_type, activity_id, activity_name, status, member_name, source, dedupe_key)
+      VALUES ($1, now(), 'Event Registration', $2, 'Del Test Future Ride', 'Registered', $3, 'test', $4)`, ["DEL-" + i, eid, n, "del-" + i]);
+    let sp = ok200(await admin(`/activities/${encodeURIComponent(eid)}/signups`), "sign-ups").text;
+    const pid = +/action="\/participation\/(\d+)\/remove"/.exec(sp)[1];
+    r = await admin(`/participation/${pid}/remove`, { method: "POST", form: {} });
+    sp = ok200(await admin(r.location), "after remove").text;
+    assert.match(sp, /Removed Del One/); assert.doesNotMatch(sp, /Del One<\/a>/);
+    assert.equal((await pool.query("SELECT count(*)::int n FROM participation WHERE activity_id = $1 AND voided_at IS NULL", [eid])).rows[0].n, 1);
+    await admin(`/undo/${undoId(sp)}`, { method: "POST", form: { back: r.location } });
+    assert.equal((await pool.query("SELECT count(*)::int n FROM participation WHERE activity_id = $1 AND voided_at IS NULL", [eid])).rows[0].n, 2, "undo puts the sign-up back");
+    // delete the whole event: sign-ups, calendar entry and thank-you settings go; undo puts everything back
+    await pool.query("INSERT INTO calendar_items (title, category, start_date, end_date, activity_id) VALUES ('Del Test Future Ride', 'wmf_event', $1, $1, $2)", [soon, eid]);
+    await pool.query("INSERT INTO settings (key, value) VALUES ($1, '{\"subject\":\"x\"}')", ["thankYou:" + eid]);
+    assert.match(ok200(await admin(`/activities/${encodeURIComponent(eid)}`), "event page").text, /Delete this event/);
+    r = await admin(`/activities/${encodeURIComponent(eid)}/delete`, { method: "POST", form: {} });
+    let ev = ok200(await admin(r.location), "events after delete").text;
+    assert.match(ev, /Deleted Del Test Future Ride/); assert.doesNotMatch(ev, /Del Test Future Ride<\/b>/);
+    assert.equal((await pool.query("SELECT count(*)::int n FROM activities WHERE activity_id = $1", [eid])).rows[0].n, 0);
+    assert.equal((await pool.query("SELECT count(*)::int n FROM calendar_items WHERE activity_id = $1", [eid])).rows[0].n, 0);
+    assert.equal((await pool.query("SELECT count(*)::int n FROM participation WHERE activity_id = $1 AND voided_at IS NULL", [eid])).rows[0].n, 0);
+    await admin(`/undo/${undoId(ev)}`, { method: "POST", form: { back: "/activities" } });
+    assert.match(ok200(await admin("/activities"), "after undo").text, /Del Test Future Ride<\/b>/);
+    assert.equal((await pool.query("SELECT count(*)::int n FROM participation WHERE activity_id = $1 AND voided_at IS NULL", [eid])).rows[0].n, 2);
+    assert.equal((await pool.query("SELECT count(*)::int n FROM calendar_items WHERE activity_id = $1", [eid])).rows[0].n, 1);
+    assert.equal((await pool.query("SELECT count(*)::int n FROM settings WHERE key = $1", ["thankYou:" + eid])).rows[0].n, 1);
+    // a past event: its own activation goes with it
+    r = await admin(`/activities/${encodeURIComponent(aid)}/delete`, { method: "POST", form: {} });
+    ok200(await admin(r.location), "events after deleting the past one");
+    assert.equal((await pool.query("SELECT count(*)::int n FROM activations WHERE activity_id = $1", [aid])).rows[0].n, 0);
+    assert.doesNotMatch(ok200(await admin("/activations?year=all"), "list").text, /Del Test Held Ride/);
+    // the Ride It Forward events can't be deleted
+    assert.match(ok200(await admin("/activities/ACT-RIDE-IT-FORWARD-DAY"), "rif").text, /can't be deleted/);
+    await admin("/activities/ACT-RIDE-IT-FORWARD-DAY/delete", { method: "POST", form: {} });
+    assert.equal((await pool.query("SELECT count(*)::int n FROM activities WHERE activity_id = 'ACT-RIDE-IT-FORWARD-DAY'")).rows[0].n, 1);
+  });
+
   await t.test("WMF end-of-season survey: past surveys loaded, new survey, public answers, comparison", async () => {
     const past = (await pool.query("SELECT title, (SELECT count(*)::int FROM season_answers a WHERE a.survey_id = s.id) AS n FROM season_surveys s WHERE source = 'import' ORDER BY id")).rows;
     assert.equal(past.length, 5); assert.ok(past.every((x) => x.n >= 17));
