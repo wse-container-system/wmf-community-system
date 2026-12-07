@@ -740,6 +740,7 @@ require("./dupes")(app, { need, page, setFlash, actor, user, wrap });
 require("./activations")(app, { need, page, setFlash, actor, user, wrap });
 require("./overview")(app, { need, page, setFlash, actor, user, wrap });
 require("./newsletter")(app, { need, page, setFlash, actor, user, wrap, limit });
+require("./thankyou")(app, { need, page, setFlash, actor, wrap, limit });
 require("./undo").routes(app, { need, page, setFlash, actor, user, wrap });
 require("./seasonsurvey")(app, { need, page, setFlash, actor, user, wrap, limit });
 require("./surveys")(app, { need, page, setFlash, actor, user, wrap, limit });
