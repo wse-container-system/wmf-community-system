@@ -1186,3 +1186,7 @@ table.sizes .tot { background: var(--accent-wash, #eef0fd); color: var(--accent,
 .rc-empty li { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .alert.rc-banner { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: var(--crit-wash, #fdecea); margin-bottom: 12px; }
 .alert.rc-banner > span:nth-child(2) { flex: 1 1 220px; }
+/* thank-you email per event */
+.ty-preview { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.ty-group { margin: 12px 0 0; border-top: 1px solid var(--line); padding-top: 10px; }
+.ty-group summary { cursor: pointer; font-weight: 600; font-size: 14px; }
