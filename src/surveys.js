@@ -142,6 +142,19 @@ async function reportVoices(start, end) {
   return out;
 }
 
+/**
+ * Only the freshest surveys go in the reports: event surveys of the period, and the end-of-season survey only while it is
+ * the newest one. Older surveys stay on their own pages under Surveys.
+ */
+async function freshSurveys(season, start, end) {
+  let voices = await reportVoices(start, end).catch(() => []);
+  const day = (d) => (d ? String(d instanceof Date ? d.toISOString() : d).slice(0, 10) : "");
+  const inPeriod = voices.some((v) => !v.latest);
+  if (season && !season.picked && day(season.last) < start && (inPeriod || voices.some((v) => day(v.date) > day(season.last)))) season = null;
+  if (season) voices = voices.filter((v) => !v.latest || day(v.date) > day(season.last));
+  return { season, voices };
+}
+
 /** The card, in the same look as the end-of-season "Community voice". */
 function voiceHtml(V, { link } = {}) {
   const ring = (frac, big, lbl, sub, color) => { const C = 2 * Math.PI * 34, f = Math.max(0, Math.min(1, frac || 0));
@@ -371,4 +384,5 @@ module.exports.STANDARD = STANDARD;
 module.exports.voiceOf = voiceOf;
 module.exports.reportVoices = reportVoices;
 module.exports.voiceHtml = voiceHtml;
+module.exports.freshSurveys = freshSurveys;
 module.exports.removeTestAnswer = removeTestAnswer;

@@ -273,7 +273,10 @@ async function reportSurvey() {
   let prev = null;
   if (prevS) { const p = await load(prevS.id); const pk = kpis(p.s.questions, p.rows); prev = { label: label(p.s), responses: pk.responses, org: pk.org }; }
   const quote = themes.flatMap((t) => t.quotes).find((q) => q.length > 30 && q.length < 220) || null;
-  return { id, title: s.title, label: label(s), season: s.season, year: s.year, focus: s.focus || "", responses: k.responses, org: k.org, coach: k.coachRel, weekly: k.weekly,
+  const dates = rows.map((r) => (r.at ? new Date(r.at).toISOString().slice(0, 10) : null)).filter(Boolean).sort();
+  const last = dates[dates.length - 1] || (s.opened ? new Date(s.opened).toISOString().slice(0, 10) : null) || new Date(s.created_at).toISOString().slice(0, 10);
+  const picked = !!(await pool.query("SELECT 1 FROM settings WHERE key = 'reportSurvey' AND value::text = $1", [JSON.stringify(id)])).rows[0];
+  return { id, last, picked, title: s.title, label: label(s), season: s.season, year: s.year, focus: s.focus || "", responses: k.responses, org: k.org, coach: k.coachRel, weekly: k.weekly,
     asks: themes.slice(0, 3).map((t) => ({ name: t.name, n: t.n })), barrier: k.barriers[0] || null, again: k.again.slice(0, 3), best, prev, quote };
 }
 /** One line for the one-page report. */
