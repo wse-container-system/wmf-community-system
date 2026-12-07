@@ -692,6 +692,17 @@ test("cycling development hub", async (t) => {
     assert.match((await pub(`/f/${tok}`, { method: "POST", form: { q_rating: "5", q_again: "Yes", [`q_${gq.id}_r0`]: "Agree", [`q_${gq.id}_r1`]: "Neutral" } })).text, /Thank you/);
     const sp3 = ok200(await admin(`/surveys/${sid}`), "grid results").text;
     assert.match(sp3, /class="qg-res"/); assert.match(sp3, /I felt safe/);
+    // community voice: the summary card on the survey page and in the management report (live), and removing a test answer
+    assert.match(sp3, /Community voice · Test Women Ride/); assert.match(sp3, /Would join again/); assert.match(sp3, /Each answer \(3\)/);
+    const mg = ok200(await admin(`/report/management?period=month&p=${m}`), "management with event survey").text;
+    assert.match(mg, /Community voice · Test Women Ride/); assert.match(mg, /3 members answered/);
+    const rid = (await pool.query("SELECT id FROM survey_responses WHERE survey_id = $1 AND liked = 'Great group'", [+sid])).rows[0].id;
+    r = await admin(`/surveys/${sid}/answers/${rid}/delete`, { method: "POST", form: {} });
+    assert.equal((await pool.query("SELECT count(*)::int n FROM survey_responses WHERE survey_id = $1", [+sid])).rows[0].n, 2, "answer removed");
+    assert.match(ok200(await admin(`/report/management?period=month&p=${m}`), "management after removal").text, /2 members answered/);
+    const ru = (await pool.query("SELECT id FROM undo_log WHERE label = 'Survey answer removed' ORDER BY id DESC LIMIT 1")).rows[0].id;
+    await admin(`/undo/${ru}`, { method: "POST", form: { back: `/surveys/${sid}` } });
+    assert.equal((await pool.query("SELECT count(*)::int n FROM survey_responses WHERE survey_id = $1", [+sid])).rows[0].n, 3, "undo brings the answer back");
     // newsletter photo: uploaded, public, in the email; delete + undo keeps it
     r = await admin("/newsletter/new", { method: "POST", form: { kind: "monthly", month: m } });
     const nid = r.location.split("/").pop();

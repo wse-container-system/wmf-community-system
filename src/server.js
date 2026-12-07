@@ -764,6 +764,7 @@ async function init() {
   await tx((c) => R.ensureCoreRides(c));
   await require("./calendar").seed();
   await require("./seasonsurvey").seed();
+  await require("./surveys").removeTestAnswer();
   await require("./social").seed();
   await require("./teamcal").seedHolidays();
   await require("./corpdata").seedCompanies();
