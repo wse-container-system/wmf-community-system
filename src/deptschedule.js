@@ -23,8 +23,9 @@ const ACTS = [
 ];
 // ready timings for each activity: the first is filled in when the activity is picked
 const TIMES = {
-  // the three office shifts (Rona, 24 Nov 2026): 8:00–5:30 PM, 9:00–6:30 PM, 11:00–8:30 PM
-  Office: [["08:00", "17:30"], ["09:00", "18:30"], ["11:00", "20:30"], ["08:00", "13:00"], ["13:00", "17:30"]],
+  // office shifts (Rona, 7 Dec 2026): 11:00 AM–6:30 PM, 6:30–8:30 PM, 9:00 AM–3 PM, 8 AM–2 PM, 5:30–9:30 PM
+  // ("8pm - 2pm" as written can't be saved, since 'To' must be after 'From'; read as 8 AM–2 PM)
+  Office: [["11:00", "18:30"], ["18:30", "20:30"], ["09:00", "15:00"], ["08:00", "14:00"], ["17:30", "21:30"]],
   "WMF Ride": [["05:30", "08:30"], ["06:00", "09:00"], ["17:00", "20:00"], ["18:00", "21:00"], ["19:00", "21:30"]],
   "Corporate Ride": [["05:30", "08:00"], ["06:00", "08:00"], ["16:30", "19:00"], ["17:00", "19:00"]],
   Event: [["07:00", "12:00"], ["09:00", "17:00"], ["16:00", "21:00"], ["18:00", "22:00"]],
@@ -213,7 +214,7 @@ module.exports = function deptSchedule(app, { need, page, setFlash, actor, user,
   both("get", "/schedule/new", async (req, res, c) => {
     if (!c.editable.length) return res.redirect(`${c.base}/schedule`);
     const sid = c.editable.some((s) => String(s.id) === String(req.query.staff)) ? req.query.staff : c.editable[0].id;
-    c.send(res, req.query.leave ? "Add leave" : "Add time", `<section class="card narrow"><h2>${req.query.leave ? "Add leave" : "Add time"}</h2><p class="lead" style="margin:0">Pick what it is: a shift, a ride, or annual leave.</p>${req.query.err ? `<div class="flash err" role="alert">${h(String(req.query.err).slice(0, 120))}</div>` : ""}${form(c, { staff_id: sid, work_date: okDate(req.query.date) ? req.query.date : R.todayLocal(), activity: req.query.leave ? LEAVE_PICK : "Office", start_time: "08:00", end_time: "17:30" }, `${c.base}/schedule/entries`)}</section>`, "/department/schedule");
+    c.send(res, req.query.leave ? "Add leave" : "Add time", `<section class="card narrow"><h2>${req.query.leave ? "Add leave" : "Add time"}</h2><p class="lead" style="margin:0">Pick what it is: a shift, a ride, or annual leave.</p>${req.query.err ? `<div class="flash err" role="alert">${h(String(req.query.err).slice(0, 120))}</div>` : ""}${form(c, { staff_id: sid, work_date: okDate(req.query.date) ? req.query.date : R.todayLocal(), activity: req.query.leave ? LEAVE_PICK : "Office", start_time: TIMES.Office[0][0], end_time: TIMES.Office[0][1] }, `${c.base}/schedule/entries`)}</section>`, "/department/schedule");
   });
   both("post", "/schedule/entries", async (req, res, c) => {
     const b = req.body, s = c.editable.find((x) => String(x.id) === String(b.staff_id));
