@@ -108,7 +108,7 @@ async function mgmtData(per) {
   const soc = s ? { strava: ["Abu Dhabi", "Dubai"].map((c) => s.strava[c]), whatsapp: ["Abu Dhabi", "Dubai"].map((c) => s.whatsapp[c]) } : null;
   return { D, per, W, T, draft, saved, rides, acts, collab, kpi, soc, social: { strava: [sc("strava", "Abu Dhabi"), sc("strava", "Dubai")], whatsapp: [sc("whatsapp", "Abu Dhabi"), sc("whatsapp", "Dubai")] },
     community: [...D.done].sort((a, b) => String(a.event_date || a.month).localeCompare(String(b.event_date || b.month))).map((a) => String(a.title || "").trim()).filter(Boolean).join("\n"),
-    survey: D.season, surveyLine: require("./seasonsurvey").surveyLine(D.season), sp, si, fromSI: [...(siLines ? ["social", "marketing"].filter((f) => siLines[f]) : []), ...(sp.sponsors.length ? ["sponsor"] : [])] };
+    survey: D.season, voices: await require("./surveys").reportVoices(D.start, D.end).catch(() => []), surveyLine: require("./seasonsurvey").surveyLine(D.season), sp, si, fromSI: [...(siLines ? ["social", "marketing"].filter((f) => siLines[f]) : []), ...(sp.sponsors.length ? ["sponsor"] : [])] };
 }
 
 // ---------------------------------------------------------------- the page (16:9, prints as one page)
@@ -349,6 +349,7 @@ function dashboard(M, { nav, pdf, pptxHref, edit: ed, corpHref }) {
       ${require("./socialinsights").insightsHtml(M.si)}
       ${ed ? require("./socialinsights").inputHtml({ post: ed.post, month: ed.siMonth, existing: ed.siExisting }) : ""}
       <section class="card c12"><h2>Community voice${M.survey ? ` · ${h(M.survey.title)}` : ""}</h2><p class="lead">What members told us in the latest end-of-season survey.</p>${require("./seasonsurvey").surveyHtml(M.survey)}</section>
+      ${(M.voices || []).map((v) => `<section class="card c12"><h2>Community voice · ${h(v.title)}</h2><p class="lead">What participants told us after ${v.date ? h(fmtDate(String(v.date).slice(0, 10))) : "the event"}${v.latest ? " (latest event survey)" : ""}.</p>${require("./surveys").voiceHtml(v, { link: ed ? "/surveys/" + v.id : null })}</section>`).join("")}
       <section class="card c12 md-close" id="next"><h2>What's next</h2>
         <div class="grid"><div class="c6"><h3 class="md-sub">Forward view (next ${unit.toLowerCase()})</h3>${li(M.T.forward, 200, "fwd")}</div>
         <div class="c6"><h3 class="md-sub">${h(M.W.next)} priorities</h3>${plain(M.T.priorities, 160)}</div></div>

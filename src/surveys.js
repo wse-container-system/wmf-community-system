@@ -7,7 +7,7 @@ const crypto = require("crypto");
 const QR = require("qrcode");
 const { pool, tx, audit } = require("./db");
 const R = require("./rules");
-const { h, fmtDate } = require("./views");
+const { h, fmtDate, fmtTs, nf } = require("./views");
 const { syncHeldEvents } = require("./activations");
 const Q = require("./surveyqs");
 const U = require("./undo");
@@ -48,6 +48,135 @@ async function periodResults(start, end) {
   const ids = (await pool.query(`SELECT s.id FROM surveys s JOIN activations a ON a.id = s.activation_id
     WHERE coalesce(a.event_date, a.month) BETWEEN $1::date AND $2::date`, [start, end])).rows.map((x) => x.id);
   return { surveys: ids.length, ...(await results(ids)) };
+}
+
+// ---------------------------------------------------------------- community voice: one summary card per event survey (management report)
+const IMPROVE = /better|improve|suggest|change|next time|wish|would you add|missing|could we/i;
+const THEMES_EV = [
+  ["Timing & schedule", /timing|time|schedul|earlier|later|start|morning|evening|sunrise|long day|rush|break/i],
+  ["Pace groups & levels", /level|pace|beginner|intermediate|slower|faster|split|group(s)? for|keep up|dropped/i],
+  ["Routes & distance", /route|distance|longer|shorter|climb|mountain|km|road|terrain/i],
+  ["Food, rest & logistics", /food|lunch|breakfast|snack|water|hydrat|stop|rest|hotel|room|transport|bus|parking|toilet|logistic|accommodation/i],
+  ["Workshops & learning", /workshop|learn|teach|skill|maintenance|nutrition|recovery|talk|session|coach/i],
+  ["Communication & info", /communicat|inform|update|brief|whatsapp|details|plan ahead|notice|clear/i],
+  ["More of these events", /more (of )?(these|this|camps?|events?|rides?|often)|again|regular|every (month|year)/i],
+  ["Photos & memories", /photo|video|picture|memor/i],
+];
+const NOTHING = /^(n\/?a|na|no|none|nope|nothing|all good|-|\.+|nothing really|no(thing)?,? (it was )?(all )?(perfect|great|good))\.?!?$/i;
+const words = (t) => String(t || "").trim().split(/\s+/).filter((w) => /[aeiouy]/i.test(w) && w.length < 20);
+const real = (t) => { const s = String(t || "").replace(/\s+/g, " ").trim(); return s.length > 2 && !NOTHING.test(s) && words(s).length >= 2 ? s : null; };
+const shortQ = (q) => {
+  if (q.id === "rating") return "Overall";
+  let t = String(q.q || "").replace(/[?.:]+$/, "").replace(/^(overall,?\s*)?(how would you rate|how (satisfied|happy) (were|are) you with|how was|rate)\s+(the\s+)?/i, "").trim();
+  t = t.charAt(0).toUpperCase() + t.slice(1);
+  return t.length > 30 ? t.slice(0, 28).replace(/\s+\S*$/, "") + "…" : t;
+};
+const headQ = (q) => { const t = String(q.q || "").replace(/[?:]+$/, ""); return t.length > 60 ? t.slice(0, 58).replace(/\s+\S*$/, "") + "…" : t; };
+
+/** A short, positive summary of one event survey: score rings, two bar charts, a highlight and a quote. Live from the answers. */
+async function voiceOf(s) {
+  const raw = (await pool.query("SELECT * FROM survey_responses WHERE survey_id = $1 ORDER BY created_at", [s.id])).rows;
+  if (!raw.length) return null;
+  const qs = questionsOf(s);
+  const rows = raw.map((r) => ({ answers: { ...(r.answers || {}), ...(r.rating ? { rating: String(r.rating) } : {}), ...(r.again ? { again: r.again } : {}),
+    ...(r.first_time ? { first_time: r.first_time } : {}), ...(r.liked ? { liked: r.liked } : {}), ...(r.improve ? { improve: r.improve } : {}) } }));
+  const S = require("./seasonsurvey").summarise(qs, rows);
+  const n = rows.length;
+  // score rings: star ratings (out of 5 or 10), then "would join again"
+  const rings = S.filter((q) => (q.type === "rating" || q.type === "rating10" || q.type === "scale") && q.avg != null)
+    .map((q) => ({ kind: "score", label: shortQ(q), value: q.avg, max: q.max, n: q.rated }));
+  const ag = S.find((q) => q.id === "again" && q.counts && q.n);
+  const yes = ag ? (ag.counts.find(([k]) => /^yes/i.test(k)) || [, 0])[1] : 0;
+  if (ag) rings.push({ kind: "pct", label: "Would join again", value: yes / ag.n });
+  // bar charts: picked options (choice / multi), grid statements, or themes from what people wrote
+  const pickQs = S.filter((q) => (q.type === "choice" || q.type === "multi") && !BUILTIN.has(q.id) && q.counts && q.counts.length && q.n);
+  const bars = pickQs.map((q) => ({ title: headQ(q), items: q.counts.slice(0, 3).map(([k, c]) => [k, c / q.n]) }));
+  for (const q of S.filter((x) => x.grid)) {
+    const top = Math.max(1, Math.ceil(q.options.length / 2)); // top half of the scale counts as positive
+    const items = q.grid.filter((g) => g.n).map((g) => [g.row, g.counts.slice(-top).reduce((a, x) => a + x, 0) / g.n]).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    if (items.length) bars.push({ title: headQ(q), items });
+  }
+  const texts = S.filter((q) => q.type === "text");
+  const improveQs = texts.filter((q) => q.id === "improve" || IMPROVE.test(q.q));
+  const goodQs = texts.filter((q) => !improveQs.includes(q));
+  const themeBars = (qList) => {
+    const answers = rows.map((r) => qList.map((q) => real(r.answers[q.id])).filter(Boolean).join(" ")).filter(Boolean);
+    if (!answers.length) return null;
+    const items = THEMES_EV.map(([name, re]) => [name, answers.filter((t) => re.test(t)).length / answers.length]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    return items.length ? items : null;
+  };
+  const better = improveQs.length ? themeBars(improveQs) : null;
+  const columns = [];
+  if (bars[0]) columns.push({ ...bars[0], color: "#5b7cf0" });
+  if (better) columns.push({ title: "What would make it even better", items: better, color: "#e8833a" });
+  else if (bars[1]) columns.push({ ...bars[1], color: "#e8833a" });
+  if (!columns.length) { const loved = themeBars(goodQs); if (loved) columns.push({ title: "What they loved", items: loved, color: "#5b7cf0" }); }
+  // highlight: first-timers, else the best-rated part
+  const ft = S.find((q) => q.id === "first_time" && q.counts && q.n);
+  const ftYes = ft ? (ft.counts.find(([k]) => /^yes/i.test(k)) || [, 0])[1] : 0;
+  let highlight = null;
+  if (ftYes) highlight = { label: "New faces", value: ftYes / ft.n, text: `came to their first WMF event`, of: `${ftYes} of ${ft.n}` };
+  else { const best = rings.filter((r) => r.kind === "score" && r.label !== "Overall" && r.n >= 2).sort((a, b) => b.value / b.max - a.value / a.max)[0];
+    if (best) highlight = { label: "Rated highest", big: `${best.value.toFixed(1)}`, text: best.label, of: `out of ${best.max}` }; }
+  // quote: the warmest real answer of a reasonable length
+  const pool_ = rows.flatMap((r) => goodQs.map((q) => real(r.answers[q.id]))).filter((t) => t && t.length >= 25 && t.length <= 220 && words(t).length >= 5);
+  const warm = /love|amazing|great|fun|enjoy|best|thank|happy|support|together|energy|grateful|fantastic|wonderful|beautiful|motivat/i;
+  const quote = pool_.sort((a, b) => (warm.test(b) - warm.test(a)) || b.length - a.length)[0] || null;
+  return { id: s.id, title: s.title, date: s.event_date || s.month || null, came: s.participants || null, open: s.open, n, rings: rings.slice(0, 4), columns, highlight, quote };
+}
+
+/** Event surveys for a report period (events held between start and end); if none, the latest one with answers. */
+async function reportVoices(start, end) {
+  const q = `SELECT s.*, a.event_date, a.month, a.participants FROM surveys s LEFT JOIN activations a ON a.id = s.activation_id
+    WHERE EXISTS (SELECT 1 FROM survey_responses r WHERE r.survey_id = s.id)`;
+  let list = (await pool.query(`${q} AND coalesce(a.event_date, a.month, s.created_at::date) BETWEEN $1::date AND $2::date
+    ORDER BY coalesce(a.event_date, a.month, s.created_at::date) DESC, s.id DESC LIMIT 6`, [start, end])).rows;
+  let latest = false;
+  if (!list.length) {
+    list = (await pool.query(`${q} AND coalesce(a.event_date, a.month, s.created_at::date) <= $1::date
+      ORDER BY coalesce(a.event_date, a.month, s.created_at::date) DESC, s.id DESC LIMIT 1`, [end])).rows;
+    latest = true;
+  }
+  const out = [];
+  for (const s of list) { const v = await voiceOf(s); if (v) out.push({ ...v, latest }); }
+  return out;
+}
+
+/** The card, in the same look as the end-of-season "Community voice". */
+function voiceHtml(V, { link } = {}) {
+  const ring = (frac, big, lbl, sub, color) => { const C = 2 * Math.PI * 34, f = Math.max(0, Math.min(1, frac || 0));
+    return `<div class="sv-ring"><svg viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="34" fill="none" stroke="var(--line)" stroke-width="9"/>
+      <circle cx="42" cy="42" r="34" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(C * f).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 42 42)"/></svg>
+      <b>${big}</b><span>${h(lbl)}</span>${sub ? `<small>${h(sub)}</small>` : ""}</div>`; };
+  const colors = ["#5b7cf0", "#9b7be0", "#4aa3c9", "#d96fa8"];
+  let ci = 0;
+  const rings = V.rings.map((r) => (r.kind === "pct" ? ring(r.value, Math.round(r.value * 100) + "%", r.label, "", "#3fb68b")
+    : ring(r.value / r.max, r.value.toFixed(1), r.label, `out of ${r.max}`, colors[ci++ % colors.length]))).join("");
+  const bars = (c) => `<div><h3 class="sv-h">${h(c.title)}</h3><div class="sv-bars">${c.items.map(([k, f]) => `<div class="sv-bar"><span class="sv-bl">${h(k)}</span>
+      <span class="sv-bt"><i style="width:${Math.round(f * 100)}%;background:${c.color}"></i></span><b>${Math.round(f * 100)}%</b></div>`).join("")}</div></div>`;
+  const cols = V.columns.length;
+  const answered = `${nf(V.n)} ${V.n === 1 ? "member" : "members"} answered${V.came ? ` <span class="muted">of ${nf(V.came)} who came</span>` : ""}`;
+  const hl = V.highlight;
+  return `<div class="sv-grid${cols < 2 ? " sv-grid-" + cols : ""}">
+      <div class="sv-scores${V.rings.length === 4 ? " sv-4" : ""}">${rings}<p class="sv-n">${answered}${V.open ? ' · <span class="sv-live">live</span>' : ""}</p></div>
+      ${V.columns.map(bars).join("")}
+    </div>
+    ${hl || V.quote ? `<div class="sv-foot${hl ? "" : " sv-foot-q"}">${hl ? `<div class="sv-hold sv-good"><span class="sv-hl">${h(hl.label)}</span><b>${hl.big || Math.round(hl.value * 100) + "%"}</b><span>${h(hl.text)} <span class="muted">(${h(hl.of)})</span></span></div>` : ""}
+      ${V.quote ? `<blockquote class="sv-q">“${h(V.quote)}”</blockquote>` : ""}</div>` : ""}
+    ${link ? `<p class="hint noprint" style="margin:10px 0 0"><a href="${h(link)}">All answers</a></p>` : ""}`;
+}
+
+/** One-time clean-up (Dec 2026): Rona's test answer on the Training Camp survey. Kept in the audit log. */
+async function removeTestAnswer() {
+  if ((await pool.query("SELECT 1 FROM settings WHERE key = 'surveyTestAnswerRemoved'")).rows[0]) return;
+  await tx(async (c) => {
+    const hit = (await c.query(`SELECT * FROM survey_responses WHERE concat_ws(' ', liked, improve, answers::text) ILIKE '%Hnmxmxmmcmcmc%'`)).rows;
+    if (hit.length <= 2) for (const r of hit) {
+      await c.query("DELETE FROM survey_responses WHERE id = $1", [r.id]);
+      await audit(c, "system", "survey.answer.remove", "survey_response", String(r.id), r, { reason: "test answer" });
+    }
+    await c.query("INSERT INTO settings (key, value) VALUES ('surveyTestAnswerRemoved', $1)", [JSON.stringify({ at: new Date().toISOString(), removed: hit.length <= 2 ? hit.length : 0 })]);
+  });
 }
 
 module.exports = function surveys(app, { need, page, setFlash, actor, wrap, limit }) {
@@ -127,7 +256,15 @@ module.exports = function surveys(app, { need, page, setFlash, actor, wrap, limi
     const maxD = Math.max(1, ...r.dist);
     const extra = questionsOf(s).filter((q) => !BUILTIN.has(q.id));
     const extraRows = extra.length ? (await pool.query("SELECT coalesce(answers, '{}'::jsonb) AS answers FROM survey_responses WHERE survey_id = $1", [s.id])).rows : [];
+    const each = (await pool.query("SELECT * FROM survey_responses WHERE survey_id = $1 ORDER BY created_at DESC", [s.id])).rows;
+    const V = await voiceOf(s);
+    const firstText = (r) => { const t = [r.liked, r.improve, ...Object.values(r.answers || {}).filter((v) => typeof v === "string" && v.length > 3)].find(Boolean); return t ? String(t).slice(0, 90) : ""; };
+    const eachHtml = each.length ? `<section class="card c12"><details><summary><b>Each answer (${each.length})</b> <span class="muted">Remove a test or duplicate answer here.</span></summary>
+      <div class="tw" style="margin-top:8px"><table><thead><tr><th>When</th><th>Name</th><th class="n">Rating</th><th>Answer</th><th></th></tr></thead><tbody>
+      ${each.map((r) => `<tr><td>${h(fmtTs(r.created_at))}</td><td>${h(r.name || "—")}</td><td class="n">${r.rating || "—"}</td><td>${h(firstText(r))}</td>
+        <td><form method="post" action="/surveys/${s.id}/answers/${r.id}/delete" style="margin:0"><button class="btn tblbtn">Remove</button></form></td></tr>`).join("")}</tbody></table></div></details></section>` : "";
     res.send(page(req, "Survey", `<div class="grid">
+      ${V ? `<section class="card c12"><h2>Community voice · ${h(s.title)}</h2><p class="lead">How this survey shows in the management report. It updates with every new answer.</p>${voiceHtml(V)}</section>` : ""}
       <section class="card c7"><div class="card-head"><div><h2>${h(s.title)}</h2><p class="lead">Follow-up survey${s.event_date ? " · event on " + fmtDate(s.event_date) : ""} · ${s.open ? "open for answers" : "closed"}</p></div>
           <div class="toolbar" style="margin:0"><a class="btn" href="/surveys/${s.id}/questions">Edit questions</a><form method="post" action="/surveys/${s.id}/toggle" style="margin:0"><button class="btn">${s.open ? "Close the survey" : "Open again"}</button></form></div></div>
         <div class="tiles" style="margin:4px 0 14px">
@@ -150,9 +287,21 @@ module.exports = function surveys(app, { need, page, setFlash, actor, wrap, limi
         ${to.length ? `<details ${to.length <= 25 ? "open" : ""}><summary><b>One by one on WhatsApp (${to.length})</b></summary><ul class="log" style="margin-top:8px">
           ${to.map((p) => { const ph = R.normPhone(p.mobile); return `<li><span>${h(p.full_name)}</span>${ph.length >= 9 ? `<a class="btn tblbtn" href="https://wa.me/${encodeURIComponent(ph)}?text=${encodeURIComponent(msg(String(p.full_name || "").split(" ")[0]))}" target="_blank" rel="noopener">WhatsApp</a>` : '<span class="muted">no mobile</span>'}</li>`; }).join("")}</ul></details>`
           : `<p class="hint">This event has no sign-up list in the app, so send the link to the group or post the QR code.</p>`}
-        <p class="hint" style="margin-top:10px">${came.length ? "Sent to the people ticked as came on the sign-up list." : people.length ? "Nobody is ticked as came yet, so everyone who signed up is listed. Tick who came on the sign-up list to narrow it." : ""}</p></section></div>`, { active: "/surveys" }));
+        <p class="hint" style="margin-top:10px">${came.length ? "Sent to the people ticked as came on the sign-up list." : people.length ? "Nobody is ticked as came yet, so everyone who signed up is listed. Tick who came on the sign-up list to narrow it." : ""}</p></section>${eachHtml}</div>`, { active: "/surveys" }));
   }));
 
+  app.post("/surveys/:id/answers/:rid/delete", STAFF, wrap(async (req, res) => {
+    const id = +req.params.id || 0, rid = +req.params.rid || 0;
+    const uid = await tx(async (c) => {
+      const w = await U.watch(c, [["survey_responses", "id = $1 AND survey_id = $2", [rid, id]]]);
+      if (!w[0].rows.length) return null;
+      await c.query("DELETE FROM survey_responses WHERE id = $1 AND survey_id = $2", [rid, id]);
+      await audit(c, actor(req), "survey.answer.remove", "survey_response", String(rid), w[0].rows[0], null);
+      return U.save(c, actor(req), "Survey answer removed", w);
+    });
+    if (uid) setFlash(req, "ok", "Answer removed. The summary and the management report no longer count it.", uid);
+    res.redirect("/surveys/" + id);
+  }));
   app.post("/surveys/:id/toggle", STAFF, wrap(async (req, res) => {
     await pool.query("UPDATE surveys SET open = NOT open WHERE id = $1", [+req.params.id || 0]);
     res.redirect("/surveys/" + (+req.params.id || ""));
@@ -219,3 +368,7 @@ module.exports = function surveys(app, { need, page, setFlash, actor, wrap, limi
 module.exports.results = results;
 module.exports.periodResults = periodResults;
 module.exports.STANDARD = STANDARD;
+module.exports.voiceOf = voiceOf;
+module.exports.reportVoices = reportVoices;
+module.exports.voiceHtml = voiceHtml;
+module.exports.removeTestAnswer = removeTestAnswer;

@@ -1155,3 +1155,12 @@ table.sizes .tot { background: var(--accent-wash, #eef0fd); color: var(--accent,
 .mail-who { display: grid; gap: 0; }
 .mail-who li { align-items: center; }
 .mail-who .toolbar { margin: 0; gap: 6px; }
+/* event survey "Community voice" cards (management report) */
+.sv-scores.sv-4 { grid-template-columns: repeat(4, 1fr); }
+.sv-grid.sv-grid-1 { grid-template-columns: minmax(300px, 1.1fr) 2fr; }
+.sv-grid.sv-grid-0 { grid-template-columns: 1fr; }
+.sv-foot-q { grid-template-columns: 1fr; }
+.sv-hold.sv-good { background: color-mix(in srgb, #3fb68b 12%, transparent); }
+.sv-good .sv-hl, .sv-good b { color: #23825f; }
+.sv-live { color: #23825f; font-weight: 600; }
+@media (max-width: 900px) { .sv-grid.sv-grid-1, .sv-scores.sv-4 { grid-template-columns: 1fr 1fr; } .sv-grid.sv-grid-1 { grid-template-columns: 1fr; } }
