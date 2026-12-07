@@ -171,8 +171,9 @@ async function reportData(per) {
   if (wins.length < 3 && k.newMembers) wins.push({ big: `+${nf(k.newMembers)} members`, text: `Joined the community in ${per.label}` });
   if (wins.length < 3 && survey.avg) wins.push({ big: `${survey.avg.toFixed(1)} / 5`, text: `Average event rating (${survey.n} answers)` });
 
-  const season = await require("./seasonsurvey").reportSurvey().catch(() => null);
-  return { joinByMonth, champions, champAt, monthly, season, newManual: fixNew != null ? { app: appNew, months: E.helpers.monthsBetween(start.slice(0, 7), end.slice(0, 7)).filter((m) => manual[m] != null) } : null, sessionsList, prevR, prevEvents: prevDone.length, prevEvPeople: prevDone.filter((a) => !isBig(a)).reduce((s, a) => s + (a.participants || 0), 0), per, start, end, today, k, prev, city, months, riders, firstRiders, db, joined, done, evPeople, spotlight, surveyOf, partners, corp, corpAll, soc, survey, upcoming, notes, wins, isDxb, isBig };
+  const fresh = await require("./surveys").freshSurveys(await require("./seasonsurvey").reportSurvey().catch(() => null), start, end);
+  const season = fresh.season, voices = fresh.voices;
+  return { joinByMonth, champions, champAt, monthly, season, voices, newManual: fixNew != null ? { app: appNew, months: E.helpers.monthsBetween(start.slice(0, 7), end.slice(0, 7)).filter((m) => manual[m] != null) } : null, sessionsList, prevR, prevEvents: prevDone.length, prevEvPeople: prevDone.filter((a) => !isBig(a)).reduce((s, a) => s + (a.participants || 0), 0), per, start, end, today, k, prev, city, months, riders, firstRiders, db, joined, done, evPeople, spotlight, surveyOf, partners, corp, corpAll, soc, survey, upcoming, notes, wins, isDxb, isBig };
 }
 
 // =====================================================================================================  HTML pages

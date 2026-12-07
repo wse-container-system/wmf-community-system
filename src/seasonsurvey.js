@@ -80,6 +80,14 @@ function inferType(header, values) {
   return distinct.size <= 12 && (distinct.size < vals.length * 0.8 || avgLen < 25) ? "choice" : "text";
 }
 
+/** Whether an answer option is positive (1), neutral (0) or negative (-1); null when the wording doesn't say. */
+function optScore(o) {
+  const t = String(o || "").toLowerCase();
+  if (/\bnot\b|dis(satisf|agree|like)|unsatisf|\bpoor|\bbad\b|terrible|never|worst|unhappy/.test(t)) return -1;
+  if (/neutral|neither|average|\bok(ay)?\b|sometimes|so-so|fair/.test(t)) return 0;
+  if (/extremely|very|excellent|outstanding|satisf|\bagree|\bgood|great|happy|always|amazing|love/.test(t)) return 1;
+  return null;
+}
 /** Summary per question: averages for ratings, counts for choices, quotes for text. */
 function summarise(questions, rows) {
   return questions.map((q) => {
@@ -91,11 +99,23 @@ function summarise(questions, rows) {
       out.rated = sc.length; out.notJoined = vals.length - sc.length;
       out.max = q.type === "rating10" ? 10 : 5;
     } else if (q.type === "grid") {
-      // per statement: how many picked each option, and an average when the options run low → high (position 1…n)
+      // per statement: how many picked each option, the share on the positive side, and an average where higher is better
+      // (options may run best → worst, e.g. "Extremely satisfied … Not satisfied", or worst → best)
+      const sc = q.options.map(optScore), L = q.options.length;
+      const known = sc.filter((x) => x != null).length >= 2;
+      const bestFirst = known ? (sc[0] ?? 0) > (sc[L - 1] ?? 0) : false;
+      const half = Math.ceil(L / 2);
+      const posIdx = known && sc.some((x) => x === 1) ? sc.map((x, i) => (x === 1 ? i : -1)).filter((i) => i >= 0)
+        : q.options.map((_, i) => i).filter((i) => (bestFirst ? i < L - half : i >= L - half));
+      const negIdx = known ? sc.map((x, i) => (x === -1 ? i : -1)).filter((i) => i >= 0) : [];
+      out.bestFirst = bestFirst; out.posIdx = posIdx;
       out.grid = (q.rows || []).map((r) => {
         const picks = vals.map((v) => (v && typeof v === "object" ? v[r] : null)).filter((x) => q.options.includes(x));
         const counts = q.options.map((o) => picks.filter((x) => x === o).length);
-        return { row: r, n: picks.length, counts, avg: picks.length ? picks.reduce((a, x) => a + q.options.indexOf(x) + 1, 0) / picks.length : null };
+        const val = (x) => (bestFirst ? L - q.options.indexOf(x) : q.options.indexOf(x) + 1);
+        return { row: r, n: picks.length, counts, avg: picks.length ? picks.reduce((a, x) => a + val(x), 0) / picks.length : null,
+          pos: picks.length ? posIdx.reduce((a, i) => a + counts[i], 0) / picks.length : null,
+          neg: picks.length ? negIdx.reduce((a, i) => a + counts[i], 0) / picks.length : 0 };
       });
     } else if (q.type === "text") {
       out.quotes = vals.map(clean).filter((v) => v.length > 2 && !/^(n\/?a|na|no|none|nope|-|\.+)$/i.test(v));
@@ -273,7 +293,10 @@ async function reportSurvey() {
   let prev = null;
   if (prevS) { const p = await load(prevS.id); const pk = kpis(p.s.questions, p.rows); prev = { label: label(p.s), responses: pk.responses, org: pk.org }; }
   const quote = themes.flatMap((t) => t.quotes).find((q) => q.length > 30 && q.length < 220) || null;
-  return { id, title: s.title, label: label(s), season: s.season, year: s.year, focus: s.focus || "", responses: k.responses, org: k.org, coach: k.coachRel, weekly: k.weekly,
+  const dates = rows.map((r) => (r.at ? new Date(r.at).toISOString().slice(0, 10) : null)).filter(Boolean).sort();
+  const last = dates[dates.length - 1] || (s.opened ? new Date(s.opened).toISOString().slice(0, 10) : null) || new Date(s.created_at).toISOString().slice(0, 10);
+  const picked = !!(await pool.query("SELECT 1 FROM settings WHERE key = 'reportSurvey' AND value::text = $1", [JSON.stringify(id)])).rows[0];
+  return { id, last, picked, title: s.title, label: label(s), season: s.season, year: s.year, focus: s.focus || "", responses: k.responses, org: k.org, coach: k.coachRel, weekly: k.weekly,
     asks: themes.slice(0, 3).map((t) => ({ name: t.name, n: t.n })), barrier: k.barriers[0] || null, again: k.again.slice(0, 3), best, prev, quote };
 }
 /** One line for the one-page report. */
@@ -316,11 +339,14 @@ function resultsHtml(questions, rows) {
         <span class="hbar-v"><b>${f1(q.avg)}</b><span class="muted"> / ${q.max}${q.notJoined ? ` · ${q.rated} joined` : ` · ${q.rated}`}</span></span></div>`;
     }
     if (q.grid) {
-      const shade = (i) => `color-mix(in srgb, var(--s3) ${Math.round(25 + (75 * i) / Math.max(1, q.options.length - 1))}%, var(--surface))`;
+      const sc = q.options.map(optScore), byFeel = sc.filter((x) => x != null).length >= 2;
+      const rank = (i) => (q.bestFirst ? i : q.options.length - 1 - i); // 0 = best
+      const shade = (i) => (!byFeel ? `color-mix(in srgb, var(--s3) ${Math.round(25 + (75 * i) / Math.max(1, q.options.length - 1))}%, var(--surface))`
+        : sc[i] === 1 ? `color-mix(in srgb, #3fb68b ${rank(i) === 0 ? 100 : 55}%, var(--surface))` : sc[i] === -1 ? "#e8833a" : "#d9d4cc");
       return `${head}<div class="ss-q"><h4>${h(q.q)} <span class="muted">${q.n} answers</span></h4>
         <div class="qg-legend">${q.options.map((o, i) => `<span><i style="background:${shade(i)}"></i>${h(o)}</span>`).join("")}</div>
         ${q.grid.map((g) => `<div class="qg-res"><span class="qg-res-l">${h(g.row)}</span><span class="qg-stack">${g.counts.map((n, i) => (n ? `<i style="width:${(n / g.n) * 100}%;background:${shade(i)}" title="${h(q.options[i])}: ${n}"></i>` : "")).join("")}</span>
-          <span class="hbar-v">${g.n ? `${f1(g.avg)}<span class="muted"> / ${q.options.length}</span>` : "—"}</span></div>`).join("")}</div>`;
+          <span class="hbar-v">${g.n ? (byFeel ? `${pct(g.pos)}<span class="muted"> positive</span>` : `${f1(g.avg)}<span class="muted"> / ${q.options.length}</span>`) : "—"}</span></div>`).join("")}</div>`;
     }
     if (q.counts) {
       const max = Math.max(1, ...q.counts.map((x) => x[1]));
@@ -545,6 +571,7 @@ module.exports = function seasonSurveys(app, { need, page, setFlash, actor, wrap
 module.exports.parseFormsExport = parseFormsExport;
 module.exports.sheetRows = sheetRows;
 module.exports.summarise = summarise;
+module.exports.optScore = optScore;
 module.exports.resultsHtml = resultsHtml;
 module.exports.kpis = kpis;
 module.exports.themesOf = themesOf;
