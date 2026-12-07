@@ -441,9 +441,10 @@ test("cycling development hub", async (t) => {
     assert.equal(+lv.days, 3); assert.equal(lv.status, "Tentative");
     await admin(`/department/leave/${lv.id}`, { method: "POST", form: { do: "confirm" } });
     assert.equal((await pool.query("SELECT status FROM dept_leave WHERE id = $1", [lv.id])).rows[0].status, "Approved");
-    // annual leave straight from the schedule, and the three office shifts
+    // annual leave straight from the schedule, and the five office shifts (Rona, 7 Dec 2026)
     const sf = ok200(await admin(`/department/schedule/new?staff=${staff[1].id}&leave=1`), "add leave").text;
-    assert.match(sf, /Annual leave/); assert.match(sf, /17:30/); assert.match(sf, /18:30/); assert.match(sf, /20:30/);
+    assert.match(sf, /Annual leave/);
+    assert.match(sf, /\[&quot;11:00&quot;,&quot;18:30&quot;\],\[&quot;18:30&quot;,&quot;20:30&quot;\],\[&quot;09:00&quot;,&quot;15:00&quot;\],\[&quot;08:00&quot;,&quot;14:00&quot;\],\[&quot;17:30&quot;,&quot;21:30&quot;\]/);
     await admin("/department/schedule/entries", { method: "POST", form: { staff_id: String(staff[1].id), activity: "Leave", work_date: mon, leave_to: E.helpers.addDays(mon, 1), leave_type: "Annual", plan: "Approved" } });
     const sl = (await pool.query("SELECT * FROM dept_leave WHERE staff_id = $1", [staff[1].id])).rows;
     assert.equal(sl.length, 1); assert.equal(+sl[0].days, 2); assert.equal(sl[0].status, "Approved");
