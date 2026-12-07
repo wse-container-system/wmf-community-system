@@ -1,36 +1,58 @@
-# Render Blueprint: New > Blueprint > pick this repository.
-# The data lives in Neon (free plan, no 30-day expiry). Paste Neon's connection string as DATABASE_URL when Render asks.
-# The free web service sleeps after 15 idle minutes; switch it to Starter for instant start-up.
+# NOTE ON DATA: a free Render instance has a temporary filesystem - files written while it runs are
+# lost on every restart/redeploy. The app therefore keeps its data in a database: add the
+# environment variable DATABASE_URL (a free Neon Postgres connection string) in the Render dashboard
+# - see README.md ("Where your data lives"). This file stays on the free plan on purpose.
 services:
   - type: web
-    name: wmf-community
-    runtime: node
+    name: wse-container-system
+    env: node
     plan: free
-    region: frankfurt
-    buildCommand: npm ci
+    buildCommand: npm install
     startCommand: npm start
-    healthCheckPath: /healthz
     envVars:
-      - key: NODE_ENV
-        value: production
-      - key: NODE_VERSION
-        value: "22"
-      - key: APP_TIMEZONE
-        value: Asia/Dubai
-      - key: DATABASE_URL
+      - key: EMAIL_HOST
         sync: false
-      - key: SESSION_SECRET
-        generateValue: true
-      - key: ADMIN_EMAIL
+      - key: EMAIL_PORT
+        sync: false
+      - key: EMAIL_USER
+        sync: false
+      - key: EMAIL_PASS
+        sync: false
+      - key: EMAIL_WEBHOOK_URL
+        sync: false
+      - key: EMAIL_WEBHOOK_SECRET
+        sync: false
+      - key: EMAIL_REPLY_TO
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: EMAIL_FROM_NAME
+        sync: false
+      - key: CONTAINER_MANAGER_EMAIL
+        sync: false
+      - key: PAOLA_EMAIL
+        sync: false
+      - key: CHRIS_EMAIL
+        sync: false
+      - key: SHAMEERA_EMAIL
+        sync: false
+      - key: INCIDENT_CC_EMAIL
+        sync: false
+      - key: YOUSEF_EMAIL
+        sync: false
+      - key: YOUSEF_PASSWORD
+        sync: false
+      - key: PAOLA_PASSWORD
+        sync: false
+      - key: CATALOG_PASSWORD
+        sync: false
+      - key: MANAGER_CC_EMAIL
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
-      # optional: switches on the HR CSV feed (Department → HR export). Any long random text; give it only to HR.
-      - key: HR_FEED_TOKEN
+      - key: BASE_URL
         sync: false
-      # optional: lets the GitHub Action run the race watch on demand (POST /api/race-watch/run). The race watch works without it.
-      - key: RACE_WATCH_TOKEN
+      - key: DATABASE_URL
         sync: false
-      # optional: who gets the "new races" email (default: ADMIN_EMAIL). Can also be set on the Race watch page.
-      - key: RACE_NOTIFY_EMAIL
-        sync: false
+      - key: PORT
+        value: 3000

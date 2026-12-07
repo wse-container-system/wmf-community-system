@@ -1,4 +1,13 @@
 node_modules/
-in/
-*.xlsx
+*.log
 .env
+data/outbox/
+data/exports/
+data/reports/
+data/signatures/
+data/photos/
+.DS_Store
+
+# Live data - never commit (the app creates and owns these)
+data/*.json
+data/backups/
