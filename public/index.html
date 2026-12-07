@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WSE Container Management System</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<header class="topbar">
+  <img src="assets/logo.png" class="brand-logo" alt="Logo" />
+  <h1>WSE Container Management System</h1>
+  <div class="manager-login" id="managerLoginBox">
+    <input type="password" id="managerPasswordInput" placeholder="Manager password" />
+    <button class="btn" id="managerLoginBtn">Manager Login</button>
+  </div>
+  <div class="manager-login hidden" id="managerStatusBox">
+    <span class="small" style="color:#bcd;" id="modeLabel">Manager mode is on</span>
+    <button class="btn secondary" id="managerLogoutBtn">Log out</button>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button data-tab="portal" class="active">Request Portal</button>
+  <button data-tab="catalog">Catalog</button>
+  <button data-tab="dashboard" class="manager-only hidden">Dashboard</button>
+  <button data-tab="movements" class="manager-only hidden">Movement Log</button>
+  <button data-tab="requests" class="manager-only hidden">Requests Log</button>
+  <button data-tab="bikes" class="manager-only hidden">Bike Register</button>
+  <button data-tab="door" class="manager-only hidden">Door Log</button>
+  <button data-tab="reports" class="manager-only hidden">Reports</button>
+</nav>
+
+<main>
+  <div id="storageBanner" class="storage-banner hidden"></div>
+
+  <!-- DASHBOARD -->
+  <section class="tab-panel" id="tab-dashboard">
+    <div class="dash-head"><div><h2>Manager Dashboard</h2><div class="small" id="dashStamp"></div></div><button class="btn secondary" id="dashRefresh">Refresh</button></div>
+    <div class="kpi-grid" id="kpiGrid"></div>
+    <h3 class="dash-title">Who owns what</h3>
+    <div class="owner-grid" id="ownerCards"></div>
+    <div class="dash-grid">
+      <div class="chart-card"><h3>Top 10 items by quantity</h3><div class="small" id="topNote" style="margin-bottom:8px;"></div><div style="position:relative;height:340px;"><canvas id="topChart"></canvas></div></div>
+      <div class="chart-card"><h3>Units by category</h3><div style="position:relative;height:340px;"><canvas id="categoryChart"></canvas></div></div>
+      <div class="chart-card"><h3>Requests received (last 6 months)</h3><div style="position:relative;height:240px;"><canvas id="reqMonthChart"></canvas></div></div>
+      <div class="chart-card"><h3>Requests by status</h3><div id="statusList"></div></div>
+    </div>
+    <h3 class="dash-title">Needs your attention</h3>
+    <div class="dash-grid">
+      <div class="card"><h3>Open requests (oldest first)</h3><table><thead><tr><th>Request</th><th>Type</th><th>From</th><th>Status</th><th>Age</th></tr></thead><tbody id="attentionBody"></tbody></table></div>
+      <div class="card"><h3>Expired, expiring soon or no expiry date (items in stock)</h3><table><thead><tr><th>Item</th><th>Stock</th><th>Expiry</th><th>Status</th></tr></thead><tbody id="expiryBody"></tbody></table></div>
+      <div class="card"><h3>Low stock and out of stock</h3><table><thead><tr><th>Item</th><th>Owner</th><th>Stock</th><th>Reorder at</th></tr></thead><tbody id="lowStockBody"></tbody></table></div>
+      <div class="card"><h3>Not moved in 90+ days (largest first)</h3><table><thead><tr><th>Item</th><th>Owner</th><th>Units</th><th>Last move</th></tr></thead><tbody id="slowBody"></tbody></table></div>
+      <div class="card"><h3>Latest stock movements</h3><table><thead><tr><th>Date</th><th>Item</th><th>Type</th><th>Qty</th></tr></thead><tbody id="recentActivityBody"></tbody></table></div>
+    </div>
+  </section>
+
+  <!-- CATALOG -->
+  <section class="tab-panel" id="tab-catalog">
+    <div class="card hidden" id="catalogLock">
+      <h3>Catalog is password protected</h3>
+      <p class="small">The catalog is only for authorized staff. Enter the catalog password to view it. If you need access, please contact the Container / Inventory Custodian. You can still submit all requests without it.</p>
+      <div style="display:flex; gap:10px; max-width:420px;">
+        <input id="catalogPasswordInput" type="password" placeholder="Catalog password" autocomplete="off" />
+        <button class="btn" id="catalogUnlockBtn">View catalog</button>
+      </div>
+      <div class="small" id="catalogLockMsg" style="color:#dc2626; margin-top:8px;"></div>
+    </div>
+    <div id="catalogContent">
+    <div class="card manager-only hidden">
+      <h3>Add New Item (Manager)</h3>
+      <div class="form-grid">
+        <div class="field"><label>Item ID</label><input id="newItemId" placeholder="JER-001" /></div>
+        <div class="field"><label>Description</label><input id="newItemDesc" /></div>
+        <div class="field"><label>Category</label><select id="newItemCategory"><option value="">Select category…</option></select></div>
+        <div class="field"><label>Sub Category</label><select id="newItemSubCategory"><option value="">Select category first…</option></select></div>
+        <div class="field"><label>Owner</label><input id="newItemOwner" /></div>
+        <div class="field"><label>Brand</label><input id="newItemBrand" /></div>
+        <div class="field"><label>Size</label><input id="newItemSize" /></div>
+        <div class="field"><label>Colour</label><input id="newItemColour" /></div>
+        <div class="field"><label>Location (manager only)</label><input id="newItemLocation" /></div>
+        <div class="field"><label>Reorder Level</label><input id="newItemReorder" type="number" /></div>
+        <div class="field"><label>Expiry date (energy drinks / consumables)</label><input id="newItemExpiry" type="date" /></div>
+        <div class="field"><label>Photo (optional)</label><input id="newItemPhoto" type="file" accept="image/*" /></div>
+      </div>
+      <button class="btn" id="addItemBtn">Add Item</button>
+      <div class="small" id="addItemMsg"></div>
+    </div>
+    <div class="card">
+      <div style="display:flex; gap:10px; margin-bottom:10px;">
+        <input id="catalogSearch" placeholder="Search item, owner, brand, colour..." style="max-width:260px;" />
+      </div>
+      <table><thead id="catalogHead"></thead>
+      <tbody id="catalogBody"></tbody></table>
+    </div>
+    <div class="card" id="storageCard">
+      <h3>Stored for others (not recorded in the inventory tracker)</h3>
+      <p class="small">Items kept in the container by a team or owner. They are listed here for tracking only and are not counted in stock.</p>
+      <table><thead id="storageHead"></thead>
+      <tbody id="storageBody"></tbody></table>
+      <p class="small" id="storageEmpty">Nothing is currently stored for others.</p>
+    </div>
+    </div>
+  </section>
+
+  <!-- MOVEMENT LOG (manager only) -->
+  <section class="tab-panel" id="tab-movements">
+    <div class="card">
+      <h3>Record Manual Movement</h3>
+      <div class="form-grid">
+        <div class="field"><label>Item ID</label><input id="mvItemId" /></div>
+        <div class="field"><label>Type</label>
+          <select id="mvType">
+            <option>Stock In</option><option>Stock Out</option><option>Return to Stock</option>
+            <option>Adjustment +</option><option>Adjustment -</option><option>Damage / Write-Off</option>
+            <option>Disposal</option><option>Transfer</option>
+          </select>
+        </div>
+        <div class="field"><label>Quantity Change (use negative for reductions)</label><input id="mvQty" type="number" /></div>
+        <div class="field"><label>Performed By</label><input id="mvPerformedBy" /></div>
+        <div class="field"><label>Notes</label><input id="mvNotes" /></div>
+      </div>
+      <button class="btn" id="addMovementBtn">Log Movement</button>
+      <div class="small" id="addMovementMsg"></div>
+    </div>
+    <div class="card">
+      <table><thead><tr><th>Date</th><th>Item</th><th>Type</th><th>Previous Qty</th><th>Qty Change</th><th>New Qty</th><th>Request</th><th>By</th><th>Notes</th></tr></thead>
+      <tbody id="movementsBody"></tbody></table>
+    </div>
+  </section>
+
+  <!-- REQUEST PORTAL -->
+  <section class="tab-panel active" id="tab-portal">
+    <div class="card">
+      <h3>Container Request Portal</h3>
+      <div class="field">
+        <label>What would you like to do?</label>
+        <select id="requestType">
+          <option value="Request Available Inventory">1. Request Available Inventory</option>
+          <option value="Stock Out - Giveaway/Merchandise">2. Stock Out - Giveaway / Merchandise</option>
+          <option value="Giveaway/Merchandise Return or Exchange">3. Giveaway/Merchandise Return or Exchange</option>
+          <option value="Stock In">4. Stock In</option>
+          <option value="Borrow Company Property">5. Borrow Company Property</option>
+          <option value="Return Company Property">6. Return Company Property</option>
+          <option value="Personal/Non-Company Item Storage">7. Personal/Non-Company Item Storage</option>
+          <option value="Maintenance/Damage/Safety Report">8. Maintenance/Damage/Safety Report</option>
+          <option value="Incident/Damage Report">9. Incident / Damage Report</option>
+          <option value="Key Holder Waiver Record">10. Key Holder Waiver / Container Access Request</option>
+          <option value="General Container Request">11. General Container Request</option>
+        </select>
+      </div>
+      <div class="form-grid">
+        <div class="field"><label>Your Name</label><input id="reqName" /></div>
+        <div class="field"><label>Your Email</label><input id="reqEmail" type="email" /></div>
+      </div>
+      <div id="dynamicFields"></div>
+      <button class="btn" id="submitRequestBtn">Submit Request</button>
+      <div class="small" id="submitRequestMsg"></div>
+    </div>
+  </section>
+
+  <!-- REQUESTS LOG (manager only) -->
+  <section class="tab-panel" id="tab-requests">
+    <div id="requestsList"></div>
+  </section>
+
+  <!-- BIKE REGISTER + SERVICE LOG (manager and maintenance) -->
+  <section class="tab-panel" id="tab-door">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <h3 style="margin:0;">Container Door Log</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn secondary" id="doorQrBtn">QR code to print</button>
+          <button class="btn secondary" id="doorKeyBtn">Key holders</button>
+        </div>
+      </div>
+      <p class="small" id="doorSummary"></p>
+      <input id="doorSearch" placeholder="Search name or purpose..." style="max-width:380px;margin:8px 0;" />
+      <table><thead><tr><th>Date and time</th><th>Name</th><th>Action</th><th>Purpose</th><th>Details</th><th>Photo</th></tr></thead>
+      <tbody id="doorBody"></tbody></table>
+      <p class="small" id="doorEmpty" style="display:none;">No door entries yet. Print the QR code and stick it on the container door.</p>
+    </div>
+  </section>
+
+  <section class="tab-panel" id="tab-bikes">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <h3 style="margin:0;">Bike Register and Service Log</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn secondary" id="exportBikesBtn">Export to Excel</button>
+          <span class="bike-admin" style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn" id="addBikeBtn">+ Add bike</button>
+            <button class="btn secondary" id="importBikesBtn">Import from CSV</button>
+          </span>
+        </div>
+      </div>
+      <p class="small" id="bikeSummary"></p>
+      <input id="bikeSearch" placeholder="Search by tag, brand, colour, location..." style="max-width:380px;margin-bottom:10px;" />
+      <table><thead><tr><th>Tag</th><th>Bike</th><th>Location</th><th>Status</th><th>Last service</th><th>Next service due</th><th></th></tr></thead>
+      <tbody id="bikesBody"></tbody></table>
+      <p class="small" id="bikesEmpty" style="display:none;">No bikes registered yet. Use "Add bike" or "Import from CSV".</p>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 4px;">Staff loan log (bikes and helmets)</h3>
+      <p class="small">Who borrowed company bikes and helmets, when, and whether they are back. Staff borrow through the Request Portal: Borrow Company Property.</p>
+      <input id="loanSearch" placeholder="Search name, bike, helmet, size..." style="max-width:380px;margin-bottom:10px;" />
+      <table><thead><tr><th>Who</th><th>Item</th><th>Borrowed</th><th>Expected back</th><th>Returned</th><th>Status</th><th>Request</th></tr></thead>
+      <tbody id="loanBody"></tbody></table>
+      <p class="small" id="loanEmpty" style="display:none;">No loans yet.</p>
+    </div>
+  </section>
+
+  <!-- REPORTS -->
+  <section class="tab-panel" id="tab-reports">
+    <div class="card">
+      <div class="dash-head" style="margin-bottom:0;">
+        <div><h3 style="margin:0;">Monthly Report</h3><div class="small">Itemized by owner and category, with every movement and request.</div></div>
+        <div class="rep-controls">
+          <label class="small">Month <input type="month" id="reportMonth" /></label>
+          <button class="btn" id="generateReportBtn">View report</button>
+          <button class="btn secondary" id="reportPdfBtn">Download PDF</button>
+          <button class="btn secondary" id="reportXlsBtn">Download Excel</button>
+          <button class="btn secondary" id="sendReportBtn">Email to me</button>
+        </div>
+      </div>
+      <div class="small" id="reportMsg"></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0;">Count and audit sheets (Excel)</h3>
+      <p class="small">Print or fill in on screen. Opening stock, in and out are pre-filled; type what you physically count and the difference is worked out for you.</p>
+      <div class="rep-controls">
+        <label class="small">Monthly count for <input type="month" id="countMonth" /></label>
+        <button class="btn" id="countSheetBtn">Monthly count sheet</button>
+        <span style="width:18px"></span>
+        <label class="small">Quarter <select id="auditQuarter"></select></label>
+        <button class="btn" id="auditSheetBtn">Quarterly audit sheet</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0;">Email check</h3>
+      <p class="small">Sends a test email and shows exactly what happened, so you can see whether emails will reach people.</p>
+      <div class="rep-controls"><input id="testEmailTo" type="email" placeholder="Send test to (any email)" style="width:280px;" /><button class="btn" id="testEmailBtn">Send test email</button></div>
+      <div id="testEmailResult" class="small" style="margin-top:10px;line-height:1.6;"></div>
+      <h4 style="margin:16px 0 6px;">Recent emails sent by the system</h4>
+      <div class="rep-controls"><button class="btn secondary" id="emailLogBtn">Refresh</button><button class="btn secondary" id="emailRetryBtn">Resend failed emails</button></div>
+      <table style="margin-top:8px;"><thead><tr><th>Time</th><th>To</th><th>Subject</th><th>Result</th></tr></thead><tbody id="emailLogBody"></tbody></table>
+      <p class="small" id="emailLogNote"></p>
+    </div>
+    <div id="reportView"></div>
+  </section>
+
+</main>
+
+<script src="vendor/chart.umd.min.js"></script>
+<script src="app.js?v=20261207172000"></script>
+</body>
+</html>
