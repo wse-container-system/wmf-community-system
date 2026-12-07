@@ -60,7 +60,7 @@ module.exports = function events(app, { need, page, setFlash, actor, wrap }) {
     const today = R.todayLocal();
     const upcoming = evs.filter((e) => !e.event_date || e.event_date >= today), past = evs.filter((e) => e.event_date && e.event_date < today);
     const evRow = (e) => `<tr><td><a href="/activities/${encodeURIComponent(e.activity_id)}"><b>${h(e.name)}</b></a>${e.status !== "Active" ? ' <span class="badge">Inactive</span>' : ""}${e.strava_url ? ' <span class="badge">Strava</span>' : ""}${e.apply_form ? ' <span class="badge">Applications</span>' : ""}
-        <br><a class="btn tblbtn" href="/activities/${encodeURIComponent(e.activity_id)}">Edit</a>${e.activation_id ? ` <a class="btn tblbtn" href="/activations/${e.activation_id}">Activation</a>` : ""}</td>
+        <br><a class="btn tblbtn" href="/activities/${encodeURIComponent(e.activity_id)}">Edit</a> <a class="btn tblbtn" href="/activities/${encodeURIComponent(e.activity_id)}/thank-you">Thank you</a>${e.activation_id ? ` <a class="btn tblbtn" href="/activations/${e.activation_id}">Activation</a>` : ""}</td>
       <td>${fmtDate(e.event_date)}</td><td>${h(money(e.price_aed))}</td>
       <td class="n"><a href="/activities/${encodeURIComponent(e.activity_id)}/signups">${e.n}${e.capacity ? " / " + e.capacity : ""}</a>${Number(e.price_aed) > 0 ? `<br><span class="muted">${e.paid} paid</span>` : ""}</td>
       <td>${e.registration_open ? `<span class="badge good">Open</span> <a href="/events/${encodeURIComponent(e.activity_id)}">Public page</a>` : `<span class="badge">Closed</span>`}</td></tr>`;
@@ -99,7 +99,7 @@ module.exports = function events(app, { need, page, setFlash, actor, wrap }) {
     if (!a || a.kind !== "event") return res.redirect("/activities");
     const act = (await pool.query("SELECT id FROM activations WHERE activity_id = $1 ORDER BY id LIMIT 1", [a.activity_id])).rows[0];
     res.send(page(req, a.name, `<section class="card"><div class="card-head"><div><h2>${h(a.name)}</h2><p class="lead">${h(a.activity_id)}</p></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/activities/${encodeURIComponent(a.activity_id)}/signups">Sign-ups</a>${act ? `<a class="btn" href="/activations/${act.id}">Activation report</a>` : ""}${a.registration_open ? `<a class="btn" href="/events/${encodeURIComponent(a.activity_id)}">Public page</a>` : ""}</div></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/activities/${encodeURIComponent(a.activity_id)}/signups">Sign-ups</a><a class="btn primary" href="/activities/${encodeURIComponent(a.activity_id)}/thank-you">Thank-you email</a>${act ? `<a class="btn" href="/activations/${act.id}">Activation report</a>` : ""}${a.registration_open ? `<a class="btn" href="/events/${encodeURIComponent(a.activity_id)}">Public page</a>` : ""}</div></div>
       <form class="form" method="post" action="/activities/${encodeURIComponent(a.activity_id)}">${eventFields(a)}<button class="btn primary">Save</button></form></section>`, { active: "/activities", wide: false }));
   }));
   app.post("/activities/:id", STAFF, wrap(async (req, res) => {
@@ -136,7 +136,7 @@ module.exports = function events(app, { need, page, setFlash, actor, wrap }) {
     const ap = !!a.apply_form, sel = (s) => rows.filter((r) => (r.selection || "") === s).length, nt = rows.some((r) => r.notes);
     res.send(page(req, "Sign-ups", `<section class="card">
       <div class="card-head"><div><h2>${h(a.name)}</h2><p class="lead">${fmtDate(a.event_date)} · ${h(money(a.price_aed))}${a.capacity ? ` · capacity ${a.capacity}` : ""}</p></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/activities/${encodeURIComponent(a.activity_id)}">Event settings</a><a class="btn" href="/activities/${encodeURIComponent(a.activity_id)}/signups.csv">Download list (CSV)</a>${rif ? `<a class="btn primary" href="/ride-it-forward/email?list=${rif}">Email participants</a>` : ""}${rif === "apps" ? `<a class="btn primary" href="/ride-it-forward/email?kind=chosen">Email the chosen: see you tomorrow 🎉</a>` : ""}</div></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/activities/${encodeURIComponent(a.activity_id)}">Event settings</a><a class="btn" href="/activities/${encodeURIComponent(a.activity_id)}/signups.csv">Download list (CSV)</a><a class="btn primary" href="/activities/${encodeURIComponent(a.activity_id)}/thank-you">Thank-you email</a>${rif ? `<a class="btn primary" href="/ride-it-forward/email?list=${rif}">Email participants</a>` : ""}${rif === "apps" ? `<a class="btn primary" href="/ride-it-forward/email?kind=chosen">Email the chosen: see you tomorrow 🎉</a>` : ""}</div></div>
       <div class="tiles" style="margin:6px 0 14px">
         <div class="tile"><span class="lbl">${ap ? "Applications" : "Signed up"}</span><span class="val">${rows.length}</span></div>
         ${ap ? `<div class="tile"><span class="lbl">Selected</span><span class="val">${sel("Selected")}</span></div>
