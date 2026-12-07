@@ -7,6 +7,7 @@ const { pool, tx } = require("./db");
 const R = require("./rules");
 const E = require("./engine");
 const { h, fmtDate } = require("./views");
+const RC = require("./ridecancel");
 
 const H = E.helpers;
 const REGULAR_WEEKS = 8;     // "regular" = 2+ check-ins at the same ride in the 8 weeks before
@@ -78,7 +79,14 @@ module.exports = function rides(app, { need, page, setFlash, actor, wrap, checkI
     // regulars missing from each session
     const byKey = new Map();
     for (const r of rows) { if (!byKey.has(r.key)) byKey.set(r.key, []); byKey.get(r.key).push(r); }
-    for (const s of sessions.values()) s.missing = regularsMissing(byKey.get(s.key) || [], s.date, s.people).length;
+    // rides marked cancelled: shown as cancelled, nobody counted as missing them
+    const coreAll = (await pool.query("SELECT * FROM activities WHERE core")).rows;
+    const seriesOf = (x) => { const a = coreAll.find((c) => c.activity_id === x.key); return a ? R.seriesFor(a, x.date) : x.ride; };
+    const cityOf = (k) => { const a = coreAll.find((c) => c.activity_id === k); return a && a.location === "Dubai" ? "Dubai" : "Abu Dhabi"; };
+    const canc = await RC.loadMap(from, H.addDays(today, 60));
+    const cancelOf = (d, k, series) => canc.get(RC.key(d, cityOf(k), series));
+    for (const s of sessions.values()) { s.cancel = cancelOf(s.date, s.key, seriesOf(s)); if (s.cancel) s.cancel.used = true; }
+    for (const s of sessions.values()) s.missing = s.cancel ? 0 : regularsMissing(byKey.get(s.key) || [], s.date, s.people).length;
     // calendar rides that have no check-ins at all
     const cal = require("./calendar");
     const C = require("../public/calendar-core");
@@ -87,19 +95,23 @@ module.exports = function rides(app, { need, page, setFlash, actor, wrap, checkI
     const empty = [];
     for (const [d, list] of Object.entries(map)) for (const o of list) {
       if (o.cancel || d >= today) continue;
+      const core = coreAll.find((c) => c.activity_id === o.a.slot);
+      if (core && cancelOf(d, o.a.slot, R.seriesFor(core, d))) continue; // already marked cancelled
       if (![...sessions.values()].some((s) => s.date === d && (s.key === o.a.slot || s.ride === R.weekdayOf(d) + " Ride"))) empty.push({ date: d, title: o.a.t, slot: o.a.slot });
     }
-    const coreAll = (await pool.query("SELECT * FROM activities WHERE core")).rows;
-    const seriesOf = (x) => { const a = coreAll.find((c) => c.activity_id === x.key); return a ? R.seriesFor(a, x.date) : x.ride; };
+    // cancelled rides with nobody checked in get a line of their own
+    for (const c of canc.values()) if (!c.used && c.d >= from && c.d <= today && c.city === "Abu Dhabi") sessions.set("c|" + c.d + c.series, { date: c.d, key: c.activity_id || "S:" + c.series, ride: c.series, people: new Set(), recs: [], cancel: c, missing: 0 });
     const list = [...sessions.values()].sort((a, b) => b.date.localeCompare(a.date) || a.ride.localeCompare(b.ride));
     res.send(page(req, "Attendance per ride", `
       <section class="card"><div class="card-head"><div><h2>Attendance per ride</h2>
         <p class="lead">Every ride with the people checked in. “Usual riders not checked in” counts people who came to the same ride at least twice in the ${REGULAR_WEEKS} weeks before but have no check-in that day. Open the ride to check whether you missed scanning them.</p></div>
-        <form method="get" class="toolbar"><a class="btn primary" href="/wmf/rides/new?back=${encodeURIComponent("/rides?days=" + days)}">+ Add a ride</a><select class="inp" name="days" style="width:auto">${[30, 60, 90, 180].map((d) => `<option value="${d}" ${d === days ? "selected" : ""}>Last ${d} days</option>`).join("")}</select><button class="btn">Show</button></form></div>
-      ${empty.length ? `<div class="alert warn" style="margin-bottom:12px"><span class="ic">!</span><span><b>${empty.length} ride${empty.length > 1 ? "s" : ""} on the calendar with no check-ins:</b> ${empty.slice(0, 8).map((e) => `<a href="/rides/${e.date}/${encodeURIComponent(e.slot)}">${fmtDate(e.date)} ${h(e.title)}</a>`).join(" · ")}${empty.length > 8 ? " …" : ""}. Was the ride cancelled, or were people not scanned?</span></div>` : ""}
+        <form method="get" class="toolbar"><a class="btn primary" href="/wmf/rides/new?back=${encodeURIComponent("/rides?days=" + days)}">+ Add a ride</a><a class="btn" href="${RC.cancelHref({ back: "/rides?days=" + days })}">Ride cancelled</a><select class="inp" name="days" style="width:auto">${[30, 60, 90, 180].map((d) => `<option value="${d}" ${d === days ? "selected" : ""}>Last ${d} days</option>`).join("")}</select><button class="btn">Show</button></form></div>
+      ${empty.length ? `<div class="alert warn" style="margin-bottom:12px"><span class="ic">!</span><span><b>${empty.length} ride${empty.length > 1 ? "s" : ""} on the calendar with no check-ins.</b> Was the ride cancelled, or were people not scanned?</span></div>
+        <ul class="log rc-empty">${empty.slice(0, 8).map((e) => `<li><span><b>${fmtDate(e.date)}</b> ${h(e.title)}</span><span class="toolbar" style="margin:0"><a class="btn tblbtn" href="/rides/${e.date}/${encodeURIComponent(e.slot)}">Check people in</a><a class="btn tblbtn" href="${RC.cancelHref({ d: e.date, activity: e.slot, back: "/rides?days=" + days })}">It was cancelled</a></span></li>`).join("")}</ul>` : ""}
       <div class="tw"><table><thead><tr><th>Date</th><th>Ride</th><th class="n">Checked in</th><th class="n">Usual riders not checked in</th><th></th></tr></thead><tbody>
-      ${list.map((s) => `<tr><td>${fmtDate(s.date)} <span class="muted">${R.weekdayOf(s.date).slice(0, 3)}</span></td><td>${h(s.ride)}</td><td class="n"><b>${s.people.size}</b></td>
-        <td class="n">${s.missing ? `<span class="badge warn">${s.missing}</span>` : `<span class="muted">0</span>`}</td><td style="white-space:nowrap"><a class="btn tblbtn" href="/rides/${s.date}/${encodeURIComponent(s.key)}">Open</a>
+      ${list.map((s) => s.cancel && !s.people.size ? `<tr class="rc-row"><td>${fmtDate(s.date)} <span class="muted">${R.weekdayOf(s.date).slice(0, 3)}</span></td><td>${h(s.ride)}</td><td colspan="2">${RC.chip(s.cancel)}</td>
+        <td style="white-space:nowrap">${RC.uncancelBtn(s.cancel, "/rides?days=" + days)}</td></tr>` : `<tr${s.cancel ? ' class="rc-row"' : ""}><td>${fmtDate(s.date)} <span class="muted">${R.weekdayOf(s.date).slice(0, 3)}</span></td><td>${h(s.ride)}${s.cancel ? ` ${RC.chip(s.cancel)}` : ""}</td><td class="n"><b>${s.people.size}</b>${s.cancel ? ' <span class="muted">not counted</span>' : ""}</td>
+        <td class="n">${s.cancel ? '<span class="muted">—</span>' : s.missing ? `<span class="badge warn">${s.missing}</span>` : `<span class="muted">0</span>`}</td><td style="white-space:nowrap"><a class="btn tblbtn" href="/rides/${s.date}/${encodeURIComponent(s.key)}">Open</a>
           <a class="btn tblbtn" href="/wmf/rides/ride?${h(new URLSearchParams({ src: "q", d: s.date, recs: s.recs.join(","), series: seriesOf(s), city: "Abu Dhabi", back: `/rides?days=${days}` }).toString())}">Edit / delete</a></td></tr>`).join("") || `<tr><td colspan="5" class="muted">No ride check-ins in this period.</td></tr>`}
       </tbody></table></div></section>`, { active: "/wmf/rides" }));
   }));
@@ -124,8 +136,10 @@ module.exports = function rides(app, { need, page, setFlash, actor, wrap, checkI
     const same = rows.filter((r) => r.key === key);
     const here = same.filter((r) => r.date === date);
     const present = new Set(here.map((r) => r.person));
-    const missing = regularsMissing(same, date, present);
     const rideName = coreRide ? coreRide.name : key.replace(/^S:/, "");
+    const series = coreRide ? R.seriesFor(coreRide, date) : rideName, rideCity = coreRide && coreRide.location === "Dubai" ? "Dubai" : "Abu Dhabi";
+    const cancel = (await RC.loadMap(date, date)).get(RC.key(date, rideCity, series));
+    const missing = cancel ? [] : regularsMissing(same, date, present);
     const canAdd = date >= H.addDays(R.todayLocal(), -CORRECT_DAYS);
     const actId = activityForKey(key, date, core);
     const back = `/rides/${date}/${encodeURIComponent(key)}`;
@@ -148,7 +162,8 @@ module.exports = function rides(app, { need, page, setFlash, actor, wrap, checkI
     }
     res.send(page(req, `${rideName} ${date}`, `${fresh}
       <section class="card"><div class="card-head"><div><h2>${h(rideName)} · ${fmtDate(date)}</h2><p class="lead">${R.weekdayOf(date)} · ${here.length} checked in</p></div>
-        <div class="toolbar" style="margin:0">${here.length ? `<a class="btn" href="/wmf/rides/ride?${h(new URLSearchParams({ src: "q", d: date, recs: here.map((r) => r.record_id).join(","), series: R.seriesFor(coreRide || { name: rideName, activity_id: actId }, date), city: "Abu Dhabi", back }).toString())}">Edit / delete this ride</a>` : ""}<a class="btn" href="/rides">All rides</a></div></div>
+        <div class="toolbar" style="margin:0">${cancel ? "" : `<a class="btn" href="${RC.cancelHref({ d: date, city: rideCity, activity: coreRide ? key : "", series: coreRide ? "" : series, back: `/rides/${date}/${encodeURIComponent(key)}` })}">Ride cancelled?</a>`}${here.length ? `<a class="btn" href="/wmf/rides/ride?${h(new URLSearchParams({ src: "q", d: date, recs: here.map((r) => r.record_id).join(","), series: R.seriesFor(coreRide || { name: rideName, activity_id: actId }, date), city: "Abu Dhabi", back }).toString())}">Edit / delete this ride</a>` : ""}<a class="btn" href="/rides">All rides</a></div></div>
+        ${cancel ? `<div class="alert rc-banner"><span class="ic">✕</span><span><b>Cancelled · ${h(RC.label(cancel))}</b><br>Not counted as a ride held, and nobody is counted as missing it${here.length ? `. The ${here.length} check-in${here.length === 1 ? "" : "s"} below ${here.length === 1 ? "doesn't" : "don't"} count while it's cancelled` : ""}.</span>${RC.uncancelBtn(cancel, `/rides/${date}/${encodeURIComponent(key)}`, "Un-cancel: the ride happened")}</div>` : ""}
         <div class="tw"><table><thead><tr><th>#</th><th>Member</th><th>Time</th><th>How</th><th></th></tr></thead><tbody>
         ${here.map((r, i) => `<tr><td>${i + 1}</td><td>${r.member_id ? `<a href="/members/${encodeURIComponent(r.merged_into || r.member_id)}">${h(r.full_name || r.member_name || r.member_id)}</a> <span class="muted">${h(r.merged_into || r.member_id)}</span>` : h(r.member_name || "—")}</td>
           <td>${r.late ? `<span class="muted">sent ${fmtDate(String(r.record_date).slice(0, 10))}</span>` : String(r.record_date).slice(11, 16) === "00:00" ? "—" : String(r.record_date).slice(11, 16)}</td><td>${h(r.source)}</td>
@@ -170,14 +185,14 @@ module.exports = function rides(app, { need, page, setFlash, actor, wrap, checkI
             <label class="check"><input type="checkbox" name="waiver_consent" value="1"> They signed the ride waiver</label>
             ${req.query.same ? `<label class="check"><input type="checkbox" name="force" value="1"> It's a different person with the same name: add anyway</label>` : ""}
             <div class="toolbar" style="margin:0"><button class="btn primary">Add, check in and make their QR code</button></div></form></details>` : ""}</section>
-      <section class="card"><h2>Usual riders not checked in <span class="badge ${missing.length ? "warn" : "good"}">${missing.length}</span></h2>
+      ${cancel ? "" : `<section class="card"><h2>Usual riders not checked in <span class="badge ${missing.length ? "warn" : "good"}">${missing.length}</span></h2>
         <p class="lead">They came to this ride at least twice in the ${REGULAR_WEEKS} weeks before. If they were there, check them in now${canAdd ? "" : ` (only possible up to ${CORRECT_DAYS} days after the ride)`}.</p>
         <div class="tw"><table><thead><tr><th>Member</th><th class="n">Rides in the ${REGULAR_WEEKS} weeks before</th><th>Last ride</th><th></th></tr></thead><tbody>
         ${missing.map((m) => `<tr><td>${m.memberId ? `<a href="/members/${encodeURIComponent(m.memberId)}">${h(m.name || m.memberId)}</a> <span class="muted">${h(m.memberId)}</span>` : h(m.name || "—")}</td><td class="n">${m.n}</td><td>${fmtDate(m.last)}</td>
           <td>${canAdd && m.memberId ? `<form method="post" action="/rides/checkin"><input type="hidden" name="memberId" value="${h(m.memberId)}"><input type="hidden" name="date" value="${h(date)}"><input type="hidden" name="activityId" value="${h(actId)}"><input type="hidden" name="back" value="/rides/${h(date)}/${h(encodeURIComponent(key))}"><button class="btn tblbtn">They were there: check in</button></form>` : ""}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">Everyone who usually comes was checked in.</td></tr>`}
         </tbody></table></div>
 
-      </section>`, { active: "/wmf/rides" }));
+      </section>`}`, { active: "/wmf/rides" }));
   }));
 
   // ----- someone who isn't in the records yet: add them, check them in, then show their personal QR code

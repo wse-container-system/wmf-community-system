@@ -963,6 +963,52 @@ test("cycling development hub", async (t) => {
     assert.equal((await pool.query("SELECT venue FROM ride_venue_defaults WHERE city = 'Dubai' AND series = 'Qudra Loop'")).rows[0].venue, "Al Qudra Cycle Track", "usual stays unless ticked");
   });
 
+  await t.test("WMF Rides: a cancelled ride (with its reason) isn't a ride held; un-cancel and Undo", async () => {
+    const { buildData } = require("../src/snapshot");
+    const { sessions } = require("../src/ridesperf");
+    const d = E.helpers.addDays(today, -5), d2 = E.helpers.addDays(today, -4), y = d.slice(0, 4);
+    const amal = (await pool.query("SELECT member_id FROM members WHERE primary_email = 'amal@example.org'")).rows[0].member_id;
+    await admin("/rides/checkin", { method: "POST", form: { memberId: amal, activityId: "RIDE-MOUNTAIN", date: d, back: "/rides" } });
+    await admin("/wmf/rides/new", { method: "POST", form: { city: "Dubai", d: d2, activity: "new", name: "Cancel Check Loop", mode: "count", n: "11", back: "/wmf/rides?city=dxb" } });
+    const count = async () => { const P = E.prepare(await buildData()); return { P, auh: sessions(P, "Abu Dhabi", d, d).filter((s) => /Mountain Ride$/.test(s.series)).length, dxb: sessions(P, "Dubai", d2, d2).filter((s) => s.series === "Cancel Check Loop").length }; };
+    let c = await count();
+    assert.deepEqual([c.auh, c.dxb], [1, 1], "both rides count before");
+    const before = E.compute(c.P, { start: d, end: d2 }, today).kpis.rideSessions;
+    // the form, then cancel the Abu Dhabi ride (it has a check-in) and the Dubai headcount ride
+    const f = ok200(await admin(`/wmf/rides/cancel?d=${d}&activity=RIDE-MOUNTAIN&back=/rides`), "cancel form").text;
+    assert.match(f, /Event on the island/); assert.match(f, /1 rider is checked in/);
+    let r = await admin("/wmf/rides/cancel", { method: "POST", form: { city: "Abu Dhabi", d, activity: "RIDE-MOUNTAIN", reason: "Weather", note: "Strong winds", back: "/rides" } });
+    assert.equal(r.location, "/rides");
+    await admin("/wmf/rides/cancel", { method: "POST", form: { city: "Dubai", d: d2, series: "Cancel Check Loop", reason: "Event on the island", back: "/wmf/rides?city=dxb" } });
+    c = await count();
+    assert.deepEqual([c.auh, c.dxb], [0, 0], "cancelled rides aren't rides held");
+    assert.equal(E.compute(c.P, { start: d, end: d2 }, today).kpis.rideSessions, before - 2, "engine counts two rides fewer");
+    const cc = E.cancelledIn(c.P, d, d2);
+    assert.equal(cc.length, 2); assert.equal(cc.find((x) => x.location === "Abu Dhabi").checkIns, 1); assert.equal(cc.find((x) => x.location === "Dubai").headcount, 11);
+    // shown, with the reason, on the Rides page, Attendance per ride, the ride itself and the management report
+    let pg = ok200(await admin(`/wmf/rides?city=auh&period=year&p=${y}`), "rides").text;
+    assert.match(pg, /Cancelled<\/span> <span class="muted">Weather · Strong winds/); assert.match(pg, /1 cancelled/);
+    pg = ok200(await admin("/rides"), "attendance per ride").text;
+    assert.match(pg, /Weather · Strong winds/); assert.match(pg, /not counted/);
+    pg = ok200(await admin(`/rides/${d}/RIDE-MOUNTAIN`), "ride page").text;
+    assert.match(pg, /Cancelled · Weather · Strong winds/); assert.doesNotMatch(pg, /Usual riders not checked in/, "nobody counted as missing it");
+    pg = ok200(await admin(`/report/management?period=year&p=${y}`), "management").text;
+    assert.match(pg, /WMF rides? cancelled \(.*weather/i);
+    // Undo the Dubai cancellation from the flash, un-cancel the Abu Dhabi one
+    const dx = ok200(await admin(`/wmf/rides?city=dxb&period=year&p=${y}`), "dxb").text;
+    assert.match(dx, /Event on the island/);
+    await admin("/wmf/rides/cancel", { method: "POST", form: { city: "Dubai", d: d2, series: "Cancel Check Loop", reason: "Heat", back: "/wmf/rides?city=dxb" } });
+    const uid = /action="\/undo\/(\d+)"/.exec(ok200(await admin("/wmf/rides?city=dxb"), "flash").text)[1];
+    await admin(`/undo/${uid}`, { method: "POST", form: { back: "/wmf/rides" } });
+    assert.equal((await pool.query("SELECT reason FROM ride_cancellations WHERE city = 'Dubai' AND ride_date = $1", [d2])).rows[0].reason, "Event on the island", "undo puts the earlier reason back");
+    await admin("/wmf/rides/uncancel", { method: "POST", form: { d, city: "Abu Dhabi", series: R.seriesFor({ name: "Mountain Ride", activity_id: "RIDE-MOUNTAIN" }, d), back: "/rides" } });
+    await admin("/wmf/rides/uncancel", { method: "POST", form: { d: d2, city: "Dubai", series: "Cancel Check Loop", back: "/rides" } });
+    c = await count();
+    assert.deepEqual([c.auh, c.dxb], [1, 1], "un-cancelled rides count again, with their riders");
+    await pool.query("DELETE FROM lead_rides WHERE title = 'Cancel Check Loop'");
+    await pool.query("UPDATE participation SET voided_at = now() WHERE activity_id = 'RIDE-MOUNTAIN' AND record_date::date = $1", [d]);
+  });
+
   await t.test("Corporate Rides page; Reports in the hub menu", async () => {
     const co = (await pool.query("SELECT code FROM corp_companies WHERE active ORDER BY code LIMIT 1")).rows[0].code;
     const d = E.helpers.addDays(today, -1);

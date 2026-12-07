@@ -1175,3 +1175,14 @@ table.sizes .tot { background: var(--accent-wash, #eef0fd); color: var(--accent,
 @media (max-width: 900px) { .sv-sat, .sv-sat.sv-sat-2 { grid-template-columns: 1fr; } }
 .sv-side { display: grid; gap: 12px; align-content: start; } .sv-side .sv-hold { justify-self: start; }
 @media (min-width: 901px) { .sv-grid.sv-grid-1 .sv-scores.sv-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* cancelled rides: listed, greyed, with their reason; never counted as held */
+.rc-row td { color: var(--muted, #8a8f98); }
+.rc-row td b { color: inherit; }
+.rc-row .status-chip { font-size: 11px; }
+.rc-note { color: var(--warn-ink, #7a5200); font-weight: 600; }
+.rc-reasons { flex-wrap: wrap; }
+.rc-empty { margin: -4px 0 12px; }
+.rc-empty li { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.alert.rc-banner { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: var(--crit-wash, #fdecea); margin-bottom: 12px; }
+.alert.rc-banner > span:nth-child(2) { flex: 1 1 220px; }

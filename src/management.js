@@ -53,6 +53,7 @@ function drafts(D) {
   for (const [name, c] of [["Abu Dhabi", A], ["Dubai", X]]) { const p = pct(c.att, c.prevAtt); if (p != null && p <= -5) misses.push(`${name} ride participation down ${Math.abs(p)}% on ${W.prevName} (${nf(c.att)} vs ${nf(c.prevAtt)}).`); }
   const low = D.done.filter((a) => a.registrants >= 5 && a.participants != null && a.participants / a.registrants < 0.6)[0];
   if (low) misses.push(`${low.title}: ${nf(low.participants)} of ${nf(low.registrants)} registered attended. Reminder messages before events to lift turnout.`);
+  if ((D.cancelled || []).length) misses.push(`${D.cancelled.length} WMF ride${D.cancelled.length === 1 ? "" : "s"} cancelled (${require("./ridecancel").reasonSummary(D.cancelled)}).`);
   const canc = D.corp.filter((c) => c.cancelled);
   if (canc.length) misses.push(`${canc.map((c) => `${c.name} ${c.cancelled}`).join(", ")} corporate session${canc.reduce((a, c) => a + c.cancelled, 0) === 1 ? "" : "s"} cancelled.`);
   if (!misses.length) misses.push("No major misses.");
@@ -91,7 +92,7 @@ async function mgmtData(per) {
   if (sp.sponsors.length) T.sponsor = [`Corporate programme: ${nf(sp.T.held)} of ${nf(sp.T.planned)} sessions held · ${nf(sp.T.attendance)} participations`, ...corpLines].join("\n");
   if (siLines) { if (siLines.social) T.social = siLines.social; if (siLines.marketing) T.marketing = siLines.marketing; }
   const A = D.city["Abu Dhabi"], X = D.city.Dubai;
-  const comment = (c) => (c.top ? `Most attended: ${c.top.name} (${Math.round(c.top.perSession)} avg)` : c.sess ? "" : "No rides recorded");
+  const comment = (c) => [c.top ? `Most attended: ${c.top.name} (${Math.round(c.top.perSession)} avg)` : c.sess ? "" : "No rides recorded", c.cancelled ? `${c.cancelled} cancelled` : ""].filter(Boolean).join(" · ");
   const rides = [
     { type: "AUH Community Rides", city: "auh", n: A.sess, avg: A.avg, fresh: A.fresh, comment: comment(A) },
     { type: "DXB Community Rides", city: "dxb", n: X.sess, avg: X.avg, fresh: X.fresh, comment: comment(X) },
@@ -196,7 +197,9 @@ function tilesOf(M) {
   const bySeries = mini(["Session", "City", "Rides", "Participation", "Avg. per ride"], series.map((r) => [h(r.name), r.city, nf(r.sessions), nf(r.attendance), nf(Math.round(r.avg))]), { num: [2, 3, 4] });
   const months = D.months.map((m) => { const a = (A.trend.find((t) => t.m === m) || {}).v || 0, x = (X.trend.find((t) => t.m === m) || {}).v || 0; return [monLabel(m, true), nf(a), nf(x), `<b>${nf(a + x)}</b>`]; });
   const byMonth = mini(["Month", "Abu Dhabi", "Dubai", "Total"], months, { num: [1, 2, 3] });
-  const rideList = mini(["Date", "City", "Ride", "Riders"], D.sessionsList.map((s) => [fmtDate(s.d), s.city === "Dubai" ? "DXB" : "AUH", h(s.series), nf(s.n)]), { num: [3], scroll: true });
+  const canc = D.cancelled || [];
+  const rideList = mini(["Date", "City", "Ride", "Riders"], D.sessionsList.map((s) => [fmtDate(s.d), s.city === "Dubai" ? "DXB" : "AUH", h(s.series), nf(s.n)]), { num: [3], scroll: true })
+    + (canc.length ? `<h3>Cancelled · ${nf(canc.length)}</h3><p class="hint" style="margin:0 0 6px">${h(require("./ridecancel").reasonSummary(canc))}. Not counted as rides held.</p>${mini(["Date", "City", "Ride", "Reason"], canc.map((c) => [fmtDate(c.d), c.city === "Dubai" ? "DXB" : "AUH", h(c.series), h([c.reason, c.note].filter(Boolean).join(" · "))]))}` : "");
   const acts = [...D.done].sort((a, b) => String(b.event_date || b.month).localeCompare(String(a.event_date || a.month)));
   const actList = mini(["Date", "Activation", "City", "Participants", "Registered", "Partners"], acts.map((a) => [a.event_date ? fmtDate(a.event_date) : monLabel(String(a.month).slice(0, 7), true),
     `${h(a.title)}${D.isBig(a) ? ' <span class="muted">(big event, counted separately)</span>' : ""}`, D.isDxb(a) ? "DXB" : "AUH", a.participants != null ? nf(a.participants) : "—", a.registrants ? nf(a.registrants) : "—", h(a.partners.join(", ") || "—")]), { num: [3, 4], scroll: true });
@@ -207,7 +210,7 @@ function tilesOf(M) {
   const tiles = [
     { label: "Ride participation", value: nf(k.participation), note: `${k.change != null ? `<span class="${k.change >= 0 ? "rp-up" : "rp-down"}">${k.change >= 0 ? "▲" : "▼"} ${Math.abs(k.change)}%</span> vs before · ` : ""}AUH ${nf(k.auh)} · DXB ${nf(k.dxb)}`,
       detail: { title: `Ride participation · ${M.per.label}`, html: `<h3>By city</h3>${byCity}<h3>By session</h3>${bySeries}<h3>${M.per.type === "month" ? "Last six months" : "By month"}</h3>${byMonth}` } },
-    { label: "Rides held", value: nf(k.rides), note: `AUH ${nf(A.sess)} · DXB ${nf(X.sess)}${k.rides ? ` · ${Math.round(k.participation / k.rides)} riders per ride` : ""}`, detail: { title: `Every ride · ${M.per.label}`, html: rideList } },
+    { label: "Rides held", value: nf(k.rides), note: `AUH ${nf(A.sess)} · DXB ${nf(X.sess)}${k.rides ? ` · ${Math.round(k.participation / k.rides)} riders per ride` : ""}${canc.length ? `<br><span class="rc-note">${nf(canc.length)} cancelled</span>` : ""}`, detail: { title: `Every ride · ${M.per.label}`, html: rideList } },
     { label: "New joiners", value: nf(k.newMembers), note: `new members joined · ${nf(k.fresh)} first rides with WMF`,
       detail: { title: `New joiners · ${M.per.label}`, html: `${joinDetail(D, M.per)}<h3>By city</h3>${mini(["City", "First ride with WMF", "New members joined"], [["Abu Dhabi", nf(A.fresh), nf(j.city.auh)], ["Dubai", nf(X.fresh), nf(j.city.dxb)]], { num: [1, 2] })}
         ${D.newManual ? `<p class="hint"><b>New members: ${nf(k.newMembers)}</b>, set by the team for ${D.newManual.months.map((m) => monLabel(m, true)).join(", ")} (the records show ${nf(D.newManual.app)}). The city split above is from the records.</p>` : ""}
