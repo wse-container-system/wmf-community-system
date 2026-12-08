@@ -402,7 +402,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
         return table(head, rows.map((p) => [p.pid, raw(`<a href="/corporate/participants/${encodeURIComponent(p.pid)}">${h(p.full_name)}</a>${earlier && earlier.size ? (earlier.has(p.id) ? ' <span class="badge">Returning</span>' : ' <span class="badge good">New</span>') : ""}`), ...(one ? [] : [sc.byCode[p.company].name]), p.email || raw('<span class="muted">none yet</span>'),
           raw(p.status === "Active" ? '<span class="badge good">Active</span>' : '<span class="badge">Inactive</span>'), p.total, fmtDate(p.last),
           raw(`<span class="cp-qr">${p.qr_sent_at ? `<span class="badge good">Sent ${h(fmtDate(new Date(p.qr_sent_at).toISOString().slice(0, 10)))}</span>` : ""}${qrBtn(p, req.originalUrl)}</span>`)]), { num: [one ? 4 : 5] }); })()}</section>
-      <section class="card c6"><h2>Upload a staff list</h2><p class="lead">Ask each company for an Excel or CSV list of the staff joining the programme: <b>name and work email</b>, plus <b>height (cm)</b> for rental bikes (employee number, gender and Emirati/Expat are optional). Uploading adds new people and updates people already here (email and details), with no duplicates. You'll see a preview first, then you can send everyone their QR code.</p>
+      <section class="card c6"><h2>Upload a staff list</h2><p class="lead">Ask each company for an Excel or CSV list of the staff joining the programme: <b>name and work email</b>, plus <b>height (cm)</b> for rental bikes. Mobile and emergency contact (name and phone) columns are read too: empty ones on file are filled, and you choose whether to replace any that differ (employee number, gender and Emirati/Expat are optional). Uploading adds new people and updates people already here (email and details), with no duplicates. You'll see a preview first, then you can send everyone their QR code.</p>
         <form class="form" method="post" action="/corporate/participants/upload" enctype="multipart/form-data">
           <label>Company<select name="company">${sc.list.map((c) => opt(c.code, c.name, sc.sel ? sc.sel.code : "")).join("")}</select></label>
           ${seas.length ? `<label>Add everyone on the list to<select name="season">${seas.map((x) => opt(String(x.id), x.name, String((cur || seas[0]).id))).join("")}<option value="">No season</option></select></label>` : ""}
@@ -484,9 +484,9 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
   // ----- staff list upload (from each company's HR): name + work email, optional employee no, gender, community
   app.get("/corporate/participants/template.xlsx", S, wrap(async (req, res) => {
     const ExcelJS = require("exceljs"), wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("Staff list");
-    ws.addRow(["Full name", "Work email", "Employee number", "Gender", "Emirati / Expat", "Height (cm)"]).font = { bold: true };
-    ws.addRow(["Example: Sara Al Mansoori", "sara.almansoori@company.ae", "E1234", "Female", "Emirati", 165]).font = { italic: true, color: { argb: "FF888888" } };
-    [30, 34, 18, 10, 16, 12].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+    ws.addRow(["Full name", "Work email", "Employee number", "Gender", "Emirati / Expat", "Height (cm)", "Mobile", "Emergency contact name", "Emergency contact phone"]).font = { bold: true };
+    ws.addRow(["Example: Sara Al Mansoori", "sara.almansoori@company.ae", "E1234", "Female", "Emirati", 165, "050 000 0000", "Mariam Al Mansoori", "050 000 0001"]).font = { italic: true, color: { argb: "FF888888" } };
+    [30, 34, 18, 10, 16, 12, 16, 26, 22].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
     res.type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet").set("Content-Disposition", 'attachment; filename="Corporate-cycling-staff-list.xlsx"').send(await wb.xlsx.writeBuffer());
   }));
   async function readList(file) {
@@ -503,13 +503,37 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     const hi = rows.findIndex((r) => r.some((c) => /name/i.test(c)) && r.some((c) => /mail/i.test(c)));
     if (hi < 0) throw new Error('No header row with a "Name" and an "Email" column.');
     const head = rows[hi].map((c) => R.clean(c).toLowerCase());
-    const col = (re) => head.findIndex((c) => re.test(c));
-    const iName = col(/name/), iMail = col(/mail/), iEmp = col(/(emp|staff|badge).*(no|num|id)|^id$|number/), iGen = col(/gender|sex/), iCom = col(/emirati|expat|community|national/), iH = col(/height|tall/);
+    // contact columns first, so "Emergency contact name" isn't taken for the person's name
+    const isEm = (c) => /emergency|next of kin|\bkin\b|\bice\b/.test(c), isPh = (c) => /phone|mobile|number|\bno\.?$|\btel|contact no|whats ?app|cell/.test(c);
+    const iEmP = head.findIndex((c) => isEm(c) && isPh(c)), iEmN = head.findIndex((c, i) => isEm(c) && i !== iEmP && (!isPh(c) || iEmP < 0));
+    const iMob = head.findIndex((c) => !isEm(c) && /mobile|phone|\btel|whats ?app|cell|contact (no|number)/.test(c));
+    const used = new Set([iEmP, iEmN, iMob].filter((i) => i >= 0)), col = (re) => head.findIndex((c, i) => !used.has(i) && re.test(c));
+    const iName = col(/name/), iMail = col(/mail/), iEmp = col(/(emp|staff|badge).*(no|num|id)|^id$|^(employee )?number$/), iGen = col(/gender|sex/), iCom = col(/emirati|expat|community|national/), iH = col(/height|tall/);
     const cm = (v) => { const n = parseFloat(String(v || "").replace(",", ".")); const x = n > 0 && n < 3 ? Math.round(n * 100) : Math.round(n); return x >= 120 && x <= 210 ? x : null; };
     return rows.slice(hi + 1).map((r, k) => ({ line: hi + 2 + k, full_name: R.clean(r[iName]), email: R.normEmail(r[iMail]), employee_no: iEmp >= 0 ? R.clean(r[iEmp]) : "",
       gender: iGen >= 0 ? (/^f/i.test(R.clean(r[iGen])) ? "Female" : /^m/i.test(R.clean(r[iGen])) ? "Male" : "") : "",
-      community: iCom >= 0 ? (/emirati|uae|local/i.test(R.clean(r[iCom])) ? "Emirati" : R.clean(r[iCom]) ? "Expat" : "") : "", height_cm: iH >= 0 ? cm(r[iH]) : null }))
+      community: iCom >= 0 ? (/emirati|uae|local/i.test(R.clean(r[iCom])) ? "Emirati" : R.clean(r[iCom]) ? "Expat" : "") : "", height_cm: iH >= 0 ? cm(r[iH]) : null, ...contacts(r, iMob, iEmN, iEmP) }))
       .filter((r) => (r.full_name || r.email) && !/^example/i.test(r.full_name));
+  }
+  // mobile and emergency contact from the list: a lone "Emergency contact" column may hold "Name 050 123 4567"
+  const digits = (v) => R.normPhone(v);
+  function contacts(r, iMob, iEmN, iEmP) {
+    const get = (i) => (i >= 0 ? R.clean(r[i]) : "");
+    let emN = get(iEmN), emP = get(iEmP);
+    if (!emP && /\d{7}/.test(emN.replace(/[\s()-]/g, ""))) { const m = /(\+?[\d][\d\s()-]{6,})/.exec(emN); emP = R.clean(m[1]); emN = R.clean(emN.replace(m[1], "").replace(/[,;:/|-]+\s*$|^\s*[,;:/|-]+/g, "")); }
+    const ph = (v) => (digits(v).length >= 7 ? v.slice(0, 30) : "");
+    return { mobile: ph(get(iMob)), emergency_contact_name: emN.slice(0, 120), emergency_contact_phone: ph(emP) };
+  }
+  const CONTACT = [["mobile", "mobile", true], ["emergency_contact_name", "emergency contact name", false], ["emergency_contact_phone", "emergency contact phone", true]];
+  const sameVal = (a, b, isPhone) => (isPhone ? digits(a) === digits(b) : C.nameKey(a || "") === C.nameKey(b || ""));
+  /** What the list would fill (empty on file) and what differs from what's on file (kept unless staff tick "replace"). */
+  function contactDiff(x, r) {
+    const fill = [], differ = [];
+    for (const [k, label, isPhone] of CONTACT) {
+      if (!r[k]) continue;
+      if (!R.clean(x[k])) fill.push(label); else if (!sameVal(x[k], r[k], isPhone)) differ.push(label);
+    }
+    return { fill, differ };
   }
   async function planList(co, list) {
     const plan = { add: [], update: [], same: [], problems: [] }, seen = new Set();
@@ -520,11 +544,12 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
       if (seen.has(r.email)) { plan.problems.push([r.line, r.full_name, `${r.email} is in the list twice`]); continue; }
       seen.add(r.email);
       const diff = (x) => [r.employee_no && x.employee_no !== r.employee_no ? "employee no" : "", r.gender && x.gender !== r.gender ? "gender" : "", r.community && x.community !== r.community ? "Emirati / Expat" : "", r.height_cm && x.height_cm !== r.height_cm ? "height" : ""].filter(Boolean);
+      const cd = (x) => { const k = contactDiff(x, r); return { fill: k.fill, differ: k.differ, words: [...k.fill.map((f) => f + " added"), ...k.differ.map((f) => f + " differs")] }; };
       const byMail = await C.findParticipant(pool, co.code, { email: r.email });
-      if (byMail) { const d = diff(byMail); (d.length ? plan.update : plan.same).push({ ...r, pid: byMail.pid, id: byMail.id, was: byMail.full_name, changes: d.join(", ") }); continue; }
+      if (byMail) { const d = diff(byMail), k = cd(byMail); (d.length || k.fill.length || k.differ.length ? plan.update : plan.same).push({ ...r, pid: byMail.pid, id: byMail.id, was: byMail.full_name, changes: [...d, ...k.words].join(", "), fill: k.fill, differ: k.differ }); continue; }
       const byName = await C.findParticipant(pool, co.code, { name: r.full_name });
-      if (byName) { const d = [byName.email ? `email (was ${byName.email})` : "email added", ...diff(byName)];
-        plan.update.push({ ...r, pid: byName.pid, id: byName.id, was: byName.full_name, changes: d.join(", ") }); }
+      if (byName) { const k = cd(byName), d = [byName.email ? `email (was ${byName.email})` : "email added", ...diff(byName), ...k.words];
+        plan.update.push({ ...r, pid: byName.pid, id: byName.id, was: byName.full_name, changes: d.join(", "), fill: k.fill, differ: k.differ }); }
       else plan.add.push(r);
     }
     return plan;
@@ -572,39 +597,53 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     let returning = 0;
     if (season) { const ids = [...plan.update, ...plan.same].map((r) => r.id); returning = ids.length ? (await pool.query(`SELECT count(DISTINCT m.participant_id)::int n FROM corp_season_members m JOIN corp_seasons s ON s.id = m.season_id WHERE s.company = $1 AND s.id <> $2 AND m.participant_id = ANY($3)`, [co.code, season.id, ids])).rows[0].n : 0; }
     previews.set(t, { kind: "list", co: co.code, plan, at: Date.now(), name: req.file.originalname, season: season && season.id });
+    const cnt = (f) => plan.update.filter(f).length, hasContacts = list.some((r) => r.mobile || r.emergency_contact_name || r.emergency_contact_phone);
+    const mobFill = cnt((r) => r.fill.includes("mobile")), emFill = cnt((r) => r.fill.some((f) => /emergency/.test(f))), differN = cnt((r) => r.differ.length);
+    const noContact = list.filter((r) => r.full_name && !r.mobile && !r.emergency_contact_name && !r.emergency_contact_phone).length;
+    const contactCard = hasContacts ? `<div class="qr-send" style="background:var(--accent-soft,#f1f3ff);margin-bottom:12px"><div><b>Mobile and emergency contacts.</b> For people already here: mobile added for <b>${nf(mobFill)}</b>, emergency contact added for <b>${nf(emFill)}</b>${differN ? `, and <b>${nf(differN)}</b> ${differN === 1 ? "has" : "have"} a number or contact on file that differs from the list (kept unless you tick the box below)` : ""}.${noContact ? ` ${nf(noContact)} rows have no mobile or emergency contact.` : ""} New people get theirs from the list. Nothing else on their record changes.</div></div>` : "";
     res.send(page(req, "Staff list preview", `<section class="card"><h2>${coChip(co)} staff list: ${h(req.file.originalname)}</h2><p class="lead">Nothing has been saved yet. ${list.length} rows read.</p>
       ${season ? `<div class="qr-send" style="background:var(--accent-soft,#f1f3ff)"><div>Everyone on this list goes into <b>${h(season.name)}</b>: ${nf(plan.add.length + plan.update.length + plan.same.length)} people, of whom <b>${nf(returning)}</b> were on an earlier season's list (no new record for them).</div></div>` : ""}
-      <div class="tiles" style="margin-bottom:12px">${tile("New people", nf(plan.add.length), "Get a new ID")}${tile("Updated", nf(plan.update.length), "Already on the list: details updated")}${tile("Already up to date", nf(plan.same.length), "")}${tile("Need checking", nf(plan.problems.length), "Not saved")}</div>
+      ${contactCard}<div class="tiles" style="margin-bottom:12px">${tile("New people", nf(plan.add.length), "Get a new ID")}${tile("Updated", nf(plan.update.length), "Already on the list: details updated")}${tile("Already up to date", nf(plan.same.length), "")}${tile("Need checking", nf(plan.problems.length), "Not saved")}</div>
       ${plan.update.length ? `<h3 style="font-size:15px">Matched to people already here</h3>${table(["ID", "On the programme as", "From the list", "Work email", "What changes"], plan.update.map((r) => [r.pid, r.was, r.full_name, r.email, r.changes]))}` : ""}
       ${plan.add.length ? `<h3 style="font-size:15px;margin-top:12px">New people</h3>${table(["Name", "Work email", "Employee no", "Gender", "Emirati / Expat", "Height"], plan.add.map((r) => [r.full_name, r.email, r.employee_no, r.gender, r.community, r.height_cm ? r.height_cm + " cm" : ""]))}` : ""}
       ${plan.problems.length ? `<h3 style="font-size:15px;margin-top:12px">Need checking (not saved)</h3>${table(["Row", "Name", "Problem"], plan.problems)}` : ""}
-      <form method="post" action="/corporate/participants/upload/commit" style="margin-top:14px"><input type="hidden" name="token" value="${t}"><button class="btn primary big" ${plan.add.length + plan.update.length + (season ? plan.same.length : 0) ? "" : "disabled"}>Save ${plan.add.length + plan.update.length}${season ? ` changes and the ${h(season.name)} list` : " people"}</button> <a class="btn" href="/corporate/participants?company=${h(co.code)}">Cancel</a></form></section>`, { active: "/corporate/participants" }));
+      <form method="post" action="/corporate/participants/upload/commit" style="margin-top:14px"><input type="hidden" name="token" value="${t}">${differN ? `<label class="check" style="display:block;margin-bottom:10px"><input type="checkbox" name="replace" value="1"> Replace the ${nf(differN)} ${differN === 1 ? "contact that differs" : "contacts that differ"} with the list's (otherwise what's on file is kept)</label>` : ""}<button class="btn primary big" ${plan.add.length + plan.update.length + (season ? plan.same.length : 0) ? "" : "disabled"}>Save ${plan.add.length + plan.update.length}${season ? ` changes and the ${h(season.name)} list` : " people"}</button> <a class="btn" href="/corporate/participants?company=${h(co.code)}">Cancel</a></form></section>`, { active: "/corporate/participants" }));
   }));
   app.post("/corporate/participants/upload/commit", S, wrap(async (req, res) => {
     const pv = previews.get(String(req.body.token || ""));
     if (!pv || pv.kind !== "list") { setFlash(req, "err", "The preview expired. Upload the list again."); return res.redirect("/corporate/participants"); }
     const co = (await C.companiesFor(user(req))).find((x) => x.code === pv.co); if (!co) return res.redirect("/corporate/participants");
+    const replace = req.body.replace === "1";
     const n = await tx(async (c) => {
-      let added = 0, updated = 0, enrolled = 0;
+      let added = 0, updated = 0, enrolled = 0, contacts = 0;
+      const touched = pv.plan.update.map((r) => r.id);
+      const w = touched.length ? await U.watch(c, [["corp_participants", "id = ANY($1::int[])", [touched]]]) : null;
       for (const r of pv.plan.add) {
         const had = await C.findParticipant(c, co.code, { email: r.email });
         if (had) { if (pv.season) { await C.enrol(c, pv.season, had.id, "Season list"); enrolled++; } continue; }
         const p = await C.createParticipant(c, { ...r, company: co.code, noSeason: !!pv.season }, actor(req), "Company staff list");
         if (pv.season) { await C.enrol(c, pv.season, p.id, "Season list"); enrolled++; }
-        if (r.employee_no || r.height_cm) await c.query("UPDATE corp_participants SET employee_no = coalesce(nullif($2, ''), employee_no), height_cm = coalesce($3, height_cm) WHERE id = $1", [p.id, r.employee_no || "", r.height_cm || null]);
+        if (r.employee_no || r.height_cm || r.mobile || r.emergency_contact_name || r.emergency_contact_phone) await c.query(`UPDATE corp_participants SET employee_no = coalesce(nullif($2, ''), employee_no), height_cm = coalesce($3, height_cm),
+          mobile = coalesce(nullif($4, ''), mobile), emergency_contact_name = coalesce(nullif($5, ''), emergency_contact_name), emergency_contact_phone = coalesce(nullif($6, ''), emergency_contact_phone) WHERE id = $1`,
+          [p.id, r.employee_no || "", r.height_cm || null, r.mobile || "", r.emergency_contact_name || "", r.emergency_contact_phone || ""]);
         added++;
       }
       for (const r of pv.plan.update) {
         await c.query(`UPDATE corp_participants SET email = $2, employee_no = coalesce(nullif($3, ''), employee_no), gender = coalesce(nullif($4, ''), gender), community = coalesce(nullif($5, ''), community), height_cm = coalesce($6, height_cm), updated_at = now() WHERE id = $1`,
           [r.id, r.email, r.employee_no, r.gender, r.community, r.height_cm || null]);
+        // contacts: fill what's empty; replace what differs only when staff ticked the box
+        const cur = (await c.query("SELECT mobile, emergency_contact_name, emergency_contact_phone FROM corp_participants WHERE id = $1", [r.id])).rows[0];
+        const set = CONTACT.filter(([k]) => r[k] && (!R.clean(cur[k]) || (replace && !sameVal(cur[k], r[k], k !== "emergency_contact_name")))).map(([k]) => k);
+        if (set.length) { await c.query(`UPDATE corp_participants SET ${set.map((k, i) => `${k} = $${i + 2}`).join(", ")}, updated_at = now() WHERE id = $1`, [r.id, ...set.map((k) => r[k])]); contacts++; }
         updated++;
       }
       if (pv.season) for (const r of [...pv.plan.update, ...pv.plan.same]) { await C.enrol(c, pv.season, r.id, "Season list"); enrolled++; }
-      await audit(c, actor(req), "corp.list.upload", "corp_company", co.code, null, { file: pv.name, added, updated, season: pv.season, enrolled });
-      return { added, updated, enrolled };
+      await audit(c, actor(req), "corp.list.upload", "corp_company", co.code, null, { file: pv.name, added, updated, season: pv.season, enrolled, contacts, replaced: replace });
+      const uid = w ? await U.save(c, actor(req), `${co.name} staff list updates (${pv.name})`, w) : null;
+      return { added, updated, enrolled, contacts, uid };
     });
     previews.delete(String(req.body.token));
-    setFlash(req, "ok", `${co.name}: ${n.added} new, ${n.updated} updated${pv.season ? `, ${n.enrolled} on the season list` : ""}. New people need their QR codes: "Send to everyone not sent yet".`);
+    setFlash(req, "ok", `${co.name}: ${n.added} new, ${n.updated} updated${n.contacts ? ` (${n.contacts} with mobile or emergency contact)` : ""}${pv.season ? `, ${n.enrolled} on the season list` : ""}. New people need their QR codes: "Send to everyone not sent yet".`, n.uid);
     res.redirect("/corporate/participants?company=" + co.code + (pv.season ? "&season=" + pv.season : ""));
   }));
   app.post("/corporate/participants", S, wrap(async (req, res) => {
