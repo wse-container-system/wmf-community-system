@@ -1294,3 +1294,10 @@ table.sizes .tot { background: var(--accent-wash, #eef0fd); color: var(--accent,
 .ht-ask input[name=height_cm] { max-width: 160px; }
 .ht-ask .hint { margin: 0; font-size: 12.5px; }
 .ht-once { margin: 0 0 10px; gap: 8px; }
+/* Who's coming: the manager link (names only rows) and the staff share card */
+.wc-flat .wc-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+.wc-link { display: flex; gap: 8px; }
+.wc-link .inp { flex: 1; min-width: 0; font-size: 13px; color: var(--ink-2); }
+.wc-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
+.wc-switch .badge { margin-left: 4px; }
+@media (max-width: 600px) { .wc-flat .wc-row { padding: 11px 4px; gap: 8px; } .wc-link { flex-direction: column; } }
