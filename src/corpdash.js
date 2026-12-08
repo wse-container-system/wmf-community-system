@@ -243,7 +243,7 @@ async function companyDashboard(req, { co, list, u, query, extraTabs = [], extra
   return `${coTabs}<div class="lm cd" style="--lm:${h(co.color || "#4a5bc4")}">
     <header class="lm-hero"><div class="cd-hero-id">${logo(co, "lg")}<div><span class="lm-eyebrow">${h(co.name)} · Corporate Cycling</span><h2>${h(se ? se.name : "Whole programme")}</h2>
       <p>${se ? `${h(fmtDate(se.start))} – ${h(fmtDate(se.end))} · <span class="cd-state s-${st.key}">${h(st.text)}</span>` : "No seasons yet: showing the whole programme"}${when ? " · " + h(when) : ""}</p></div></div>
-      ${named ? `<div class="toolbar" style="margin:0"><a class="btn" href="${base({ tab: "attendance" })}">Attendance</a><a class="btn" href="/corporate/qr">QR codes</a>${co.code === "LIMAD" ? `<a class="btn lm-btn primary" href="${base({ tab: "register" })}">Registration &amp; QR</a>` : `<a class="btn lm-btn primary" href="/corporate/participants?${qs({ company: co.code, season: se && se.id })}">Season list</a>`}</div>` : ""}</header>
+      ${named ? `<div class="toolbar" style="margin:0"><a class="btn" href="/corporate/coming?company=${encodeURIComponent(co.code)}">Who's coming</a><a class="btn" href="${base({ tab: "attendance" })}">Attendance</a><a class="btn" href="/corporate/qr">QR codes</a>${co.code === "LIMAD" ? `<a class="btn lm-btn primary" href="${base({ tab: "register" })}">Registration &amp; QR</a>` : `<a class="btn lm-btn primary" href="/corporate/participants?${qs({ company: co.code, season: se && se.id })}">Season list</a>`}</div>` : ""}</header>
     ${seasonPick}${named ? seasonAdmin(co, se, seas, req.originalUrl) : ""}
     ${nav}<div class="lm-body">${body}</div></div>`;
 }
