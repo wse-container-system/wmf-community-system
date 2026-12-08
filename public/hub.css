@@ -1274,3 +1274,17 @@ table.sizes .tot { background: var(--accent-wash, #eef0fd); color: var(--accent,
   .wc-sum .wc-chip { padding: 3px 9px; font-size: 12px; font-weight: 500; gap: 4px; }
   .wc-big b { font-size: 20px; }
 }
+/* Who's coming: green tick when she has checked in (QR scan) */
+.wc-ok { display: none; flex: 0 0 22px; width: 22px; height: 22px; border-radius: 50%; background: var(--good); position: relative; }
+.wc-ok::after { content: ""; position: absolute; left: 7.5px; top: 4px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+.wc-p.in .wc-ok, .wc-arr .wc-ok { display: block; }
+.wc-p.in .wc-nm b { color: var(--ink); }
+.wc-p:not(.in) .wc-nm b { color: var(--ink-2); }
+.wc-arr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 12px; font-size: 14px; }
+.wc-arr .wc-ok { flex-basis: 18px; width: 18px; height: 18px; }
+.wc-arr .wc-ok::after { left: 6px; top: 3px; width: 4px; height: 8px; border-width: 0 2px 2px 0; }
+.wc-arr b { font-size: 17px; }
+.wc-upd { font-size: 12px; flex-basis: 100%; }
+.wc-gc { font-weight: 600; text-transform: none; letter-spacing: 0; }
+.wc-gc b { color: var(--good); }
+@media (max-width: 600px) { .wc-upd { display: none; } }
