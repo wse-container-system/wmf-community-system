@@ -1567,5 +1567,22 @@ test("cycling development hub", async (t) => {
     await admin("/corporate/participants/upload/commit", { method: "POST", form: { token: /name="token" value="([a-f0-9]+)"/.exec(pv)[1] } });
     const S = (await pool.query("SELECT * FROM corp_participants WHERE email = 'solo@aurora.example'")).rows[0];
     assert.equal(S.full_name, "Solo Col"); assert.equal(S.mobile, "0501231234"); assert.equal(S.emergency_contact_name, "Huda"); assert.equal(S.emergency_contact_phone, "050 999 8888");
+    // registration-form headers (as in the NMDC list), a mobile Excel stored as a number, height in feet, and a consultant outside the work-email domain who is already listed
+    await tx((c) => C.createParticipant(c, { company: "AURORA", full_name: "Consult Ant", email: "consult@partner.example" }, "test", "test"));
+    await pool.query("UPDATE corp_companies SET email_domain = 'aurora.example' WHERE code = 'AURORA'");
+    const wb3 = new ExcelJS.Workbook(), w3 = wb3.addWorksheet("Sheet1");
+    w3.addRow(["Sr #", "Email", "Name", "Please enter your Employee File/Badge Number", "Enter your Mobile Number (WhatsApp)", "What is your height? (centimeters)", "Name of Emergency Contact", "Emergency Contact Number"]);
+    w3.addRow([1, "form.one@aurora.example", "Form One", "E55", 501112222, "5'4", "Kin Form", "0502223333"]);
+    w3.addRow([2, "consult@partner.example", "Consult Ant", "E56", "0504445555", "160 cm", "Kin Two", "0506667777"]);
+    const fd3 = new FormData(); fd3.append("company", "AURORA"); fd3.append("file", new Blob([await wb3.xlsx.writeBuffer()]), "form.xlsx");
+    const pv3 = ok200(await admin("/corporate/participants/upload", { method: "POST", multipart: fd3 }), "form headers").text;
+    assert.doesNotMatch(pv3, /Need checking \(not saved\)/, "the listed consultant isn't refused");
+    await admin("/corporate/participants/upload/commit", { method: "POST", form: { token: /name="token" value="([a-f0-9]+)"/.exec(pv3)[1] } });
+    const F = (await pool.query("SELECT * FROM corp_participants WHERE email = 'form.one@aurora.example'")).rows[0];
+    assert.equal(F.full_name, "Form One"); assert.equal(F.mobile, "0501112222", "leading 0 put back"); assert.equal(F.employee_no, "E55"); assert.equal(F.height_cm, 163);
+    assert.equal(F.emergency_contact_name, "Kin Form"); assert.equal(F.emergency_contact_phone, "0502223333");
+    const K = (await pool.query("SELECT * FROM corp_participants WHERE email = 'consult@partner.example'")).rows[0];
+    assert.equal(K.mobile, "0504445555"); assert.equal(K.emergency_contact_name, "Kin Two"); assert.equal(K.height_cm, 160);
+    await pool.query("UPDATE corp_companies SET email_domain = NULL WHERE code = 'AURORA'");
   });
 });
