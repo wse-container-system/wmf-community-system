@@ -493,6 +493,51 @@ test("cycling development hub", async (t) => {
     assert.deepEqual(C.parseSlots("6:30-7:30, 19:00 – 20:00, junk"), ["06:30-07:30", "19:00-20:00"]);
     assert.equal(C.slotLabel("11:00-12:30"), "11 AM–12:30 PM");
   });
+  await t.test("Ride sign-up: meeting point with map link; confirmation email with a one-tap cancel link", async () => {
+    const MAIL = require("../src/mailer"), sent = [], keep = { send: MAIL.send, configured: MAIL.configured };
+    MAIL.configured = () => true; MAIL.send = async (m) => { sent.push(m); return true; }; // no real emails in tests
+    const wait = async (n) => { for (let i = 0; i < 50 && sent.length < n; i++) await new Promise((ok) => setTimeout(ok, 20)); };
+    try {
+      const sc = (await pool.query("SELECT location, map_url FROM corp_schedules WHERE company = 'NMDC' AND active ORDER BY id LIMIT 1")).rows[0];
+      assert.equal(sc.location, "Wolfis Rental, ADCC Area, Al Hudayriyat Island"); assert.equal(sc.map_url, "https://maps.app.goo.gl/1X5nKnz2NcSxo8xH9");
+      const nmdc = (await pool.query("SELECT * FROM corp_companies WHERE code = 'NMDC'")).rows[0], tokN = nmdc.signup_token;
+      const ride = (await require("../src/corpsignup").ridesFor(nmdc, today, E.helpers.addDays(today, 56))).filter((x) => !x.cancelled && x.slots.length === 2)[1];
+      const a = client(), form = ok200(await a(`/ride/${tokN}?k=${ride.key}`), "form").text;
+      assert.match(form, /class="rs-meet" href="https:\/\/maps\.app\.goo\.gl\/1X5nKnz2NcSxo8xH9"/); assert.match(form, /Wolfis Rental, ADCC Area, Al Hudayriyat Island/);
+      const r = await a(`/ride/${tokN}/signup`, { method: "POST", form: { k: ride.key, who: "mail.rider@nmdc.ae", full_name: "Mail Rider", mobile: "0501239876", rent: "1", slot: "18:00-19:00", height_cm: "165" } });
+      assert.equal(r.status, 303); assert.match(r.location, /mail=1/);
+      await wait(1); assert.equal(sent.length, 1, "one confirmation");
+      const m = sent[0]; assert.equal(m.to, "mail.rider@nmdc.ae"); assert.match(m.subject, /^You're in: NMDC ride, .* 6–7 PM$/);
+      for (const re of [/6–7 PM/, /Wolfis Rental/, /maps\.app\.goo\.gl\/1X5nKnz2NcSxo8xH9/, /QR code/, /\/cq\//, /Cancel/, /\/x\/\d+\.[\w-]{22}/]) assert.match(m.html, re);
+      assert.match(m.text, /Bike: /);
+      const after = ok200(await a(`/ride/${tokN}?k=${ride.key}&done=1&mail=1`), "you're in").text;
+      assert.match(after, /confirmation is on its way/); assert.match(after, /rs-meet/);
+      // bike switch: no new email; timing change: an updated one
+      await a(`/ride/${tokN}/signup`, { method: "POST", form: { k: ride.key, who: "", rent: "0" } }); await wait(2); assert.equal(sent.length, 1, "no email for a bike switch");
+      await a(`/ride/${tokN}/signup`, { method: "POST", form: { k: ride.key, who: "", rent: "0", slot: "19:00-20:00" } }); await wait(2);
+      assert.equal(sent.length, 2); assert.match(sent[1].subject, /^Updated: .*7–8 PM$/);
+      // the cancel link works without the cookie, once, with undo
+      const path = /href="https?:\/\/[^/"]+(\/ride\/[^"]+\/x\/[^"]+)"/.exec(sent[1].html)[1], anon = client();
+      assert.match(ok200(await anon(path), "cancel page").text, /Yes, cancel my place/);
+      const pid = (await pool.query("SELECT id FROM corp_participants WHERE email = 'mail.rider@nmdc.ae'")).rows[0].id, st = async () => (await pool.query("SELECT status, slot FROM corp_signups WHERE ride_key = $1 AND participant_id = $2", [ride.key, pid])).rows[0];
+      assert.equal((await anon(path, { method: "POST", form: { action: "cancel" } })).status, 303); assert.equal((await st()).status, "Cancelled");
+      assert.ok(!(await require("../src/corpsignup").signups(nmdc, ride.key)).some((x) => x.participant_id === pid), "off the who's-coming list");
+      assert.match(ok200(await anon(path), "cancelled page").text, /Undo: sign me up again/);
+      await anon(path, { method: "POST", form: { action: "undo" } }); assert.deepEqual(await st(), { status: "Coming", slot: "19:00-20:00" });
+      assert.equal((await anon(path.replace(/\.[\w-]{22}$/, ".AAAAAAAAAAAAAAAAAAAAAA"))).status, 404, "guessed link");
+      assert.equal((await anon(path.replace(/\/x\/(\d+)\./, (_, id) => `/x/${+id + 1}.`))).status, 404, "another sign-up");
+      // a mail failure never blocks the sign-up
+      MAIL.send = async () => { throw new Error("SMTP down"); };
+      const b = client(), r2 = await b(`/ride/${tokN}/signup`, { method: "POST", form: { k: ride.key, who: "mail.fail@nmdc.ae", full_name: "Mail Fail", rent: "0", slot: "18:00-19:00", height_cm: "160" } });
+      assert.equal(r2.status, 303, "signed up even though the email failed");
+      // staff preview of the email
+      assert.match(ok200(await admin("/corporate/signups/email-preview?company=NMDC"), "preview").text, /Sara Example|Confirmation email/);
+      assert.match(ok200(await admin("/corporate/signups/email-preview?company=NMDC&raw=1"), "preview raw").text, /Wolfis Rental/);
+      // map link editable on Corporate → Schedule
+      assert.match(ok200(await admin("/corporate/schedule"), "schedule").text, /name="map_url" value="https:\/\/maps\.app\.goo\.gl\/1X5nKnz2NcSxo8xH9"/);
+    } finally { Object.assign(MAIL, keep); }
+  });
+
   await t.test("sponsor limited to one partner", async () => {
     await admin("/admin/users", { method: "POST", form: { email: "sponsor@nmdc.example", name: "NMDC Sponsor", role: "sponsor", company: "NMDC" } });
     await pool.query("UPDATE users SET password_hash = $2, must_change = false WHERE email = $1", ["sponsor@nmdc.example", await require("bcryptjs").hash("Sponsor-Password-1", 4)]);

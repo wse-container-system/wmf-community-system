@@ -342,7 +342,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     const co = { ...sc.co, signup_token: await ensureToken(sc.co) }, today = R.todayLocal();
     const ride = (await ridesFor(co, today, addDays(today, AHEAD))).find((x) => !x.cancelled) || { key: today + "_s0", date: today, time: "", where: "", mapUrl: "", slots: [] };
     const m = confirmEmail(await emailData(req, co, ride, { full_name: "Sara Example", pid: `${co.code}-0000` }, { slot: ride.slots[0] || null, rent: req.query.rent === "1", ref: "" }, 0));
-    if (req.query.raw === "1") return res.type("html").send(m.html);
+    if (req.query.raw === "1") return res.set({ "X-Frame-Options": "SAMEORIGIN", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'" }).type("html").send(m.html);
     res.send(page(req, "Confirmation email", `<p class="muted" style="margin:0 0 6px"><a href="/corporate/signups?company=${encodeURIComponent(co.code)}">‹ Ride sign-ups</a></p>
       <section class="card"><h2>Confirmation email · ${h(co.name)}</h2><p class="lead">Sent automatically when someone signs up with an email address, and again if she changes her timing. ${MAIL.configured() ? '<span class="badge good">Sending on</span>' : '<span class="badge">Sending off</span> Set SMTP_HOST, SMTP_USER and SMTP_PASS in Render to switch it on.'}</p>
       <p class="hint">Example with a made-up rider · <b>${h(m.subject)}</b> · <a href="?${h(new URLSearchParams({ company: co.code, rent: req.query.rent === "1" ? "0" : "1" }))}">${req.query.rent === "1" ? "Show own bike" : "Show rental bike"}</a></p>
@@ -373,6 +373,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
       <section class="card c4"><h2>Share with ${h(co.name)}</h2><p class="lead">One link for everyone at ${h(co.name)}. No sign-in: they use their work email or ID.</p>
         <div class="sc-row"><input class="inp" value="${h(link)}" readonly aria-label="Sign-up link"><button class="btn" type="button" data-copy="${h(link)}">Copy</button></div>
         <div class="toolbar" style="margin:10px 0 0"><a class="btn primary" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Share on WhatsApp</a><a class="btn" href="${qr}" download="${h(co.code)}-ride-signup-QR.png">QR code</a><a class="btn" href="${h(link)}" target="_blank" rel="noopener">Open</a></div>
+        <p class="hint" style="margin:10px 0 0">Everyone who signs up with an email gets a short confirmation automatically (${MAIL.configured() ? "sending on" : "sending off: set SMTP in Render"}). <a href="/corporate/signups/email-preview?company=${encodeURIComponent(co.code)}">See the email</a></p>
         <h2 style="margin-top:18px">Bike rental shop</h2>
         <p class="lead" style="margin:0 0 6px">${h(shop.name || "The shop")}'s own link: everyone who booked a rental bike, with height, and a bike type and size they keep up to date.</p>
         <div class="sc-row"><input class="inp" value="${h(shopLink)}" readonly aria-label="Shop link"><button class="btn" type="button" data-copy="${h(shopLink)}">Copy</button></div>
