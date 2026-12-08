@@ -100,7 +100,7 @@ function occursOn(sc, iso) {
   if (sc.week === -1) return d + 7 > daysInMonth(iso);
   return Math.ceil(d / 7) === sc.week;
 }
-const scheduleText = (sc) => `${sc.week === 0 ? "Every" : (WEEKS.find((w) => w[0] === sc.week) || [0, ""])[1].replace(" of the month", "")} ${WEEKDAYS_LONG[sc.weekday]}${sc.week === 0 ? "" : " of the month"}${sc.start_time ? " · " + sc.start_time : ""}`;
+const scheduleText = (sc) => `${sc.week === 0 ? "Every" : (WEEKS.find((w) => w[0] === sc.week) || [0, ""])[1].replace(" of the month", "")} ${WEEKDAYS_LONG[sc.weekday]}${sc.week === 0 ? "" : " of the month"}${sc.slots ? " · " + parseSlots(sc.slots).map(slotLabel).join(" or ") : sc.start_time ? " · " + sc.start_time : ""}`;
 const schedName = (sc, co) => sc.title || (sc.kind === RIDE ? `${co ? co.name + " " : ""}weekly ride` : sc.kind);
 async function schedules(c, codes, { all = false } = {}) {
   return (await c.query(`SELECT * FROM corp_schedules WHERE company = ANY($1) ${all ? "" : "AND active"} ORDER BY company, week = 0 DESC, week, weekday, start_time`, [codes])).rows;
@@ -128,6 +128,28 @@ async function seedLimadTuesday(c = pool) {
     await c.query("INSERT INTO corp_schedules (company, kind, title, weekday, week, start_time, starts) VALUES ('LIMAD', $1, $2, 2, 0, '17:30', $3)", [RIDE, "Tuesday evening ride (newer riders)", R.todayLocal()]);
   }
   await c.query("INSERT INTO settings (key, value) VALUES ('limadTuesdaySeeded', 'true') ON CONFLICT (key) DO NOTHING");
+}
+/** Time slots on a regular session, e.g. "18:00-19:00, 19:00-20:00": participants pick one when they sign up. */
+function parseSlots(txt) {
+  const out = [];
+  for (const m of String(txt || "").matchAll(/(\d{1,2}):?(\d{2})?\s*[-–]\s*(\d{1,2}):?(\d{2})?/g)) {
+    const a = `${m[1].padStart(2, "0")}:${m[2] || "00"}`, b = `${m[3].padStart(2, "0")}:${m[4] || "00"}`;
+    if (+m[1] < 24 && +m[3] < 24 && a < b && !out.includes(`${a}-${b}`)) out.push(`${a}-${b}`);
+  }
+  return out.slice(0, 6);
+}
+const t12s = (t) => { const [hh, mm] = t.split(":").map(Number); return `${hh % 12 || 12}${mm ? ":" + String(mm).padStart(2, "0") : ""}`; };
+/** "18:00-19:00" → "6–7 PM" (or "11 AM–12 PM" across noon). */
+function slotLabel(sl) {
+  const [a, b] = String(sl || "").split("-"); if (!a || !b) return String(sl || "");
+  const ap = (t) => (+t.slice(0, 2) >= 12 ? "PM" : "AM");
+  return ap(a) === ap(b) ? `${t12s(a)}–${t12s(b)} ${ap(b)}` : `${t12s(a)} ${ap(a)}–${t12s(b)} ${ap(b)}`;
+}
+/** NMDC Thursday rides have two timings, 6–7 PM and 7–8 PM (Rona, 8 Dec 2026). Set once; change them on Corporate → Schedule. */
+async function seedNmdcSlots(c = pool) {
+  if ((await c.query("SELECT 1 FROM settings WHERE key = 'nmdcSlotsSeeded'")).rows[0]) return;
+  await c.query("UPDATE corp_schedules SET slots = '18:00-19:00,19:00-20:00', start_time = coalesce(start_time, '18:00') WHERE company = 'NMDC' AND weekday = 4 AND active AND coalesce(slots, '') = ''");
+  await c.query("INSERT INTO settings (key, value) VALUES ('nmdcSlotsSeeded', 'true') ON CONFLICT (key) DO NOTHING");
 }
 /** Every planned occurrence between two dates, with the session already recorded for it (if any). */
 async function occurrences(c, codes, from, to) {
@@ -397,5 +419,5 @@ function periodFromQuery(q, today = R.todayLocal()) {
 
 module.exports = {
   DEFAULT_COMPANIES, KINDS, RIDE, COMMUNITIES, ACTIVE_WINDOW, ACTIVE_MIN, token, nameKey, weekdayShort, isRideDay, pidQr, pidFromScan,
-  seedCompanies, companies, companiesFor, corpScan, WEEKDAYS_LONG, WEEKS, occursOn, scheduleText, schedName, schedules, seedSchedules, seedLimadTuesday, occurrences, sessionValue, resolveSession, createParticipant, findParticipant, walkIn, seasons, currentSeason, seasonOn, openSeason, defaultSeason, enrol, seedSeasons, seedLimadSeasons, backfillSeasonAttendees, LIMAD_NEW, cqSig, cqPath, ensureSession, markAttendance, todaysSessions, sessionName, stats, periodFromQuery,
+  seedCompanies, companies, companiesFor, corpScan, WEEKDAYS_LONG, WEEKS, occursOn, scheduleText, schedName, schedules, seedSchedules, seedLimadTuesday, parseSlots, slotLabel, seedNmdcSlots, occurrences, sessionValue, resolveSession, createParticipant, findParticipant, walkIn, seasons, currentSeason, seasonOn, openSeason, defaultSeason, enrol, seedSeasons, seedLimadSeasons, backfillSeasonAttendees, LIMAD_NEW, cqSig, cqPath, ensureSession, markAttendance, todaysSessions, sessionName, stats, periodFromQuery,
 };
