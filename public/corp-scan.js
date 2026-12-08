@@ -14,6 +14,7 @@
     el.innerHTML = r.status === "ok" ? "<b>✓ " + esc(r.name) + "</b><span>" + esc(r.pid) + " · session " + esc(r.total) + "</span>"
       : r.status === "duplicate" ? "<b>Already checked in</b><span>" + esc(r.name) + "</span>" : "<b>Not checked in</b><span>" + esc(r.message || "Try again.") + "</span>";
     beep(r.status !== "error");
+    if (r.status === "ok" || r.status === "duplicate") document.dispatchEvent(new CustomEvent("cd:scanned", { detail: { id: r.pid } }));
     if (r.status !== "error") {
       var log = $("#log"); if (log.querySelector(".muted")) log.innerHTML = "";
       var li = document.createElement("li");

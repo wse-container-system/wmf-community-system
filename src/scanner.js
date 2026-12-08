@@ -2,7 +2,8 @@
 /**
  * Shareable scanner links: one simple page, no sign-in and no hub menus, for any staff member taking attendance.
  * An administrator makes a link per person or phone (Admin → Scanner links) and can switch it off at any time.
- * A link can only record check-ins: it shows no member lists or contact details, only the name of the person just scanned.
+ * A link records check-ins and shows Who's coming to corporate rides: names, timings and green ticks as people arrive.
+ * Mobile, email and emergency contact appear only when an administrator turns them on for that link.
  */
 const crypto = require("crypto");
 const QRCode = require("qrcode");
@@ -10,6 +11,7 @@ const { pool, tx, audit } = require("./db");
 const R = require("./rules");
 const C = require("./corpdata");
 const { h, fmtDate, fmtTs } = require("./views");
+const WC = require("./whoscoming");
 
 const SCOPES = { both: "WMF and Corporate", wmf: "WMF only", corporate: "Corporate only" };
 const WEEKDAY_DEFAULT = { Monday: "RIDE-MONDAY-MADNESS", Wednesday: "RIDE-WEDNESDAY-SOCIAL", Saturday: "RIDE-WEEKEND-LONG", Sunday: "RIDE-WEEKEND-LONG" };
@@ -59,6 +61,7 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
       corp = `<label class="sc-field"><span>Corporate session</span><select id="corpSession" class="inp">${opts.map(([v, t], i) => `<option value="${h(v)}" ${i === 0 ? "selected" : ""}>${h(t)}</option>`).join("")}</select></label>
         <p class="sc-note">Leave it on “Today's session”: each person goes into their own company's session for today. Pick a session from the list only when a company has two sessions on the same day.</p>`;
     }
+    const coming = showC ? (await comingFor(l, req.query)).html : "";
     await pool.query("UPDATE scanner_links SET last_opened = now() WHERE id = $1", [l.id]);
     res.set("Cache-Control", "no-store").send(shell("Attendance scanner", `
       <header class="sc-top"><span class="cd-mark" aria-hidden="true"><svg viewBox="0 0 40 40" width="30" height="30"><circle cx="11" cy="26" r="8" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="29" cy="26" r="8" fill="none" stroke="currentColor" stroke-width="3"/><path d="M11 26 L18 13 L26 13 M18 13 L23 26 L29 26 M24 9 h5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
@@ -76,6 +79,7 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
         <div id="result" class="scan-result" hidden aria-live="assertive"></div>
         <p class="sc-note" id="queue" hidden></p>
       </section>
+      ${coming ? `<section class="card sc-card sc-wc" data-panel="corp" ${showW ? "hidden" : ""} id="wcBox" data-src="/s/${h(encodeURIComponent(l.token))}/coming">${coming}</section>` : ""}
       <section class="card sc-card"><h2>No QR code?</h2>
         <p class="sc-note"><span data-panel="wmf" ${showW ? "" : "hidden"}>Search their name, email or phone, or type their Member ID.</span><span data-panel="corp" ${showW ? "hidden" : ""}>Type their ID, e.g. NMDC-0012 or nmdc 12.</span></p>
         <form id="byId" class="sc-row"><input class="inp" id="idInput" placeholder="Name, email, phone or ID" autocomplete="off" aria-label="Name, email, phone or ID"><button class="btn primary">Go</button></form>
@@ -100,7 +104,30 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
         <div id="corpDone" hidden></div></details></section>` : ""}
       <section class="card sc-card"><div class="sc-count"><h2>Checked in on this phone</h2><b id="count">0</b></div><ul class="log" id="log"><li class="muted">Nobody yet.</li></ul></section>
       <p class="sc-foot">Tip: add this page to your home screen. Cycling Development · Powered by Aurora</p>`,
-    { manifest: `/s/${encodeURIComponent(l.token)}/manifest.webmanifest`, scripts: `<script src="/ui.js"></script><script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/corpqr.js"></script><script src="/scanner.js"></script>` }));
+    { manifest: `/s/${encodeURIComponent(l.token)}/manifest.webmanifest`, scripts: `<script src="/ui.js"></script><script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/corpqr.js"></script><script src="/scanner.js"></script><script src="/scanwc.js"></script>` }));
+  }));
+  /** Who's coming for this link: names only unless the link has contact details switched on (those views are logged). */
+  async function comingFor(l, q) {
+    const tok = encodeURIComponent(l.token);
+    const v = await WC.scanBlock(await C.companies(), q, { base: `/s/${tok}/coming`, live: `/s/${tok}/arrived`, contacts: !!l.show_contacts });
+    if (l.show_contacts && v.who.length) await audit(pool, "Scanner link: " + l.label, "corp.coming.view", "corp_ride", `${v.co.code}:${v.ride.key}`, null, null, `Viewed who's coming with contact details on a scanner link (${v.who.length})`);
+    return v;
+  }
+  // the Who's coming card on its own, when another ride is picked (the camera keeps running)
+  app.get("/s/:token/coming", limit("scancoming", 600, 60 * 60e3), wrap(async (req, res) => {
+    const l = await linkByToken(req.params.token);
+    res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
+    if (!l || l.scope === "wmf") return res.status(404).send("");
+    res.send((await comingFor(l, req.query)).html);
+  }));
+  // who has arrived: participant id -> time; the page asks every 15 seconds and right after each scan
+  app.get("/s/:token/arrived", limit("scanarrived", 1200, 60 * 60e3), wrap(async (req, res) => {
+    const l = await linkByToken(req.params.token);
+    res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
+    if (!l || l.scope === "wmf") return res.status(404).json({ arrived: {} });
+    const co = (await C.companies()).find((x) => x.code === req.query.company);
+    const ride = co ? await require("./corpsignup").rideByKey(co, req.query.ride) : null;
+    res.json({ arrived: ride ? await WC.arrivals(co, ride) : {} });
   }));
   app.get("/s/:token/manifest.webmanifest", wrap(async (req, res) => {
     const l = await linkByToken(req.params.token); if (!l) return res.status(404).end();
@@ -203,12 +230,15 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
           <input class="inp" name="label" value="${h(l.label)}" maxlength="60" aria-label="Name">
           <select class="inp" name="scope" aria-label="Programmes">${Object.entries(SCOPES).map(([k, v]) => `<option value="${k}" ${l.scope === k ? "selected" : ""}>${v}</option>`).join("")}</select>
           <button class="btn tblbtn">Save</button>
-          <button class="btn tblbtn ${l.active ? "danger" : ""}" name="active" value="${l.active ? "0" : "1"}">${l.active ? "Switch off" : "Switch on"}</button></form></section>`;
+          <button class="btn tblbtn ${l.active ? "danger" : ""}" name="active" value="${l.active ? "0" : "1"}">${l.active ? "Switch off" : "Switch on"}</button></form>
+        ${l.scope === "wmf" ? "" : `<form method="post" action="/admin/scanners/${l.id}/contacts" class="wc-switch"${l.show_contacts ? "" : ' data-confirm="Show mobile, email and emergency contacts to anyone with this scanner link?"'}><input type="hidden" name="on" value="${l.show_contacts ? "" : "1"}">
+          <span><b>Contact details in Who's coming</b> <span class="badge${l.show_contacts ? " warn" : ""}">${l.show_contacts ? "On" : "Off"}</span><br><span class="hint">Off: names, timings and ticks only. On: tapping a name shows mobile, email and emergency contact.</span></span>
+          <button class="btn tblbtn">${l.show_contacts ? "Turn off" : "Turn on"}</button></form>`}</section>`;
     }));
     res.send(page(req, "Scanner links", `
       <section class="card"><h2>Scanner links</h2>
         <p class="lead">A scanner link opens one simple page on any phone: choose WMF or Corporate, pick today's ride, and scan people's QR codes. No sign-in, no menus.
-        Make one link per person (or per phone) so you can see who scanned, and switch it off when they no longer help. A link can only record attendance: it never shows member lists or contact details.</p>
+        Make one link per person (or per phone) so you can see who scanned, and switch it off when they no longer help. Corporate links also show Who's coming (names, timings, green ticks); contact details only if you turn them on for that link.</p>
         <form class="inline-form" method="post" action="/admin/scanners" style="margin-top:6px">
           <input class="inp" name="label" required maxlength="60" placeholder="Who is it for? e.g. Jas, ride lead phone" style="flex:1 1 220px">
           <select class="inp" name="scope">${Object.entries(SCOPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
@@ -222,6 +252,15 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
     await audit(pool, actor(req), "scanner.create", "scanner_link", String(r.id), null, { label, scope });
     req.session.newScanner = r.id;
     setFlash(req, "ok", `Scanner link made for ${label}. Copy it or send it on WhatsApp.`);
+    res.redirect("/admin/scanners");
+  }));
+  app.post("/admin/scanners/:id/contacts", A, wrap(async (req, res) => {
+    const l = (await pool.query("SELECT * FROM scanner_links WHERE id = $1", [+req.params.id])).rows[0];
+    if (!l) return res.redirect("/admin/scanners");
+    const on = req.body.on === "1";
+    await pool.query("UPDATE scanner_links SET show_contacts = $2 WHERE id = $1", [l.id, on]);
+    await audit(pool, actor(req), "scanner.contacts", "scanner_link", String(l.id), { show_contacts: l.show_contacts }, { show_contacts: on });
+    setFlash(req, "ok", on ? `Contact details now show in Who's coming on ${l.label}'s scanner.` : `${l.label}'s scanner shows names only.`);
     res.redirect("/admin/scanners");
   }));
   app.post("/admin/scanners/:id", A, wrap(async (req, res) => {
