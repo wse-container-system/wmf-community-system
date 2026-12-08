@@ -270,6 +270,8 @@ ALTER TABLE corp_participants ADD COLUMN IF NOT EXISTS tshirt_size TEXT;
 ALTER TABLE corp_participants ADD COLUMN IF NOT EXISTS emergency_contact_name TEXT;
 ALTER TABLE corp_participants ADD COLUMN IF NOT EXISTS emergency_contact_phone TEXT;
 ALTER TABLE corp_participants ADD COLUMN IF NOT EXISTS registered_at TIMESTAMPTZ;
+-- the answer to "What is your current cycling level?" from a company registration form (staff list upload), kept word for word
+ALTER TABLE corp_participants ADD COLUMN IF NOT EXISTS cycling_answer TEXT;
 -- Department League points that don't come from attendance (Academy complete, brought a first-timer, ambassador activity)
 CREATE TABLE IF NOT EXISTS corp_points (
   id SERIAL PRIMARY KEY,

@@ -44,6 +44,9 @@ async function companiesFor(u) {
   return u && u.company ? list.filter((x) => x.code === u.company) : list;
 }
 
+/** Answered "I do not know how to ride a bicycle" on the registration form: shown as a small "(no experience)" beside the name. */
+const noExperience = (p) => /\b(do not|don.?t|cannot|can.?t) (know how to )?ride\b|never (ridden|rode)|^no experience/i.test(String((p && p.cycling_answer) || ""));
+const noExpTag = (p, esc) => (noExperience(p) ? ` <span class="nx" title="${esc(p.cycling_answer)}">(no experience)</span>` : "");
 async function createParticipant(c, d, by, source) {
   const n = await nextNumber(c, "CORP-" + d.company);
   const pid = `${d.company}-${String(n).padStart(4, "0")}`;
@@ -454,6 +457,6 @@ function periodFromQuery(q, today = R.todayLocal()) {
 }
 
 module.exports = {
-  DEFAULT_COMPANIES, KINDS, RIDE, COMMUNITIES, ACTIVE_WINDOW, ACTIVE_MIN, token, nameKey, weekdayShort, isRideDay, pidQr, pidFromScan,
+  noExperience, noExpTag, DEFAULT_COMPANIES, KINDS, RIDE, COMMUNITIES, ACTIVE_WINDOW, ACTIVE_MIN, token, nameKey, weekdayShort, isRideDay, pidQr, pidFromScan,
   seedCompanies, companies, companiesFor, corpScan, WEEKDAYS_LONG, WEEKS, occursOn, scheduleText, schedName, schedules, seedSchedules, seedLimadTuesday, parseSlots, slotLabel, seedNmdcSlots, seedNmdcMeet, NMDC_MEET, occurrences, sessionValue, resolveSession, createParticipant, findParticipant, heightCm, needsHeight, saveHeight, heightField, HEIGHT_MIN, HEIGHT_MAX, walkIn, seasons, currentSeason, seasonOn, openSeason, defaultSeason, enrol, seedSeasons, seedLimadSeasons, backfillSeasonAttendees, LIMAD_NEW, cqSig, cqPath, ensureSession, markAttendance, todaysSessions, sessionName, stats, periodFromQuery,
 };

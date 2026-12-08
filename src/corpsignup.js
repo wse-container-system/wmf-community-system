@@ -52,7 +52,7 @@ async function rental(co, key) {
   return (await pool.query("SELECT * FROM corp_ride_rental WHERE company = $1 AND ride_key = $2", [co.code, key])).rows[0] || null;
 }
 async function signups(co, key) {
-  return (await pool.query(`SELECT su.*, p.full_name, p.pid, p.email, p.mobile, p.bike_size, p.bike_type, p.department, p.cycling_level, p.emergency_contact_name, p.emergency_contact_phone, coalesce(p.height_cm, su.height_cm) AS height_cm FROM corp_signups su JOIN corp_participants p ON p.id = su.participant_id
+  return (await pool.query(`SELECT su.*, p.full_name, p.pid, p.email, p.mobile, p.bike_size, p.bike_type, p.department, p.cycling_level, p.cycling_answer, p.emergency_contact_name, p.emergency_contact_phone, coalesce(p.height_cm, su.height_cm) AS height_cm FROM corp_signups su JOIN corp_participants p ON p.id = su.participant_id
     WHERE su.company = $1 AND su.ride_key = $2 AND su.status = 'Coming' ORDER BY su.created_at`, [co.code, key])).rows;
 }
 /** Counts for many rides at once: coming and rentals per key. */

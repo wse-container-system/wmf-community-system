@@ -19,6 +19,9 @@ const opt = (v, label, cur) => `<option value="${h(v)}" ${String(cur) === String
 const coChip = (co) => `<span class="co" style="--co:${h(co.color || "var(--accent)")}">${h(co.name)}</span>`;
 const stChip = (s) => `<span class="status-chip st-${h(String(s).split(/[ /]/)[0])}">${h(s)}</span>`;
 const label = (s, co) => `${C.sessionName(s, co)}${s.start_time ? " · " + s.start_time : ""}`;
+// tap-to-call / WhatsApp for a phone on file (staff pages only)
+const telActs = (num, wa = true) => { const d = R.normPhone(num); return d.length >= 7 ? `<a class="btn tblbtn" href="tel:+${h(d)}">Call</a>${wa ? `<a class="btn tblbtn" href="https://wa.me/${h(d)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}` : ""; };
+const hasEm = (p) => !!(R.clean(p.emergency_contact_name) || R.clean(p.emergency_contact_phone));
 const sessLink = (s, co) => `<a href="/corporate/session/${s.id}">${h(C.sessionName(s, co))}</a>`;
 
 module.exports = function corporate(app, { need, page, setFlash, actor, user, wrap, limit }) {
@@ -366,7 +369,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
   app.get("/corporate/participants", S, wrap(async (req, res) => {
     const sc = await scope(req), q = R.clean(req.query.q), status = ["Active", "Inactive"].includes(req.query.status) ? req.query.status : "";
     const args = [sc.codes], where = ["company = ANY($1)"];
-    if (q) { args.push("%" + q.replace(/[%_]/g, "") + "%"); where.push(`(full_name ILIKE $${args.length} OR email ILIKE $${args.length} OR pid ILIKE $${args.length})`); }
+    if (q) { args.push("%" + q.replace(/[%_]/g, "") + "%"); where.push(`(full_name ILIKE $${args.length} OR email ILIKE $${args.length} OR pid ILIKE $${args.length} OR (length(regexp_replace($${args.length}, '[^0-9]', '', 'g')) >= 4 AND regexp_replace(coalesce(mobile, ''), '[^0-9]', '', 'g') LIKE '%' || regexp_replace($${args.length}, '[^0-9]', '', 'g') || '%'))`); }
     if (status) { args.push(status); where.push(`status = $${args.length}`); }
     // seasons (one company at a time): show one season's list, or past seasons' people not on the newest list
     const seas = sc.sel ? await C.seasons(pool, sc.sel.code) : [], newest = seas[0] || null;
@@ -389,7 +392,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     res.send(page(req, "Corporate participants", `
       <div class="card-head"><div><h2 style="font-size:22px">Participants</h2><p class="muted" style="margin:2px 0 0">${rows.length} shown. Each person gets a personal QR code (on their page) that ride leads can scan.</p></div></div>
       <form class="toolbar" method="get">${companySelect(sc)}${seasonSel}<label class="f"><span>Status</span><select class="inp" name="status" data-autosubmit>${opt("", "Active and inactive", status)}${opt("Active", "Active", status)}${opt("Inactive", "Inactive", status)}</select></label>
-        <label class="f"><span>Search</span><input class="inp" type="search" name="q" value="${h(q)}" placeholder="Name, email or ID"></label><button class="btn">Search</button></form>
+        <label class="f"><span>Search</span><input class="inp" type="search" name="q" value="${h(q)}" placeholder="Name, email, mobile or ID"></label><button class="btn">Search</button></form>
       ${dups.length ? `<div class="alert warn"><span class="ic">!</span><span><b>Possible duplicates:</b> ${dups.map((d) => `${h(d.names.join(" / "))} (<a href="/corporate/participants/${encodeURIComponent(d.pids[0])}">${h(d.pids.join(", "))}</a>)`).join(" · ")}. Open the first record to merge.</span></div>` : ""}
       ${season ? `<div class="qr-send" style="background:var(--accent-soft,#f1f3ff)"><div><b>${h(season.name)}</b> · ${h(fmtDate(season.start))} to ${h(fmtDate(season.end))} · <b>${nf(rows.length)}</b> on the list${earlier && earlier.size ? ` · <span class="badge">${nf(nRet)} returning</span> <span class="badge good">${nf(rows.length - nRet)} new</span>` : ""}</div>${!rows.length ? '<span class="hint">Upload the season\'s list below.</span>' : ""}</div>` : seasonQ === "past" ? `<div class="qr-send"><div><b>Past seasons</b> · ${nf(rows.length)} people from earlier seasons who aren't on the ${h(newest.name)} list. Their history stays in the reports.</div></div>` : ""}
       ${(() => { const withMail = rows.filter((p) => p.email && p.status === "Active"), unsent = withMail.filter((p) => !p.qr_sent_at);
@@ -398,10 +401,12 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
             <button class="btn primary" name="which" value="unsent" ${unsent.length ? "" : "disabled"} ${MAIL.configured() ? `data-confirm="Send the QR code to ${nf(unsent.length)} people who haven't had it yet?"` : ""}>${MAIL.configured() ? "Send" : "Draft emails"} to everyone not sent yet (${nf(unsent.length)})</button>
             <button class="btn" name="which" value="all" ${MAIL.configured() ? `data-confirm="Send the QR code to all ${nf(withMail.length)} people with an email, including those who already have it?"` : ""}>${MAIL.configured() ? "Send" : "Draft"} to all (${nf(withMail.length)})</button></form></div>` : ""; })()}
       <div class="grid"><section class="card c12 cp-list">${(() => { const one = !!sc.sel;
-        const head = ["ID", "Name", ...(one ? [] : ["Company"]), "Work email", "Status", "Sessions", "Last attended", "QR code"];
-        return table(head, rows.map((p) => [p.pid, raw(`<a href="/corporate/participants/${encodeURIComponent(p.pid)}">${h(p.full_name)}</a>${earlier && earlier.size ? (earlier.has(p.id) ? ' <span class="badge">Returning</span>' : ' <span class="badge good">New</span>') : ""}`), ...(one ? [] : [sc.byCode[p.company].name]), p.email || raw('<span class="muted">none yet</span>'),
+        const head = ["ID", "Name", ...(one ? [] : ["Company"]), "Work email", "Mobile", "Status", "Sessions", "Last attended", "QR code"];
+        return table(head, rows.map((p) => [p.pid, raw(`<a href="/corporate/participants/${encodeURIComponent(p.pid)}">${h(p.full_name)}</a>${C.noExpTag(p, h)}${earlier && earlier.size ? (earlier.has(p.id) ? ' <span class="badge">Returning</span>' : ' <span class="badge good">New</span>') : ""}`), ...(one ? [] : [sc.byCode[p.company].name]), p.email || raw('<span class="muted">none yet</span>'),
+          raw(`<span class="cp-mob">${p.mobile ? `<a href="tel:+${h(R.normPhone(p.mobile))}">${h(p.mobile)}</a>` : '<span class="muted">—</span>'}${hasEm(p) ? "" : '<span class="cp-dot" title="No emergency contact on file" aria-label="No emergency contact on file"></span>'}</span>`),
           raw(p.status === "Active" ? '<span class="badge good">Active</span>' : '<span class="badge">Inactive</span>'), p.total, fmtDate(p.last),
-          raw(`<span class="cp-qr">${p.qr_sent_at ? `<span class="badge good">Sent ${h(fmtDate(new Date(p.qr_sent_at).toISOString().slice(0, 10)))}</span>` : ""}${qrBtn(p, req.originalUrl)}</span>`)]), { num: [one ? 4 : 5] }); })()}</section>
+          raw(`<span class="cp-qr">${p.qr_sent_at ? `<span class="badge good">Sent ${h(fmtDate(new Date(p.qr_sent_at).toISOString().slice(0, 10)))}</span>` : ""}${qrBtn(p, req.originalUrl)}</span>`)]), { num: [one ? 5 : 6] }); })()}
+        ${rows.some((p) => !hasEm(p)) ? `<p class="hint" style="margin:8px 0 0"><span class="cp-dot" aria-hidden="true"></span> No emergency contact on file (${nf(rows.filter((p) => !hasEm(p)).length)} of ${nf(rows.length)}). Open the person to add it, or upload the staff list again.</p>` : ""}</section>
       <section class="card c6"><h2>Upload a staff list</h2><p class="lead">Ask each company for an Excel or CSV list of the staff joining the programme: <b>name and work email</b>, plus <b>height (cm)</b> for rental bikes. Mobile and emergency contact (name and phone) columns are read too: empty ones on file are filled, and you choose whether to replace any that differ (employee number, gender and Emirati/Expat are optional). Uploading adds new people and updates people already here (email and details), with no duplicates. You'll see a preview first, then you can send everyone their QR code.</p>
         <form class="form" method="post" action="/corporate/participants/upload" enctype="multipart/form-data">
           <label>Company<select name="company">${sc.list.map((c) => opt(c.code, c.name, sc.sel ? sc.sel.code : "")).join("")}</select></label>
@@ -423,6 +428,8 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
         <div class="row2"><label>Community<select name="community"><option value="">Not recorded</option>${C.COMMUNITIES.map((x) => opt(x, x, "")).join("")}<option>Other</option></select></label>
         <label>Gender<select name="gender"><option value="">Not recorded</option><option>Female</option><option>Male</option></select></label></div>
         <label>Bike size<input name="bike_size" maxlength="30" placeholder="Own bike, XS, S, M, L"></label>
+        <label>Mobile<input name="mobile" maxlength="30" inputmode="tel" autocomplete="off" placeholder="05x xxx xxxx"></label>
+        <div class="row2"><label>Emergency contact name<input name="emergency_contact_name" maxlength="120" autocomplete="off"></label><label>Emergency contact phone<input name="emergency_contact_phone" maxlength="30" inputmode="tel" autocomplete="off" placeholder="05x xxx xxxx"></label></div>
         <button class="btn primary">Add participant</button></form></section></div>`, { active: "/corporate/participants", scripts: '<script src="/qrcopy.js"></script>' }));
   }));
   // ----- send personal QR codes
@@ -508,12 +515,12 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     const iEmP = head.findIndex((c) => isEm(c) && isPh(c)), iEmN = head.findIndex((c, i) => isEm(c) && i !== iEmP && (!isPh(c) || iEmP < 0));
     const iMob = head.findIndex((c) => !isEm(c) && /mobile|phone|\btel|whats ?app|cell|contact (no|number)/.test(c));
     const used = new Set([iEmP, iEmN, iMob].filter((i) => i >= 0)), col = (re) => head.findIndex((c, i) => !used.has(i) && re.test(c));
-    const iName = col(/name/), iMail = col(/mail/), iEmp = col(/(emp|staff|badge).*(no|num|id)|^id$|^(employee )?number$/), iGen = col(/gender|sex/), iCom = col(/emirati|expat|community|national/), iH = col(/height|tall/);
+    const iLvl = col(/cycling level|cycling experience|riding level|ride a (bike|bicycle)/), iName = col(/name/), iMail = col(/mail/), iEmp = col(/(emp|staff|badge).*(no|num|id)|^id$|^(employee )?number$/), iGen = col(/gender|sex/), iCom = col(/emirati|expat|community|national/), iH = col(/height|tall/);
     const cm = (v) => { const t = String(v || "").trim(), ft = /^(\d)\s*(?:['’′]|ft|feet|foot)\s*(\d{1,2})?/i.exec(t); if (ft) { const x = Math.round((+ft[1] * 12 + +(ft[2] || 0)) * 2.54); return x >= 120 && x <= 210 ? x : null; }
       const n = parseFloat(t.replace(/^[^\d]+/, "").replace(",", ".")); const x = n > 0 && n < 3 ? Math.round(n * 100) : Math.round(n); return x >= 120 && x <= 210 ? x : null; };
     return rows.slice(hi + 1).map((r, k) => ({ line: hi + 2 + k, full_name: R.clean(r[iName]), email: R.normEmail(r[iMail]), employee_no: iEmp >= 0 ? R.clean(r[iEmp]) : "",
       gender: iGen >= 0 ? (/^f/i.test(R.clean(r[iGen])) ? "Female" : /^m/i.test(R.clean(r[iGen])) ? "Male" : "") : "",
-      community: iCom >= 0 ? (/emirati|uae|local/i.test(R.clean(r[iCom])) ? "Emirati" : R.clean(r[iCom]) ? "Expat" : "") : "", height_cm: iH >= 0 ? cm(r[iH]) : null, ...contacts(r, iMob, iEmN, iEmP) }))
+      community: iCom >= 0 ? (/emirati|uae|local/i.test(R.clean(r[iCom])) ? "Emirati" : R.clean(r[iCom]) ? "Expat" : "") : "", height_cm: iH >= 0 ? cm(r[iH]) : null, cycling_answer: iLvl >= 0 ? R.clean(r[iLvl]).slice(0, 200) : "", ...contacts(r, iMob, iEmN, iEmP) }))
       .filter((r) => (r.full_name || r.email) && !/^example/i.test(r.full_name));
   }
   // mobile and emergency contact from the list: a lone "Emergency contact" column may hold "Name 050 123 4567"
@@ -546,7 +553,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
       if (!domainOk(co, r.email) && !(await C.findParticipant(pool, co.code, { email: r.email }))) { plan.problems.push([r.line, r.full_name, `${r.email} isn't a ${co.name} work email (${domains(co).join(", ")})`]); continue; }
       if (seen.has(r.email)) { plan.problems.push([r.line, r.full_name, `${r.email} is in the list twice`]); continue; }
       seen.add(r.email);
-      const diff = (x) => [r.employee_no && x.employee_no !== r.employee_no ? "employee no" : "", r.gender && x.gender !== r.gender ? "gender" : "", r.community && x.community !== r.community ? "Emirati / Expat" : "", r.height_cm && x.height_cm !== r.height_cm ? "height" : ""].filter(Boolean);
+      const diff = (x) => [r.employee_no && x.employee_no !== r.employee_no ? "employee no" : "", r.gender && x.gender !== r.gender ? "gender" : "", r.community && x.community !== r.community ? "Emirati / Expat" : "", r.height_cm && x.height_cm !== r.height_cm ? "height" : "", r.cycling_answer && x.cycling_answer !== r.cycling_answer ? "cycling level" : ""].filter(Boolean);
       const cd = (x) => { const k = contactDiff(x, r); return { fill: k.fill, differ: k.differ, words: [...k.fill.map((f) => f + " added"), ...k.differ.map((f) => f + " differs")] }; };
       const byMail = await C.findParticipant(pool, co.code, { email: r.email });
       if (byMail) { const d = diff(byMail), k = cd(byMail); (d.length || k.fill.length || k.differ.length ? plan.update : plan.same).push({ ...r, pid: byMail.pid, id: byMail.id, was: byMail.full_name, changes: [...d, ...k.words].join(", "), fill: k.fill, differ: k.differ }); continue; }
@@ -626,14 +633,14 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
         if (had) { if (pv.season) { await C.enrol(c, pv.season, had.id, "Season list"); enrolled++; } continue; }
         const p = await C.createParticipant(c, { ...r, company: co.code, noSeason: !!pv.season }, actor(req), "Company staff list");
         if (pv.season) { await C.enrol(c, pv.season, p.id, "Season list"); enrolled++; }
-        if (r.employee_no || r.height_cm || r.mobile || r.emergency_contact_name || r.emergency_contact_phone) await c.query(`UPDATE corp_participants SET employee_no = coalesce(nullif($2, ''), employee_no), height_cm = coalesce($3, height_cm),
+        if (r.employee_no || r.height_cm || r.mobile || r.emergency_contact_name || r.emergency_contact_phone || r.cycling_answer) await c.query(`UPDATE corp_participants SET employee_no = coalesce(nullif($2, ''), employee_no), height_cm = coalesce($3, height_cm), cycling_answer = coalesce(nullif($7, ''), cycling_answer),
           mobile = coalesce(nullif($4, ''), mobile), emergency_contact_name = coalesce(nullif($5, ''), emergency_contact_name), emergency_contact_phone = coalesce(nullif($6, ''), emergency_contact_phone) WHERE id = $1`,
-          [p.id, r.employee_no || "", r.height_cm || null, r.mobile || "", r.emergency_contact_name || "", r.emergency_contact_phone || ""]);
+          [p.id, r.employee_no || "", r.height_cm || null, r.mobile || "", r.emergency_contact_name || "", r.emergency_contact_phone || "", r.cycling_answer || ""]);
         added++;
       }
       for (const r of pv.plan.update) {
-        await c.query(`UPDATE corp_participants SET email = $2, employee_no = coalesce(nullif($3, ''), employee_no), gender = coalesce(nullif($4, ''), gender), community = coalesce(nullif($5, ''), community), height_cm = coalesce($6, height_cm), updated_at = now() WHERE id = $1`,
-          [r.id, r.email, r.employee_no, r.gender, r.community, r.height_cm || null]);
+        await c.query(`UPDATE corp_participants SET email = $2, employee_no = coalesce(nullif($3, ''), employee_no), gender = coalesce(nullif($4, ''), gender), community = coalesce(nullif($5, ''), community), height_cm = coalesce($6, height_cm), cycling_answer = coalesce(nullif($7, ''), cycling_answer), updated_at = now() WHERE id = $1`,
+          [r.id, r.email, r.employee_no, r.gender, r.community, r.height_cm || null, r.cycling_answer || ""]);
         // contacts: fill what's empty; replace what differs only when staff ticked the box
         const cur = (await c.query("SELECT mobile, emergency_contact_name, emergency_contact_phone FROM corp_participants WHERE id = $1", [r.id])).rows[0];
         const set = CONTACT.filter(([k]) => r[k] && (!R.clean(cur[k]) || (replace && !sameVal(cur[k], r[k], k !== "emergency_contact_name")))).map(([k]) => k);
@@ -656,12 +663,15 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     const out = await tx(async (c) => {
       const ex = await C.findParticipant(c, b.company, { email: b.email, name: b.full_name });
       if (ex) return { ex };
-      return { p: await C.createParticipant(c, b, actor(req), "Staff entry") };
+      const p = await C.createParticipant(c, b, actor(req), "Staff entry"), ct = contactFields(b);
+      return { p: Object.values(ct).some(Boolean) ? (await c.query("UPDATE corp_participants SET mobile = $2, emergency_contact_name = $3, emergency_contact_phone = $4 WHERE id = $1 RETURNING *", [p.id, ct.mobile, ct.emergency_contact_name, ct.emergency_contact_phone])).rows[0] : p };
     });
     if (out.ex) { setFlash(req, "info", `Already listed as ${out.ex.pid}.`); return res.redirect("/corporate/participants/" + encodeURIComponent(out.ex.pid)); }
     setFlash(req, "ok", `Added ${out.p.full_name} (${out.p.pid}).`);
     res.redirect("/corporate/participants/" + encodeURIComponent(out.p.pid));
   }));
+  // mobile + emergency contact typed by staff (kept as written, like the staff list upload)
+  const contactFields = (b) => ({ mobile: R.clean(b.mobile).slice(0, 30) || null, emergency_contact_name: R.clean(b.emergency_contact_name).slice(0, 120) || null, emergency_contact_phone: R.clean(b.emergency_contact_phone).slice(0, 30) || null });
   async function loadParticipant(req) {
     const p = (await pool.query("SELECT * FROM corp_participants WHERE pid = $1", [req.params.pid])).rows[0];
     if (!p) return null;
@@ -677,13 +687,18 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     const img = await QRCode.toDataURL(C.pidQr(p.pid), { errorCorrectionLevel: "M", margin: 2, width: 420 });
     const log = (await pool.query("SELECT * FROM audit_log WHERE entity = 'corp_participant' AND entity_id = $1 ORDER BY at DESC LIMIT 20", [p.pid])).rows;
     res.send(page(req, p.full_name, `<div class="grid">
-      <section class="card c8"><h2>${h(p.full_name)} <span class="badge">${h(p.pid)}</span></h2><p class="lead">${coChip(co)} · joined ${fmtDate(p.joined)} · ${hist.length} sessions · source: ${h(p.source || "—")}</p>
+      <section class="card c8"><h2>${h(p.full_name)}${C.noExpTag(p, h)} <span class="badge">${h(p.pid)}</span></h2><p class="lead">${coChip(co)} · joined ${fmtDate(p.joined)} · ${hist.length} sessions · source: ${h(p.source || "—")}${p.cycling_answer ? `<br><span class="muted">Cycling level: ${h(p.cycling_answer)}</span>` : ""}</p>
+        <div class="cp-contact">
+          <div class="cp-ci"><span class="cp-cl">Mobile</span>${p.mobile ? `<span class="cp-cv">${h(p.mobile)}</span><span class="cp-acts">${telActs(p.mobile)}</span>` : '<span class="muted">Not on file</span>'}</div>
+          <div class="cp-ci"><span class="cp-cl">Emergency contact</span>${hasEm(p) ? `<span class="cp-cv">${h(p.emergency_contact_name || "—")}${p.emergency_contact_phone ? ` · ${h(p.emergency_contact_phone)}` : ""}</span><span class="cp-acts">${telActs(p.emergency_contact_phone, false)}</span>` : '<span class="cp-miss"><span class="cp-dot" aria-hidden="true"></span>Not on file</span>'}</div>
+        </div>
         <form class="form" method="post" action="/corporate/participants/${encodeURIComponent(p.pid)}">
           <div class="row2"><label>Full name<input name="full_name" value="${h(p.full_name)}" required maxlength="120"></label><label>Work email<input type="email" name="email" value="${h(p.email)}" maxlength="160"></label></div>
           <div class="row2"><label>Community<select name="community"><option value="">Not recorded</option>${[...C.COMMUNITIES, "Other"].map((x) => opt(x, x, p.community)).join("")}</select></label>
             <label>Gender<select name="gender"><option value="">Not recorded</option>${["Female", "Male"].map((x) => opt(x, x, p.gender)).join("")}</select></label></div>
           <div class="row2"><label>Height (cm)<input type="number" name="height_cm" min="120" max="210" value="${h(p.height_cm || "")}"></label><label>Bike size<input name="bike_size" value="${h(p.bike_size)}" maxlength="30"></label></div>
-          <div class="row2"><label>Bike type<input name="bike_type" value="${h(p.bike_type || "")}" maxlength="30" placeholder="Road, Hybrid, Mountain"></label></div>
+          <div class="row2"><label>Bike type<input name="bike_type" value="${h(p.bike_type || "")}" maxlength="30" placeholder="Road, Hybrid, Mountain"></label><label>Mobile<input name="mobile" value="${h(p.mobile || "")}" maxlength="30" inputmode="tel" autocomplete="off" placeholder="05x xxx xxxx"></label></div>
+          <div class="row2"><label>Emergency contact name<input name="emergency_contact_name" value="${h(p.emergency_contact_name || "")}" maxlength="120" autocomplete="off"></label><label>Emergency contact phone<input name="emergency_contact_phone" value="${h(p.emergency_contact_phone || "")}" maxlength="30" inputmode="tel" autocomplete="off" placeholder="05x xxx xxxx"></label></div>
           <div class="row2"><label>Status<select name="status">${["Active", "Inactive"].map((x) => opt(x, x, p.status)).join("")}</select></label></div>
           <label>Notes<input name="notes" value="${h(p.notes)}" maxlength="300"></label>
           <button class="btn primary">Save</button></form></section>
@@ -705,7 +720,8 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     if (!R.clean(b.full_name)) { setFlash(req, "err", "The name can't be empty."); return res.redirect(back); }
     if (b.email && !R.EMAIL_RE.test(R.normEmail(b.email))) { setFlash(req, "err", "That email doesn't look right."); return res.redirect(back); }
     const upd = { full_name: R.clean(b.full_name), name_key: C.nameKey(b.full_name), email: R.normEmail(b.email) || null, community: R.clean(b.community) || null, gender: R.clean(b.gender) || null,
-      bike_size: R.clean(b.bike_size) || null, bike_type: R.clean(b.bike_type).slice(0, 30) || null, height_cm: (+b.height_cm >= 120 && +b.height_cm <= 210) ? Math.round(+b.height_cm) : null, status: b.status === "Inactive" ? "Inactive" : "Active", notes: R.clean(b.notes) || null };
+      bike_size: R.clean(b.bike_size) || null, bike_type: R.clean(b.bike_type).slice(0, 30) || null, height_cm: (+b.height_cm >= 120 && +b.height_cm <= 210) ? Math.round(+b.height_cm) : null, status: b.status === "Inactive" ? "Inactive" : "Active", notes: R.clean(b.notes) || null,
+      ...("mobile" in b ? contactFields(b) : {}) };
     await tx(async (c) => {
       const k = Object.keys(upd);
       await c.query(`UPDATE corp_participants SET ${k.map((x, i) => `${x} = $${i + 2}`).join(", ")}, updated_at = now() WHERE id = $1`, [L.p.id, ...k.map((x) => upd[x])]);
