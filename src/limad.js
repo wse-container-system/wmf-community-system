@@ -130,7 +130,8 @@ function regForm(co, scheds, depts, v = {}, err, { action = "/corporate/limad/re
       ${DAYS.map((d) => radio("preferred_day", d, d, dayHint[d], v.preferred_day)).join("")}</div></fieldset>
     <fieldset><legend>Bike and kit</legend><div class="row2">
       <label>Do you have your own road bike?<select name="has_own_bike" required><option value="">Choose</option>${opt("yes", "Yes", v.has_own_bike)}${opt("no", "No, I'll need one", v.has_own_bike)}</select></label>
-      <label>T-shirt size<select name="tshirt_size" required><option value="">Choose</option>${SIZES.map((s) => opt(s, s, v.tshirt_size)).join("")}</select></label></div></fieldset>
+      <label>T-shirt size<select name="tshirt_size" required><option value="">Choose</option>${SIZES.map((s) => opt(s, s, v.tshirt_size)).join("")}</select></label></div>
+      ${C.heightField({ h, url: "/corporate/limad/register/height-check", value: v.height_cm, show: !!v.askHeight })}</fieldset>
     <fieldset><legend>Emergency contact</legend><div class="row2">
       <label>Name<input name="emergency_contact_name" required maxlength="120" value="${h(v.emergency_contact_name)}"></label>
       <label>Phone number<input name="emergency_contact_phone" type="tel" required maxlength="30" value="${h(v.emergency_contact_phone)}"></label></div></fieldset>
@@ -291,15 +292,26 @@ module.exports = function limad(app, { need, page, setFlash, actor, user, wrap, 
     res.status(status).send(page(req, "Join L'imad Corporate Cycling", `<div class="lm" style="--lm:${h(co.color || "#2f7fd6")}"><section class="card lm-reg">
       <header class="lm-hero sm"><div><span class="lm-eyebrow">Corporate Cycling ${h(seasonOf().label)}</span><h2>Join L'imad Corporate Cycling</h2>
         <p>Rides with UAE Team L'imad coaches for every level, from never ridden to ready to race. Register once and you'll get your own QR code for ride check-in.</p></div></header>
-      ${regForm(co, scheds, await departments(), v, err)}</section></div>`, { wide: false }));
+      ${regForm(co, scheds, await departments(), v, err)}</section></div>`, { wide: false, scripts: '<script src="/heightask.js"></script>' }));
   };
   app.get("/corporate/limad/register", wrap(async (req, res) => regPage(req, res, {}, null)));
+  /** Same person lookup as registering (email, then name); answers only whether the height question is needed. */
+  const findReg = async (c, email, name) => {
+    let p = R.EMAIL_RE.test(email || "") ? await C.findParticipant(c, CODE, { email }) : null;
+    if (!p && R.clean(name).length >= 3) { const byName = await C.findParticipant(c, CODE, { name }); if (byName && !(byName.email && byName.email !== email)) p = byName; }
+    return p;
+  };
+  app.post("/corporate/limad/register/height-check", limit("heightcheck", 60, 60 * 60e3), wrap(async (req, res) => {
+    const b = req.body || {}, email = R.normEmail(b.email);
+    if (!R.EMAIL_RE.test(email || "")) return res.json({ ask: false });
+    res.set("Cache-Control", "no-store").json({ ask: C.needsHeight(await findReg(pool, email, b.full_name)) });
+  }));
   app.post("/corporate/limad/register", limit("limadreg", 20, 60 * 60e3), wrap(async (req, res) => {
     const co = await company(), b = req.body || {};
     if (!co || !co.active || b.website) return res.redirect("/corporate/limad/register");
     const email = R.normEmail(b.email), lvl = Number(b.cycling_level);
-    const v = { ...b, email };
-    const again = (err) => regPage(req, res, v, err, 400);
+    const v = { ...b, email }, hcm = C.heightCm(b.height_cm);
+    const again = (err, askHeight) => regPage(req, res, { ...v, askHeight: askHeight || !!b.height_cm }, err, 400);
     if (R.clean(b.full_name).length < 3) return again("Please enter your full name.");
     if (!R.EMAIL_RE.test(email)) return again("Please enter your work email.");
     if (!domainOk(co, email)) return again(`Please use your ${co.name} work email (ending ${domains(co).map((d) => "@" + d).join(" or ")}).`);
@@ -320,6 +332,8 @@ module.exports = function limad(app, { need, page, setFlash, actor, user, wrap, 
         if (byName && byName.email && byName.email !== email) return { err: "We already have this name with a different email. Use the email you registered with, or ask your ride lead." };
         p = byName;
       }
+      // height is asked once: only when there's none on file (nothing is saved until it's answered)
+      if (C.needsHeight(p) && !hcm) return { err: b.height_cm ? "Enter your height in cm, for example 165." : "One more question: your height.", askHeight: true };
       if (!p) { p = await C.createParticipant(c, { company: CODE, full_name: b.full_name, email, noSeason: true }, "public", "L'imad registration form"); created = true; }
       // registering signs the person up for the open season only (the new programme); earlier seasons keep their own lists
       const open = await C.openSeason(c, CODE);
@@ -327,10 +341,11 @@ module.exports = function limad(app, { need, page, setFlash, actor, user, wrap, 
       p = (await c.query(`UPDATE corp_participants SET email = $2, mobile = $3, department = $4, cycling_level = $5, preferred_day = $6, has_own_bike = $7, tshirt_size = $8,
         emergency_contact_name = $9, emergency_contact_phone = $10, registered_at = coalesce(registered_at, now()), status = 'Active', updated_at = now() WHERE id = $1 RETURNING *`,
       [p.id, email, R.clean(b.mobile), department, lvl, b.preferred_day, b.has_own_bike === "yes", b.tshirt_size, R.clean(b.emergency_contact_name), R.clean(b.emergency_contact_phone)])).rows[0];
+      if (hcm) p = await C.saveHeight(c, p, hcm, "public");
       await audit(c, "public", created ? "limad.register.new" : "limad.register.update", "corp_participant", p.pid, null, { department: p.department, level: lvl, day: p.preferred_day });
       return { p, created };
     });
-    if (out.err) return again(out.err);
+    if (out.err) return again(out.err, out.askHeight);
     const p = out.p, scheds = await C.schedules(pool, [CODE]);
     const img = await QRCode.toDataURL(C.pidQr(p.pid), { errorCorrectionLevel: "M", margin: 2, width: 560 });
     const rides = scheds.filter((s) => s.kind === C.RIDE && (p.preferred_day === "Both" || p.preferred_day === "Not sure yet" || (p.preferred_day === "Thursday" ? s.weekday === 4 : s.weekday === 2)));

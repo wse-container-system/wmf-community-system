@@ -1288,3 +1288,9 @@ table.sizes .tot { background: var(--accent-wash, #eef0fd); color: var(--accent,
 .wc-gc { font-weight: 600; text-transform: none; letter-spacing: 0; }
 .wc-gc b { color: var(--good); }
 @media (max-width: 600px) { .wc-upd { display: none; } }
+/* one-time height question on public sign-up forms (shown only when the record has no height) */
+.ht-ask { display: grid; gap: 4px; border: 1px dashed var(--line); border-radius: 12px; padding: 10px 12px; background: #fafbff; }
+.ht-ask[hidden] { display: none; }
+.ht-ask input[name=height_cm] { max-width: 160px; }
+.ht-ask .hint { margin: 0; font-size: 12.5px; }
+.ht-once { margin: 0 0 10px; gap: 8px; }
