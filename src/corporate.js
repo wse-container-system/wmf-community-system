@@ -962,7 +962,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     kind: C.KINDS.includes(b.kind) ? b.kind : C.RIDE, title: R.clean(b.title).slice(0, 80),
     weekday: Math.min(6, Math.max(0, +b.weekday || 0)), week: C.WEEKS.some((w) => String(w[0]) === String(b.week)) ? +b.week : 0,
     start_time: /^\d{2}:\d{2}$/.test(b.start_time || "") ? b.start_time : null, location: R.clean(b.location) || null,
-    starts: /^\d{4}-\d{2}-\d{2}$/.test(b.starts || "") ? b.starts : R.todayLocal(), ends: /^\d{4}-\d{2}-\d{2}$/.test(b.ends || "") ? b.ends : null,
+    starts: /^\d{4}-\d{2}-\d{2}$/.test(b.starts || "") ? b.starts : R.todayLocal(), ends: /^\d{4}-\d{2}-\d{2}$/.test(b.ends || "") ? b.ends : null, slots: C.parseSlots(b.slots).join(",") || null,
   });
   const schedRow = (x, co, action) => `<form class="inline-form" method="post" action="${action}" style="padding:8px 0;border-bottom:1px solid var(--line)">
       <select class="inp" name="kind" aria-label="Activity">${C.KINDS.map((k) => opt(k, k === C.RIDE ? "Ride" : k, x.kind)).join("")}</select>
@@ -971,6 +971,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
       <select class="inp" name="weekday" aria-label="Day">${C.WEEKDAYS_LONG.map((d, i) => opt(i, d, x.weekday)).join("")}</select>
       <input class="inp" type="time" name="start_time" value="${h(x.start_time)}" aria-label="Start time">
       <input class="inp" name="location" value="${h(x.location)}" placeholder="Location" aria-label="Location" maxlength="80" style="width:140px">
+      <input class="inp" name="slots" value="${h(String(x.slots || "").split(",").filter(Boolean).join(", "))}" placeholder="Timings, e.g. 18:00-19:00, 19:00-20:00" aria-label="Timings to choose from" title="Optional: timings people choose from when they sign up" maxlength="120" style="width:230px">
       <label class="muted" style="font-size:13px">From <input class="inp" type="date" name="starts" value="${h(x.starts || R.todayLocal())}"></label>
       <label class="muted" style="font-size:13px">Until <input class="inp" type="date" name="ends" value="${h(x.ends)}"></label>
       ${x.id ? `<select class="inp" name="active" aria-label="On or paused">${opt("1", "On", x.active ? "1" : "0")}${opt("0", "Paused", x.active ? "1" : "0")}</select>

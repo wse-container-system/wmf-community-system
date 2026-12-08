@@ -292,7 +292,7 @@ test("cycling development hub", async (t) => {
   await t.test("schedules: regular sessions per company, adjustable, cancel a date", async () => {
     const sch = (await pool.query("SELECT company, kind, title, weekday, week, start_time FROM corp_schedules ORDER BY id")).rows;
     assert.deepEqual(sch.filter((x) => x.company !== "NMDC").map((x) => [x.company, x.kind, x.title, x.weekday, x.week, x.start_time]), [
-      ["LIMAD", "Weekly ride", "", 4, 0, "06:00"], ["AURORA", "Weekly ride", "Aurora Ride", 4, 1, "17:00"], ["AURORA", "Running", "Aurora Running", 4, 2, "17:00"], ["AURORA", "Yoga", "Aurora Yoga", 4, 3, "17:00"]]);
+      ["LIMAD", "Weekly ride", "", 4, 0, "06:00"], ["AURORA", "Weekly ride", "Aurora Ride", 4, 1, "17:00"], ["AURORA", "Running", "Aurora Running", 4, 2, "17:00"], ["AURORA", "Yoga", "Aurora Yoga", 4, 3, "17:00"], ["LIMAD", "Weekly ride", "Tuesday evening ride (newer riders)", 2, 0, "17:30"]]);
     ok200(await admin("/corporate/schedule"), "schedule page");
     // Aurora Yoga moved to today; it shows on the scanner and the AUTO option puts Aurora staff into it
     const dow = new Date(today + "T12:00:00Z").getUTCDay(), wk = Math.ceil(+today.slice(8) / 7);
@@ -413,6 +413,39 @@ test("cycling development hub", async (t) => {
     assert.match(dash.text, /Every Thursday · 06:00/);
   });
 
+  await t.test("NMDC Thursday rides: two timings (6–7 PM, 7–8 PM), who's coming per timing", async () => {
+    const nmdc = (await pool.query("SELECT * FROM corp_companies WHERE code = 'NMDC'")).rows[0];
+    const nsc = (await pool.query("SELECT slots FROM corp_schedules WHERE company = 'NMDC' ORDER BY id LIMIT 1")).rows[0];
+    await pool.query("UPDATE corp_schedules SET weekday = 4, week = 0 WHERE company = 'NMDC'"); // an earlier test moved it to today
+    assert.equal(nsc && nsc.slots, "18:00-19:00,19:00-20:00", "NMDC Thursday timings seeded");
+    assert.match(ok200(await admin("/corporate/schedule"), "schedule").text, /Every Thursday · 6–7 PM or 7–8 PM/);
+    ok200(await admin("/corporate/signups?company=NMDC"), "NMDC sign-ups (makes the link)");
+    const tokN = (await pool.query("SELECT signup_token FROM corp_companies WHERE code = 'NMDC'")).rows[0].signup_token;
+    const thuR = (await require("../src/corpsignup").ridesFor(nmdc, today, E.helpers.addDays(today, 56))).find((x) => !x.cancelled && x.slots.length === 2);
+    assert.ok(thuR, "an NMDC Thursday ride with two timings");
+    const nA = client(), nf0 = ok200(await nA(`/ride/${tokN}?k=${thuR.key}`), "NMDC form").text;
+    assert.match(nf0, /Which timing\?/); assert.match(nf0, /6–7 PM/); assert.match(nf0, /7–8 PM/);
+    const join = { k: thuR.key, who: "timing.one@nmdc.ae", full_name: "Timing One", mobile: "0501112233", rent: "0" };
+    assert.match(ok200(await nA(`/ride/${tokN}/signup`, { method: "POST", form: join }), "no timing").text, /Choose which timing/);
+    assert.equal((await nA(`/ride/${tokN}/signup`, { method: "POST", form: { ...join, slot: "19:00-20:00" } })).status, 303);
+    const nB = client();
+    assert.equal((await nB(`/ride/${tokN}/signup`, { method: "POST", form: { k: thuR.key, who: "timing.two@nmdc.ae", full_name: "Timing Two", rent: "0", slot: "18:00-19:00" } })).status, 303);
+    const nIn = ok200(await nA(`/ride/${tokN}?k=${thuR.key}`), "NMDC you're in").text;
+    assert.match(nIn, /<b>7–8 PM<\/b>/); assert.match(nIn, /Change timing:/);
+    assert.match(nIn, /<span>6–7 PM<\/span><span class="muted">1<\/span>[\s\S]*Timing T\.[\s\S]*<span>7–8 PM<\/span><span class="muted">1<\/span>/, "who's coming per timing");
+    // switch timing from the confirmation (keeps the bike choice)
+    const pA = (await pool.query("SELECT id, pid FROM corp_participants WHERE email = 'timing.one@nmdc.ae'")).rows[0];
+    await nA(`/ride/${tokN}/signup`, { method: "POST", form: { k: thuR.key, who: pA.pid, rent: "0", slot: "18:00-19:00" } });
+    assert.equal((await pool.query("SELECT slot FROM corp_signups WHERE ride_key = $1 AND participant_id = $2", [thuR.key, pA.id])).rows[0].slot, "18:00-19:00");
+    assert.equal((await nA(`/ride/${tokN}/signup`, { method: "POST", form: { k: thuR.key, who: pA.pid, rent: "0", slot: "05:00-06:00" } })).status, 303, "unknown timing keeps hers");
+    assert.equal((await pool.query("SELECT slot FROM corp_signups WHERE ride_key = $1 AND participant_id = $2", [thuR.key, pA.id])).rows[0].slot, "18:00-19:00");
+    const nStaff = ok200(await admin(`/corporate/signups/NMDC/${thuR.key}`), "NMDC staff ride").text;
+    assert.match(nStaff, /2 coming \(2 at 6–7 PM, 0 at 7–8 PM\)/); assert.match(nStaff, />Timing</);
+    // the timings are editable on Corporate → Schedule
+    const C = require("../src/corpdata");
+    assert.deepEqual(C.parseSlots("6:30-7:30, 19:00 – 20:00, junk"), ["06:30-07:30", "19:00-20:00"]);
+    assert.equal(C.slotLabel("11:00-12:30"), "11 AM–12:30 PM");
+  });
   await t.test("sponsor limited to one partner", async () => {
     await admin("/admin/users", { method: "POST", form: { email: "sponsor@nmdc.example", name: "NMDC Sponsor", role: "sponsor", company: "NMDC" } });
     await pool.query("UPDATE users SET password_hash = $2, must_change = false WHERE email = $1", ["sponsor@nmdc.example", await require("bcryptjs").hash("Sponsor-Password-1", 4)]);

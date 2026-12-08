@@ -696,6 +696,15 @@ a.btn.done { opacity: .7; }
 .rs-bike:has(input[name=rent][value="0"]:checked) .rs-h { display: none; }
 .rs-bike label.check { display: flex; gap: 10px; align-items: center; font-weight: 500; }
 .rs-bike input[type=radio] { width: 20px; height: 20px; min-height: 0; flex: none; margin: 0; padding: 0; accent-color: var(--accent, #4a5bc4); }
+/* ride timings (e.g. NMDC Thursday 6-7 PM / 7-8 PM) */
+.rs-pick label.check span.muted { margin-left: auto; font-size: 12.5px; font-weight: 400; }
+.rs-pick label.check:has(input:checked) { color: var(--accent, #4a5bc4); }
+.rs-slots { display: grid; gap: 8px; }
+.rs-slot { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.rs-sh { display: flex; justify-content: space-between; font-weight: 600; font-size: 14px; }
+.rs-slot p { margin: 2px 0 0; font-size: 14px; line-height: 1.6; }
+.rs-who .me { font-weight: 700; color: var(--accent, #4a5bc4); }
+.rs-switch { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 10px; font-size: 14px; }
 .sh-size { display: flex; gap: 6px; align-items: center; } .sh-size .inp { width: 110px; min-height: 36px; }
 .sh-size .sh-type { width: 120px; }
 .sh-size .btn { white-space: nowrap; } .card:has(.sh-size) td:nth-child(2), .card:has(.sh-size) td:nth-child(3) { white-space: nowrap; }

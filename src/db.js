@@ -298,6 +298,7 @@ CREATE TABLE IF NOT EXISTS corp_signups (
   UNIQUE (ride_key, participant_id)
 );
 CREATE INDEX IF NOT EXISTS corp_signups_ride ON corp_signups (company, ride_key);
+ALTER TABLE corp_signups ADD COLUMN IF NOT EXISTS slot TEXT;
 CREATE TABLE IF NOT EXISTS corp_seasons (
   id SERIAL PRIMARY KEY,
   company TEXT NOT NULL,
@@ -358,6 +359,7 @@ CREATE TABLE IF NOT EXISTS corp_schedules (
   active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE corp_schedules ADD COLUMN IF NOT EXISTS slots TEXT;
 CREATE TABLE IF NOT EXISTS corp_attendance (
   id SERIAL PRIMARY KEY,
   session_id INTEGER NOT NULL REFERENCES corp_sessions(id) ON DELETE CASCADE,

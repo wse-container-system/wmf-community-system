@@ -18,6 +18,9 @@ const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const sig = (s) => crypto.createHmac("sha256", process.env.SESSION_SECRET || "dev-only-secret").update("su|" + s).digest("base64url").slice(0, 16);
 const dayLabel = (d) => `${DOW[new Date(d + "T12:00:00Z").getUTCDay()]} ${fmtDate(d)}`;
 const short = (name) => { const w = String(name || "").trim().split(/\s+/); return w.length > 1 ? `${w[0]} ${w[w.length - 1][0]}.` : w[0] || ""; };
+const SL = (sl) => C.slotLabel(sl);
+/** When a ride has timings: "6–7 PM or 7–8 PM"; otherwise its start time. */
+const whenTxt = (x) => (x.slots && x.slots.length ? x.slots.map(SL).join(" or ") : x.time ? t12(x.time) : "");
 const t12 = (t) => { if (!t) return ""; const [hh, mm] = String(t).split(":").map(Number); return `${hh % 12 || 12}${mm ? ":" + String(mm).padStart(2, "0") : ""} ${hh >= 12 ? "PM" : "AM"}`; };
 
 /** The company's rides (and other sessions) between two dates, each with a stable key. */
@@ -26,14 +29,14 @@ async function ridesFor(co, from, to) {
   for (const o of await C.occurrences(pool, [co.code], from, to)) {
     const s = o.session;
     out.push({ key: `${o.date}_sc${o.sc.id}`, date: o.date, title: C.schedName(o.sc, co), time: (s && s.start_time) || o.sc.start_time || "", where: (s && s.location) || o.sc.location || "",
-      cancelled: !!(s && s.status === "Cancelled"), kind: o.sc.kind });
+      cancelled: !!(s && s.status === "Cancelled"), kind: o.sc.kind, slots: C.parseSlots(o.sc.slots) });
   }
   const seen = new Set(out.map((x) => x.date + "|" + x.title));
   const extra = (await pool.query("SELECT * FROM corp_sessions WHERE company = $1 AND session_date BETWEEN $2 AND $3 ORDER BY session_date, start_time NULLS LAST", [co.code, from, to])).rows;
   for (const s of extra) {
     const title = C.sessionName(s, co);
     if (seen.has(s.session_date + "|" + title) || out.some((x) => x.date === s.session_date && x.kind === s.kind)) continue;
-    out.push({ key: `${s.session_date}_s${s.id}`, date: s.session_date, title, time: s.start_time || "", where: s.location || "", cancelled: s.status === "Cancelled", kind: s.kind });
+    out.push({ key: `${s.session_date}_s${s.id}`, date: s.session_date, title, time: s.start_time || "", where: s.location || "", cancelled: s.status === "Cancelled", kind: s.kind, slots: [] });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date) || String(a.time).localeCompare(String(b.time)));
 }
@@ -51,8 +54,10 @@ async function signups(co, key) {
 }
 /** Counts for many rides at once: coming and rentals per key. */
 async function counts(co, keys) {
-  const r = (await pool.query(`SELECT ride_key, count(*)::int n, count(*) FILTER (WHERE rent)::int bikes FROM corp_signups WHERE company = $1 AND ride_key = ANY($2) AND status = 'Coming' GROUP BY 1`, [co.code, keys])).rows;
-  return Object.fromEntries(r.map((x) => [x.ride_key, x]));
+  const r = (await pool.query(`SELECT ride_key, slot, count(*)::int n, count(*) FILTER (WHERE rent)::int bikes FROM corp_signups WHERE company = $1 AND ride_key = ANY($2) AND status = 'Coming' GROUP BY 1, 2`, [co.code, keys])).rows;
+  const out = {};
+  for (const x of r) { const o = out[x.ride_key] || (out[x.ride_key] = { ride_key: x.ride_key, n: 0, bikes: 0, bySlot: {} }); o.n += x.n; o.bikes += x.bikes; if (x.slot) o.bySlot[x.slot] = x.n; }
+  return out;
 }
 const rentalOpen = (rt) => !(rt && rt.closes_at && R.nowLocal().slice(0, 16) >= rt.closes_at); // rental bikes: no limit, open unless booking has closed
 async function companyByToken(token) {
@@ -108,7 +113,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     const sunday = addDays(today, (7 - new Date(today + "T12:00:00Z").getUTCDay()) % 7);
     let week = rides.filter((x) => x.date >= today && x.date <= sunday); if (!week.length) week = rides.filter((x) => x.date >= today && !x.cancelled).slice(0, 1);
     const list = week.map((x) => { const c = cnt[x.key] || {};
-      return `<a class="rs-ride${sel && sel.key === x.key ? " sel" : ""}${x.cancelled ? " off" : ""}" href="${base}?k=${encodeURIComponent(x.key)}#signup"><b>${h(dayLabel(x.date))}${x.time ? " · " + h(t12(x.time)) : ""}</b><span>${h(x.title)}${x.where ? " · " + h(x.where) : ""}</span><span class="muted">${x.cancelled ? "Cancelled" : `${nf(c.n || 0)} coming`}</span></a>`; }).join("")
+      return `<a class="rs-ride${sel && sel.key === x.key ? " sel" : ""}${x.cancelled ? " off" : ""}" href="${base}?k=${encodeURIComponent(x.key)}#signup"><b>${h(dayLabel(x.date))}${whenTxt(x) ? " · " + h(whenTxt(x)) : ""}</b><span>${h(x.title)}${x.where ? " · " + h(x.where) : ""}</span><span class="muted">${x.cancelled ? "Cancelled" : x.slots.length ? x.slots.map((sl) => `${nf((c.bySlot || {})[sl] || 0)} at ${h(SL(sl))}`).join(" · ") : `${nf(c.n || 0)} coming`}</span></a>`; }).join("")
       || '<p class="muted">No rides planned yet.</p>';
     // the chosen ride: sign-up form, or "you're in"
     let panel = "";
@@ -120,21 +125,29 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
       // renting through the shop's own booking page: the button, and what to write in the booking description
       const bookBox = `<div class="rs-ref"><b>Book your rental bike with ${h(shop.name || "the shop")}</b><br>In the booking description, write: <b>${h(note)}</b>
         <div class="toolbar" style="margin:8px 0 0"><a class="btn primary" href="${h(shop.link)}" target="_blank" rel="noopener">Book a bike with ${h(shop.name || "the shop")} ↗</a><button class="btn" type="button" data-copy="${h(note)}">Copy "${h(note)}"</button></div></div>`;
-      const whoList = who.length ? `<p class="rs-who"><b>Who's coming (${who.length})</b><br>${who.map((x) => h(short(x.full_name))).join(" · ")}</p>` : '<p class="muted">Nobody yet. Be the first!</p>';
+      const names = (l) => l.map((x) => `<span${mine && x.id === mine.id ? ' class="me"' : ""}>${h(short(x.full_name))}</span>`).join(" · ");
+      const slotted = sel.slots.length ? [...sel.slots.map((sl) => [SL(sl), who.filter((x) => x.slot === sl)]), ["Timing not chosen", who.filter((x) => !sel.slots.includes(x.slot))]].filter(([, l], i) => i < sel.slots.length || l.length) : null;
+      const whoList = slotted ? `<div class="rs-who rs-slots"><b>Who's coming (${who.length})</b>${slotted.map(([lb, l]) => `<div class="rs-slot"><div class="rs-sh"><span>${h(lb)}</span><span class="muted">${l.length}</span></div>${l.length ? `<p>${names(l)}</p>` : '<p class="muted">Nobody yet</p>'}</div>`).join("")}</div>`
+        : who.length ? `<p class="rs-who"><b>Who's coming (${who.length})</b><br>${names(who)}</p>` : '<p class="muted">Nobody yet. Be the first!</p>';
+      const keepSlot = mine && mine.slot ? `<input type="hidden" name="slot" value="${h(mine.slot)}">` : "";
+      const slotSwitch = mine && sel.slots.length > 1 ? `<form class="rs-switch" method="post" action="${base}/signup"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}"><input type="hidden" name="rent" value="${mine.rent ? "1" : "0"}">
+          <span class="muted">${mine.slot ? "Change timing:" : "Choose your timing:"}</span>${sel.slots.filter((sl) => sl !== mine.slot).map((sl) => `<button class="btn tblbtn" name="slot" value="${h(sl)}">${h(SL(sl))}</button>`).join("")}</form>` : "";
+      const slotPick = sel.slots.length ? `<fieldset class="rs-bike rs-pick"><legend>Which timing?</legend>${sel.slots.map((sl, i) => { const n = who.filter((x) => x.slot === sl).length;
+        return `<label class="check"><input type="radio" name="slot" value="${h(sl)}" required ${v.slot === sl || (!v.slot && sel.slots.length === 1 && i === 0) ? "checked" : ""}> <span>${h(SL(sl))}</span><span class="muted">${n ? `${n} coming` : ""}</span></label>`; }).join("")}</fieldset>` : "";
       const rentLine = rt && (rt.price || rt.closes_at) ? `<p class="hint" style="margin:0">${[rt.price ? `AED ${nf(+rt.price)}` : "", rt.closes_at ? `book by ${h(dayLabel(rt.closes_at.slice(0, 10)))} ${h(t12(rt.closes_at.slice(11, 16)))}` : ""].filter(Boolean).join(" · ")}</p>` : "";
       if (sel.cancelled) panel = `<h2>${h(dayLabel(sel.date))}</h2><p class="lead">This session is cancelled.</p>`;
       else if (mine) {
-        panel = `<h2>You're in, ${h(String(mine.full_name).split(" ")[0])}!</h2><p class="lead">${h(dayLabel(sel.date))}${sel.time ? " · " + h(t12(sel.time)) : ""}${sel.where ? " · " + h(sel.where) : ""}</p>
-          ${mine.rent && viaLink ? `${bookBox}<form method="post" action="${base}/signup" style="margin:8px 0 10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}"><input type="hidden" name="rent" value="0"><button class="btn tblbtn">I'll bring my own bike instead</button></form>`
-          : !mine.rent && viaLink ? `<p>Riding your own bike.</p><form method="post" action="${base}/signup" style="margin:0 0 10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}"><input type="hidden" name="rent" value="1"><button class="btn">I need a rental bike</button></form>`
+        panel = `<h2>You're in, ${h(String(mine.full_name).split(" ")[0])}!</h2><p class="lead">${h(dayLabel(sel.date))}${sel.slots.length ? (mine.slot && sel.slots.includes(mine.slot) ? " · <b>" + h(SL(mine.slot)) + "</b>" : "") : sel.time ? " · " + h(t12(sel.time)) : ""}${sel.where ? " · " + h(sel.where) : ""}</p>${slotSwitch}
+          ${mine.rent && viaLink ? `${bookBox}<form method="post" action="${base}/signup" style="margin:8px 0 10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}">${keepSlot}<input type="hidden" name="rent" value="0"><button class="btn tblbtn">I'll bring my own bike instead</button></form>`
+          : !mine.rent && viaLink ? `<p>Riding your own bike.</p><form method="post" action="${base}/signup" style="margin:0 0 10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}">${keepSlot}<input type="hidden" name="rent" value="1"><button class="btn">I need a rental bike</button></form>`
           : mine.rent ? `<p class="rs-ref">Rental bike booked · ref <b>${h(mine.ref)}</b></p>
-            <form method="post" action="${base}/signup" style="margin:0 0 10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}"><input type="hidden" name="rent" value="0"><button class="btn tblbtn">Switch to my own bike</button></form>`
-          : `<p>Riding your own bike.</p>${rentalOpen(rt, taken) ? `<form class="rs-bike" method="post" action="${base}/signup" style="margin-bottom:10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}"><input type="hidden" name="rent" value="1">
+            <form method="post" action="${base}/signup" style="margin:0 0 10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}">${keepSlot}<input type="hidden" name="rent" value="0"><button class="btn tblbtn">Switch to my own bike</button></form>`
+          : `<p>Riding your own bike.</p>${rentalOpen(rt, taken) ? `<form class="rs-bike" method="post" action="${base}/signup" style="margin-bottom:10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}">${keepSlot}<input type="hidden" name="rent" value="1">
               <b>Need a bike? Rent one${rt && rt.price ? ` (AED ${nf(+rt.price)})` : ""}</b>${rentLine}<button class="btn primary">Book a rental bike</button></form>` : ""}`}
           <p class="hint">Bring your personal QR code: <a href="${h(C.cqPath(me.pid))}">open my QR code</a>.</p>
           <form method="post" action="${base}/cancel"><input type="hidden" name="k" value="${h(sel.key)}"><button class="btn" data-confirm="Cancel your place${mine.rent ? " and your rental bike" : ""}?">Can't make it? Cancel my place</button></form>${whoList}`;
       } else {
-        panel = `<h2>Sign up · ${h(dayLabel(sel.date))}</h2><p class="lead">${h(sel.title)}${sel.time ? " · " + h(t12(sel.time)) : ""}${sel.where ? " · " + h(sel.where) : ""}</p>
+        panel = `<h2>Sign up · ${h(dayLabel(sel.date))}</h2><p class="lead">${h(sel.title)}${whenTxt(sel) ? " · " + h(whenTxt(sel)) : ""}${sel.where ? " · " + h(sel.where) : ""}</p>
           ${err ? `<div class="flash err" role="alert">${h(err)}</div>` : ""}
           <form class="form" method="post" action="${base}/signup" id="rsForm"><input type="hidden" name="k" value="${h(sel.key)}">
             ${me ? `<p style="margin:0">Signing up as <b>${h(me.full_name)}</b> (${h(me.pid)}). <a href="${base}/forget?k=${encodeURIComponent(sel.key)}">Not you?</a></p><input type="hidden" name="who" value="${h(me.pid)}">`
@@ -142,6 +155,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
             ${askName ? `<p class="hint" style="margin:0">We couldn't find you on the ${h(co.name)} list. Add your name and mobile to join.</p>
               <label>Full name<input name="full_name" required maxlength="120" value="${h(v.full_name || "")}"></label>
               <label>Mobile<input name="mobile" maxlength="30" inputmode="tel" value="${h(v.mobile || "")}" placeholder="05x xxx xxxx"></label>` : ""}`}
+            ${slotPick}
             ${viaLink ? `<fieldset class="rs-bike"><legend>Bike</legend>
               <label class="check"><input type="radio" name="rent" value="0" ${v.rent === "1" ? "" : "checked"}> <span>I'll bring my own bike</span></label>
               <label class="check"><input type="radio" name="rent" value="1" ${v.rent === "1" ? "checked" : ""}> <span>I need a rental bike (I'll book it with ${h(shop.name || "the shop")})</span></label>
@@ -201,6 +215,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
         const ph = R.normPhone(b.mobile); return ph ? (await c.query("UPDATE corp_participants SET mobile = $2 WHERE id = $1 RETURNING *", [np.id, ph])).rows[0] : np;
       });
     }
+    const slotIn = ride.slots.includes(R.clean(b.slot)) ? R.clean(b.slot) : null;
     const rent = b.rent === "1", viaLink = !!(await shopOf()).link, height = null; // height comes from her record (the uploaded list), not asked here
     const out = await tx(async (c) => {
       await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [co.code + key]); // one booking at a time per ride
@@ -208,12 +223,14 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
       const cur = (await c.query("SELECT * FROM corp_signups WHERE ride_key = $1 AND participant_id = $2", [key, p.id])).rows[0];
       const taken = (await c.query("SELECT count(*)::int n FROM corp_signups WHERE company = $1 AND ride_key = $2 AND status = 'Coming' AND rent AND participant_id <> $3", [co.code, key, p.id])).rows[0].n;
       if (rent && !viaLink && !(cur && cur.rent && cur.status === "Coming") && !rentalOpen(rt, taken)) return { err: "Booking for rental bikes has closed for this ride. You can still come on your own bike." };
+      const slot = ride.slots.length ? slotIn || (cur && ride.slots.includes(cur.slot) ? cur.slot : null) : null;
+      if (ride.slots.length && !slot) return { err: "Choose which timing you're coming to." };
       let ref = cur && cur.ref;
       if (rent && !viaLink && !ref) { const n = (await c.query("SELECT count(*)::int n FROM corp_signups WHERE company = $1 AND ride_key = $2 AND ref IS NOT NULL", [co.code, key])).rows[0].n + 1; ref = `${co.code}-${ride.date.slice(5, 7)}${ride.date.slice(8)}-${String(n).padStart(2, "0")}`; }
-      await c.query(`INSERT INTO corp_signups (company, ride_key, ride_date, participant_id, rent, height_cm, ref, status) VALUES ($1,$2,$3,$4,$5,$6,$7,'Coming')
-        ON CONFLICT (ride_key, participant_id) DO UPDATE SET rent = $5, height_cm = $6, ref = coalesce(corp_signups.ref, $7), status = 'Coming', updated_at = now()`,
-      [co.code, key, ride.date, p.id, rent, rent && height ? height : null, rent && !viaLink ? ref : null]);
-      await audit(c, "Ride sign-up", "corp.signup", "corp_participant", p.pid, null, { ride: key, rent });
+      await c.query(`INSERT INTO corp_signups (company, ride_key, ride_date, participant_id, rent, height_cm, ref, status, slot) VALUES ($1,$2,$3,$4,$5,$6,$7,'Coming',$8)
+        ON CONFLICT (ride_key, participant_id) DO UPDATE SET rent = $5, height_cm = $6, ref = coalesce(corp_signups.ref, $7), status = 'Coming', slot = $8, updated_at = now()`,
+      [co.code, key, ride.date, p.id, rent, rent && height ? height : null, rent && !viaLink ? ref : null, slot]);
+      await audit(c, "Ride sign-up", "corp.signup", "corp_participant", p.pid, null, { ride: key, rent, slot });
       return {};
     });
     if (out.err) return again(out.err);
@@ -249,7 +266,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     res.send(page(req, "Ride sign-ups", `<div class="card-head"><div><h2 style="font-size:22px">Ride sign-ups</h2><p class="muted" style="margin:2px 0 0">Participants sign up for rides, book rental bikes and see who's coming.</p></div>${coSelect(sc)}</div>
       <div class="grid"><section class="card c8"><h2>${h(co.name)}: upcoming rides</h2>
         ${table(["Date", "Session", "Coming", "Rental bikes", ""], rides.map((x) => { const c = cnt[x.key] || {}, rt = rts[x.key];
-          return [dayLabel(x.date) + (x.time ? " · " + t12(x.time) : ""), raw(`${h(x.title)}${x.cancelled ? ' <span class="badge">Cancelled</span>' : ""}`), nf(c.n || 0), c.bikes ? nf(c.bikes) : "—",
+          return [dayLabel(x.date) + (whenTxt(x) ? " · " + whenTxt(x) : ""), raw(`${h(x.title)}${x.cancelled ? ' <span class="badge">Cancelled</span>' : ""}`), x.slots.length && c.n ? `${nf(c.n)} (${x.slots.map((sl) => `${nf((c.bySlot || {})[sl] || 0)} at ${SL(sl)}`).join(", ")})` : nf(c.n || 0), c.bikes ? nf(c.bikes) : "—",
             raw(`<a class="btn tblbtn" href="/corporate/signups/${encodeURIComponent(co.code)}/${encodeURIComponent(x.key)}">Open</a>`)]; }), { num: [2], empty: "No rides in the next 8 weeks. Add them on Corporate → Schedule." })}</section>
       <section class="card c4"><h2>Share with ${h(co.name)}</h2><p class="lead">One link for everyone at ${h(co.name)}. No sign-in: they use their work email or ID.</p>
         <div class="sc-row"><input class="inp" value="${h(link)}" readonly aria-label="Sign-up link"><button class="btn" type="button" data-copy="${h(link)}">Copy</button></div>
@@ -314,7 +331,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     const base = `/corporate/signups/${encodeURIComponent(co.code)}/${encodeURIComponent(ride.key)}`;
     const msg = (shop.link ? `Hi ${shop.name || "Wolfi's"} team,\nThese ladies from the ${co.name} ride on ${dayLabel(ride.date)}${ride.time ? ", " + t12(ride.time) : ""} are booking rental bikes on your link (description "${co.name} Corporate Ride"):\n${bikes.map((x, i) => `${i + 1}. ${x.full_name}${x.height_cm ? ` · ${x.height_cm} cm` : ""}${x.bike_type ? ` · ${x.bike_type}` : ""}${x.bike_size ? ` · size ${x.bike_size}` : ""}`).join("\n")}\nThank you!` : wolfiMsg(co, ride, bikes).replace("{shop}", shop.name || "Wolfi's")) + `\n${(user(req).name || "").split(" ")[0] || "Cycling Development"} · Cycling Development`;
     res.send(page(req, "Ride sign-ups", `<p class="muted" style="margin:0 0 6px"><a href="/corporate/signups?company=${h(co.code)}">‹ All rides</a></p>
-      <div class="card-head"><div><h2 style="font-size:22px">${h(co.name)} · ${h(dayLabel(ride.date))}</h2><p class="muted" style="margin:2px 0 0">${h(ride.title)}${ride.time ? " · " + h(t12(ride.time)) : ""}${ride.where ? " · " + h(ride.where) : ""} · ${nf(who.length)} coming · ${nf(bikes.length)} rental bike${bikes.length === 1 ? "" : "s"}</p></div></div>
+      <div class="card-head"><div><h2 style="font-size:22px">${h(co.name)} · ${h(dayLabel(ride.date))}</h2><p class="muted" style="margin:2px 0 0">${h(ride.title)}${whenTxt(ride) ? " · " + h(whenTxt(ride)) : ""}${ride.where ? " · " + h(ride.where) : ""} · ${nf(who.length)} coming${ride.slots.length ? ` (${ride.slots.map((sl) => `${nf(who.filter((x) => x.slot === sl).length)} at ${h(SL(sl))}`).join(", ")})` : ""} · ${nf(bikes.length)} rental bike${bikes.length === 1 ? "" : "s"}</p></div></div>
       <div class="grid">${shop.link ? `<section class="card c4"><h2>Bike rental for this ride</h2><p class="lead">The ladies book their own bike on the ${h(shop.name || "shop")} booking link, writing <b>${h(co.name)} Corporate Ride</b> in the description. This list shows who said she needs a rental bike, to check against ${h(shop.name || "the shop")}'s bookings.</p>
         <p><a class="btn" href="${h(shop.link)}" target="_blank" rel="noopener">Open the booking link ↗</a></p><p class="hint">Change the link on <a href="/corporate/signups?company=${h(co.code)}">Ride sign-ups</a>.</p></section>` : `<section class="card c4"><h2>Bike rental for this ride</h2><p class="lead">Rental bikes are open for everyone, with no limit. Add a price or a closing time if you need to.</p>
         <form class="form" method="post" action="${base}/rental">
@@ -326,7 +343,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
         ${table(["Ref", "Name", "ID", "Height", "Bike type", "Size"], bikes.map((x) => [x.ref || "—", x.full_name, x.pid, x.height_cm ? `${nf(x.height_cm)} cm` : "—", x.bike_type || "—", x.bike_size || "—"]), { empty: "No rental bikes booked yet." })}
         ${bikes.length ? `<details style="margin-top:10px"><summary class="hint">See the WhatsApp message</summary><pre class="rs-msg">${h(msg)}</pre></details>` : ""}${shop.phone ? "" : `<p class="hint">Add the shop's WhatsApp number on <a href="/corporate/signups?company=${h(co.code)}">Ride sign-ups</a> so the message opens in their chat.</p>`}</section>
       <section class="card c12"><h2>Who's coming (${nf(who.length)})</h2>
-        ${table(["Name", "ID", "Bike", "Signed up", ""], who.map((x) => [x.full_name, x.pid, x.rent ? (x.ref ? `Rental · ${x.ref}${x.height_cm ? ` · ${nf(x.height_cm)} cm` : ""}` : `Rental (books with ${shop.name || "the shop"})${x.height_cm ? ` · ${nf(x.height_cm)} cm` : ""}`) : "Own bike", require("./views").fmtTs(x.created_at),
+        ${table(["Name", "ID", ...(ride.slots.length ? ["Timing"] : []), "Bike", "Signed up", ""], (ride.slots.length ? [...who].sort((a, b) => String(a.slot || "~").localeCompare(String(b.slot || "~"))) : who).map((x) => [x.full_name, x.pid, ...(ride.slots.length ? [x.slot ? SL(x.slot) : "—"] : []), x.rent ? (x.ref ? `Rental · ${x.ref}${x.height_cm ? ` · ${nf(x.height_cm)} cm` : ""}` : `Rental (books with ${shop.name || "the shop"})${x.height_cm ? ` · ${nf(x.height_cm)} cm` : ""}`) : "Own bike", require("./views").fmtTs(x.created_at),
           raw(`<form method="post" action="${base}/remove" style="display:inline"><input type="hidden" name="id" value="${x.id}"><button class="btn tblbtn" data-confirm="Remove ${h(x.full_name)} from this ride?">Remove</button></form>`)]), { empty: "Nobody has signed up yet. Share the link from Ride sign-ups." })}</section></div>`, { active: "/corporate/signups" }));
   }));
   app.post("/corporate/signups/:code/:key/rental", S, wrap(async (req, res) => {
