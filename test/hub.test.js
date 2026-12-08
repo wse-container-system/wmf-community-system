@@ -461,11 +461,13 @@ test("cycling development hub", async (t) => {
     const nStaff = ok200(await admin(`/corporate/signups/NMDC/${thuR.key}`), "NMDC staff ride").text;
     assert.match(nStaff, /2 coming \(2 at 6–7 PM, 0 at 7–8 PM\)/); assert.match(nStaff, />Timing</);
     // Who's coming (staff): tap a name for contact and emergency details; summary per timing; never on the public page
-    await pool.query("UPDATE corp_participants SET emergency_contact_name = 'Mum One', emergency_contact_phone = '0559998877', department = 'Finance' WHERE id = $1", [pA.id]);
+    await pool.query("UPDATE corp_participants SET emergency_contact_name = 'Mum One', emergency_contact_phone = '0559998877', department = 'Finance', cycling_answer = 'I do not know how to ride a bicycle' WHERE id = $1", [pA.id]);
     const wc = ok200(await admin(`/corporate/coming?company=NMDC&ride=${encodeURIComponent(thuR.key)}`), "who's coming").text;
     assert.match(wc, /<b>6–7 PM<\/b> \(2\)/); assert.match(wc, /<b>7–8 PM<\/b> \(0\)/, "summary per timing");
     assert.match(wc, /<details class="wc-p"[^>]*>[\s\S]*Timing One[\s\S]*tel:\+971501112233[\s\S]*Mum One[\s\S]*tel:\+971559998877/, "contact and emergency contact in her card");
     assert.match(wc, /No emergency contact/, "flags who has none");
+    assert.match(wc, /Timing One <span class="nx"[^>]*>\(no experience\)<\/span>/, "small (no experience) beside her name");
+    assert.equal((wc.match(/class="nx"/g) || []).length, 1, "only the one who can't ride");
     assert.ok((await pool.query("SELECT 1 FROM audit_log WHERE action = 'corp.coming.view'")).rows.length, "viewing contact details is logged");
     const pub = ok200(await nA(`/ride/${tokN}?k=${thuR.key}`), "public page").text;
     for (const secret of ["Mum One", "0559998877", "0501112233", "timing.one@nmdc.ae", "Timing One"]) assert.ok(!pub.includes(secret), `public page hides ${secret}`);
@@ -1613,5 +1615,21 @@ test("cycling development hub", async (t) => {
     assert.equal((await admin("/corporate/participants", { method: "POST", form: { company: "AURORA", full_name: "Hand Added", email: "hand.added@aurora.example", mobile: "0509990000", emergency_contact_name: "Kin Hand", emergency_contact_phone: "0508880000" } })).status, 302);
     const H = (await pool.query("SELECT * FROM corp_participants WHERE email = 'hand.added@aurora.example'")).rows[0];
     assert.equal(H.mobile, "0509990000"); assert.equal(H.emergency_contact_name, "Kin Hand"); assert.equal(H.emergency_contact_phone, "0508880000");
+    // "What is your current cycling level?" from the registration form: kept word for word; "I do not know how to ride a bicycle" shows a small (no experience)
+    const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("Sheet1");
+    ws.addRow(["Email", "Name", "Enter your Mobile Number (WhatsApp)", "What is your current cycling level?", "Name of Emergency Contact", "Emergency Contact Number"]);
+    ws.addRow(["new.rider@aurora.example", "New Rider", "0501010101", "I do not know how to ride a bicycle", "Kin Rider", "0502020202"]);
+    ws.addRow(["hand.added@aurora.example", "Hand Added", "", "I know how to ride, but I’m not confident", "", ""]);
+    const fd = new FormData(); fd.append("company", "AURORA"); fd.append("file", new Blob([await wb.xlsx.writeBuffer()]), "levels.xlsx");
+    const pv = ok200(await admin("/corporate/participants/upload", { method: "POST", multipart: fd }), "levels preview").text;
+    assert.match(pv, /cycling level/, "a changed answer counts as an update");
+    await admin("/corporate/participants/upload/commit", { method: "POST", form: { token: /name="token" value="([a-f0-9]+)"/.exec(pv)[1] } });
+    const NR = (await pool.query("SELECT * FROM corp_participants WHERE email = 'new.rider@aurora.example'")).rows[0];
+    assert.equal(NR.cycling_answer, "I do not know how to ride a bicycle"); assert.equal(NR.mobile, "0501010101"); assert.equal(NR.emergency_contact_name, "Kin Rider");
+    assert.equal((await pool.query("SELECT cycling_answer FROM corp_participants WHERE id = $1", [H.id])).rows[0].cycling_answer, "I know how to ride, but I’m not confident");
+    const lv = ok200(await admin("/corporate/participants?company=AURORA&season=all"), "list").text;
+    assert.match(lv, />New Rider<\/a> <span class="nx"[^>]*>\(no experience\)<\/span>/); assert.doesNotMatch(lv, />Hand Added<\/a> <span class="nx"/);
+    const pr = ok200(await admin("/corporate/participants/" + NR.pid), "profile").text;
+    assert.match(pr, /<h2>New Rider <span class="nx"/); assert.match(pr, /Cycling level: I do not know how to ride a bicycle/);
   });
 });

@@ -43,13 +43,13 @@ function cards(list, { slots = [], removeBase = "", shop = "the shop", arrived =
   const track = !!arrived, at = (x) => (arrived && arrived[x.participant_id]) || "";
   const here = (l) => l.filter((x) => at(x)).length;
   // the manager link without contact details: a plain row per person, nothing to open
-  const flat = (x) => `<div class="wc-p wc-flat${at(x) ? " in" : ""}" data-p="${x.participant_id}" data-pid="${h(x.pid)}"><div class="wc-row"><span class="wc-av" aria-hidden="true">${h(initials(x.full_name))}</span><span class="wc-nm"><b>${h(x.full_name)}</b>${x.department ? `<span class="muted">${h(x.department)}</span>` : ""}</span>${track ? `<span class="wc-ok" title="Arrived" aria-label="Arrived"></span>` : ""}</div></div>`;
+  const flat = (x) => `<div class="wc-p wc-flat${at(x) ? " in" : ""}" data-p="${x.participant_id}" data-pid="${h(x.pid)}"><div class="wc-row"><span class="wc-av" aria-hidden="true">${h(initials(x.full_name))}</span><span class="wc-nm"><b>${h(x.full_name)}${C.noExpTag(x, h)}</b>${x.department ? `<span class="muted">${h(x.department)}</span>` : ""}</span>${track ? `<span class="wc-ok" title="Arrived" aria-label="Arrived"></span>` : ""}</div></div>`;
   const one = (x) => {
     if (share && !share.contacts && !scan) return flat(x);
     const showC = !share || share.contacts; // the scanner link without contact details: names, timing and arrival only
     const bike = x.rent ? `Rental bike${x.ref ? " · " + x.ref : ` (books with ${shop})`}` : "Own bike";
     const em = x.emergency_contact_name || x.emergency_contact_phone;
-    return `<details class="wc-p${at(x) ? " in" : ""}" name="wc-person" data-p="${x.participant_id}" data-pid="${h(x.pid)}"><summary><span class="wc-av" aria-hidden="true">${h(initials(x.full_name))}</span><span class="wc-nm"><b>${h(x.full_name)}</b><span class="muted">${h(x.pid)}${x.department ? " · " + h(x.department) : ""}</span></span>
+    return `<details class="wc-p${at(x) ? " in" : ""}" name="wc-person" data-p="${x.participant_id}" data-pid="${h(x.pid)}"><summary><span class="wc-av" aria-hidden="true">${h(initials(x.full_name))}</span><span class="wc-nm"><b>${h(x.full_name)}${C.noExpTag(x, h)}</b><span class="muted">${h(x.pid)}${x.department ? " · " + h(x.department) : ""}</span></span>
         <span class="wc-tags">${x.rent ? '<span class="wc-tag">Rental</span>' : ""}${em || !showC ? "" : '<span class="wc-tag warn" title="No emergency contact on file">No emergency contact</span>'}</span>${em || !showC ? "" : '<span class="wc-dot" title="No emergency contact on file" aria-label="No emergency contact on file"></span>'}${track ? `<span class="wc-ok" title="Arrived" aria-label="Arrived"></span>` : ""}<span class="wc-chev" aria-hidden="true"></span></summary>
       <div class="wc-body">${showC ? `
         <dl>
@@ -64,6 +64,7 @@ function cards(list, { slots = [], removeBase = "", shop = "the shop", arrived =
           ${x.department ? `<dt class="wc-mo">Department</dt><dd class="wc-mo">${h(x.department)}</dd>` : ""}
           ${slots.length ? `<dt>Timing</dt><dd>${x.slot && slots.includes(x.slot) ? h(C.slotLabel(x.slot)) : "Not chosen"}</dd>` : ""}
           <dt>Bike</dt><dd>${h(bike)}${x.height_cm ? ` · ${nf(x.height_cm)} cm` : ""}${x.bike_size ? ` · size ${h(x.bike_size)}` : ""}</dd>
+          ${x.cycling_answer ? `<dt>Cycling level</dt><dd>${h(x.cycling_answer)}</dd>` : ""}
           ${x.cycling_level != null ? `<dt>Level</dt><dd>${h(LEVELS[x.cycling_level] || x.cycling_level)}</dd>` : ""}
           <dt>Signed up</dt><dd>${h(require("./views").fmtTs(x.created_at))}</dd>
         </dl>

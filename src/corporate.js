@@ -402,7 +402,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
             <button class="btn" name="which" value="all" ${MAIL.configured() ? `data-confirm="Send the QR code to all ${nf(withMail.length)} people with an email, including those who already have it?"` : ""}>${MAIL.configured() ? "Send" : "Draft"} to all (${nf(withMail.length)})</button></form></div>` : ""; })()}
       <div class="grid"><section class="card c12 cp-list">${(() => { const one = !!sc.sel;
         const head = ["ID", "Name", ...(one ? [] : ["Company"]), "Work email", "Mobile", "Status", "Sessions", "Last attended", "QR code"];
-        return table(head, rows.map((p) => [p.pid, raw(`<a href="/corporate/participants/${encodeURIComponent(p.pid)}">${h(p.full_name)}</a>${earlier && earlier.size ? (earlier.has(p.id) ? ' <span class="badge">Returning</span>' : ' <span class="badge good">New</span>') : ""}`), ...(one ? [] : [sc.byCode[p.company].name]), p.email || raw('<span class="muted">none yet</span>'),
+        return table(head, rows.map((p) => [p.pid, raw(`<a href="/corporate/participants/${encodeURIComponent(p.pid)}">${h(p.full_name)}</a>${C.noExpTag(p, h)}${earlier && earlier.size ? (earlier.has(p.id) ? ' <span class="badge">Returning</span>' : ' <span class="badge good">New</span>') : ""}`), ...(one ? [] : [sc.byCode[p.company].name]), p.email || raw('<span class="muted">none yet</span>'),
           raw(`<span class="cp-mob">${p.mobile ? `<a href="tel:+${h(R.normPhone(p.mobile))}">${h(p.mobile)}</a>` : '<span class="muted">—</span>'}${hasEm(p) ? "" : '<span class="cp-dot" title="No emergency contact on file" aria-label="No emergency contact on file"></span>'}</span>`),
           raw(p.status === "Active" ? '<span class="badge good">Active</span>' : '<span class="badge">Inactive</span>'), p.total, fmtDate(p.last),
           raw(`<span class="cp-qr">${p.qr_sent_at ? `<span class="badge good">Sent ${h(fmtDate(new Date(p.qr_sent_at).toISOString().slice(0, 10)))}</span>` : ""}${qrBtn(p, req.originalUrl)}</span>`)]), { num: [one ? 5 : 6] }); })()}
@@ -515,12 +515,12 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     const iEmP = head.findIndex((c) => isEm(c) && isPh(c)), iEmN = head.findIndex((c, i) => isEm(c) && i !== iEmP && (!isPh(c) || iEmP < 0));
     const iMob = head.findIndex((c) => !isEm(c) && /mobile|phone|\btel|whats ?app|cell|contact (no|number)/.test(c));
     const used = new Set([iEmP, iEmN, iMob].filter((i) => i >= 0)), col = (re) => head.findIndex((c, i) => !used.has(i) && re.test(c));
-    const iName = col(/name/), iMail = col(/mail/), iEmp = col(/(emp|staff|badge).*(no|num|id)|^id$|^(employee )?number$/), iGen = col(/gender|sex/), iCom = col(/emirati|expat|community|national/), iH = col(/height|tall/);
+    const iLvl = col(/cycling level|cycling experience|riding level|ride a (bike|bicycle)/), iName = col(/name/), iMail = col(/mail/), iEmp = col(/(emp|staff|badge).*(no|num|id)|^id$|^(employee )?number$/), iGen = col(/gender|sex/), iCom = col(/emirati|expat|community|national/), iH = col(/height|tall/);
     const cm = (v) => { const t = String(v || "").trim(), ft = /^(\d)\s*(?:['’′]|ft|feet|foot)\s*(\d{1,2})?/i.exec(t); if (ft) { const x = Math.round((+ft[1] * 12 + +(ft[2] || 0)) * 2.54); return x >= 120 && x <= 210 ? x : null; }
       const n = parseFloat(t.replace(/^[^\d]+/, "").replace(",", ".")); const x = n > 0 && n < 3 ? Math.round(n * 100) : Math.round(n); return x >= 120 && x <= 210 ? x : null; };
     return rows.slice(hi + 1).map((r, k) => ({ line: hi + 2 + k, full_name: R.clean(r[iName]), email: R.normEmail(r[iMail]), employee_no: iEmp >= 0 ? R.clean(r[iEmp]) : "",
       gender: iGen >= 0 ? (/^f/i.test(R.clean(r[iGen])) ? "Female" : /^m/i.test(R.clean(r[iGen])) ? "Male" : "") : "",
-      community: iCom >= 0 ? (/emirati|uae|local/i.test(R.clean(r[iCom])) ? "Emirati" : R.clean(r[iCom]) ? "Expat" : "") : "", height_cm: iH >= 0 ? cm(r[iH]) : null, ...contacts(r, iMob, iEmN, iEmP) }))
+      community: iCom >= 0 ? (/emirati|uae|local/i.test(R.clean(r[iCom])) ? "Emirati" : R.clean(r[iCom]) ? "Expat" : "") : "", height_cm: iH >= 0 ? cm(r[iH]) : null, cycling_answer: iLvl >= 0 ? R.clean(r[iLvl]).slice(0, 200) : "", ...contacts(r, iMob, iEmN, iEmP) }))
       .filter((r) => (r.full_name || r.email) && !/^example/i.test(r.full_name));
   }
   // mobile and emergency contact from the list: a lone "Emergency contact" column may hold "Name 050 123 4567"
@@ -553,7 +553,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
       if (!domainOk(co, r.email) && !(await C.findParticipant(pool, co.code, { email: r.email }))) { plan.problems.push([r.line, r.full_name, `${r.email} isn't a ${co.name} work email (${domains(co).join(", ")})`]); continue; }
       if (seen.has(r.email)) { plan.problems.push([r.line, r.full_name, `${r.email} is in the list twice`]); continue; }
       seen.add(r.email);
-      const diff = (x) => [r.employee_no && x.employee_no !== r.employee_no ? "employee no" : "", r.gender && x.gender !== r.gender ? "gender" : "", r.community && x.community !== r.community ? "Emirati / Expat" : "", r.height_cm && x.height_cm !== r.height_cm ? "height" : ""].filter(Boolean);
+      const diff = (x) => [r.employee_no && x.employee_no !== r.employee_no ? "employee no" : "", r.gender && x.gender !== r.gender ? "gender" : "", r.community && x.community !== r.community ? "Emirati / Expat" : "", r.height_cm && x.height_cm !== r.height_cm ? "height" : "", r.cycling_answer && x.cycling_answer !== r.cycling_answer ? "cycling level" : ""].filter(Boolean);
       const cd = (x) => { const k = contactDiff(x, r); return { fill: k.fill, differ: k.differ, words: [...k.fill.map((f) => f + " added"), ...k.differ.map((f) => f + " differs")] }; };
       const byMail = await C.findParticipant(pool, co.code, { email: r.email });
       if (byMail) { const d = diff(byMail), k = cd(byMail); (d.length || k.fill.length || k.differ.length ? plan.update : plan.same).push({ ...r, pid: byMail.pid, id: byMail.id, was: byMail.full_name, changes: [...d, ...k.words].join(", "), fill: k.fill, differ: k.differ }); continue; }
@@ -633,14 +633,14 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
         if (had) { if (pv.season) { await C.enrol(c, pv.season, had.id, "Season list"); enrolled++; } continue; }
         const p = await C.createParticipant(c, { ...r, company: co.code, noSeason: !!pv.season }, actor(req), "Company staff list");
         if (pv.season) { await C.enrol(c, pv.season, p.id, "Season list"); enrolled++; }
-        if (r.employee_no || r.height_cm || r.mobile || r.emergency_contact_name || r.emergency_contact_phone) await c.query(`UPDATE corp_participants SET employee_no = coalesce(nullif($2, ''), employee_no), height_cm = coalesce($3, height_cm),
+        if (r.employee_no || r.height_cm || r.mobile || r.emergency_contact_name || r.emergency_contact_phone || r.cycling_answer) await c.query(`UPDATE corp_participants SET employee_no = coalesce(nullif($2, ''), employee_no), height_cm = coalesce($3, height_cm), cycling_answer = coalesce(nullif($7, ''), cycling_answer),
           mobile = coalesce(nullif($4, ''), mobile), emergency_contact_name = coalesce(nullif($5, ''), emergency_contact_name), emergency_contact_phone = coalesce(nullif($6, ''), emergency_contact_phone) WHERE id = $1`,
-          [p.id, r.employee_no || "", r.height_cm || null, r.mobile || "", r.emergency_contact_name || "", r.emergency_contact_phone || ""]);
+          [p.id, r.employee_no || "", r.height_cm || null, r.mobile || "", r.emergency_contact_name || "", r.emergency_contact_phone || "", r.cycling_answer || ""]);
         added++;
       }
       for (const r of pv.plan.update) {
-        await c.query(`UPDATE corp_participants SET email = $2, employee_no = coalesce(nullif($3, ''), employee_no), gender = coalesce(nullif($4, ''), gender), community = coalesce(nullif($5, ''), community), height_cm = coalesce($6, height_cm), updated_at = now() WHERE id = $1`,
-          [r.id, r.email, r.employee_no, r.gender, r.community, r.height_cm || null]);
+        await c.query(`UPDATE corp_participants SET email = $2, employee_no = coalesce(nullif($3, ''), employee_no), gender = coalesce(nullif($4, ''), gender), community = coalesce(nullif($5, ''), community), height_cm = coalesce($6, height_cm), cycling_answer = coalesce(nullif($7, ''), cycling_answer), updated_at = now() WHERE id = $1`,
+          [r.id, r.email, r.employee_no, r.gender, r.community, r.height_cm || null, r.cycling_answer || ""]);
         // contacts: fill what's empty; replace what differs only when staff ticked the box
         const cur = (await c.query("SELECT mobile, emergency_contact_name, emergency_contact_phone FROM corp_participants WHERE id = $1", [r.id])).rows[0];
         const set = CONTACT.filter(([k]) => r[k] && (!R.clean(cur[k]) || (replace && !sameVal(cur[k], r[k], k !== "emergency_contact_name")))).map(([k]) => k);
@@ -687,7 +687,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     const img = await QRCode.toDataURL(C.pidQr(p.pid), { errorCorrectionLevel: "M", margin: 2, width: 420 });
     const log = (await pool.query("SELECT * FROM audit_log WHERE entity = 'corp_participant' AND entity_id = $1 ORDER BY at DESC LIMIT 20", [p.pid])).rows;
     res.send(page(req, p.full_name, `<div class="grid">
-      <section class="card c8"><h2>${h(p.full_name)} <span class="badge">${h(p.pid)}</span></h2><p class="lead">${coChip(co)} · joined ${fmtDate(p.joined)} · ${hist.length} sessions · source: ${h(p.source || "—")}</p>
+      <section class="card c8"><h2>${h(p.full_name)}${C.noExpTag(p, h)} <span class="badge">${h(p.pid)}</span></h2><p class="lead">${coChip(co)} · joined ${fmtDate(p.joined)} · ${hist.length} sessions · source: ${h(p.source || "—")}${p.cycling_answer ? `<br><span class="muted">Cycling level: ${h(p.cycling_answer)}</span>` : ""}</p>
         <div class="cp-contact">
           <div class="cp-ci"><span class="cp-cl">Mobile</span>${p.mobile ? `<span class="cp-cv">${h(p.mobile)}</span><span class="cp-acts">${telActs(p.mobile)}</span>` : '<span class="muted">Not on file</span>'}</div>
           <div class="cp-ci"><span class="cp-cl">Emergency contact</span>${hasEm(p) ? `<span class="cp-cv">${h(p.emergency_contact_name || "—")}${p.emergency_contact_phone ? ` · ${h(p.emergency_contact_phone)}` : ""}</span><span class="cp-acts">${telActs(p.emergency_contact_phone, false)}</span>` : '<span class="cp-miss"><span class="cp-dot" aria-hidden="true"></span>Not on file</span>'}</div>
