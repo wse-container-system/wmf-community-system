@@ -1309,3 +1309,42 @@ table.sizes .tot { background: var(--accent-wash, #eef0fd); color: var(--accent,
 .rs-pin { font-size: 18px; }
 .rs-ml { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .rs-go { font-size: 13px; font-weight: 600; color: var(--accent, #4a5bc4); white-space: nowrap; }
+
+/* ---------- Who's coming inside the attendance scanner ---------- */
+.sc-wc { gap: 10px; }
+.sc-wc .wc-sh { margin-bottom: 0; }
+.sc-wc[aria-busy] { opacity: .6; transition: opacity .15s; }
+.sc-rides { margin: 0; }
+.sc-rides a { min-width: 0; }
+.sc-arr { display: grid; gap: 8px; margin: 0; }
+.sc-big { display: flex; align-items: baseline; gap: 6px; font-size: 14px; color: var(--ink-2); }
+.sc-big b { font: 700 30px/1 var(--f-display); color: var(--ink); font-variant-numeric: tabular-nums; }
+.sc-wc .sc-bar { display: block; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.sc-wc .sc-bar i { display: block; height: 100%; background: var(--good); border-radius: 3px; transition: width .3s; }
+.sc-per { display: flex; flex-wrap: wrap; gap: 6px; }
+.sc-per .wc-chip { padding: 4px 10px; font-size: 13px; display: inline-flex; gap: 6px; }
+.sc-per .wc-an { color: var(--good); font-weight: 700; }
+.sc-filt { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--bg); border-radius: 10px; padding: 3px; gap: 3px; }
+.sc-filt button { border: 0; border-radius: 8px; padding: 8px 4px; font: 600 13.5px/1.1 var(--f-body, inherit); background: transparent; color: var(--ink-2); cursor: pointer; }
+.sc-filt button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
+.sc-tap { margin: 0; }
+.sc-wc .wc-arr { margin: 0; }
+.sc-wc .wc-arr .wc-ok { display: none; }
+.wc-f-in .wc-p:not(.in), .wc-f-out .wc-p.in { display: none; }
+.sc-list .wc-list { gap: 0; }
+.sc-list .wc-p { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
+.sc-list .wc-list > .wc-p:last-child { border-bottom: 0; }
+.sc-list .wc-p[open] { background: var(--accent-wash); border-radius: 10px; border-bottom-color: transparent; margin: 4px 0; }
+.sc-list .wc-p summary { padding: 10px 4px; }
+.sc-list .wc-p[open] summary { padding-left: 10px; padding-right: 10px; }
+.sc-list .wc-body { padding: 0 10px 12px; }
+.sc-list .wc-av { flex-basis: 30px; height: 30px; font-size: 12px; }
+.sc-list .wc-tags { display: none; }
+.sc-list .wc-ok { display: block; background: transparent; border: 2px solid var(--line); }
+.sc-list .wc-ok::after { display: none; }
+.sc-list .wc-p.in .wc-ok { background: var(--good); border-color: var(--good); }
+.sc-list .wc-p.in .wc-ok::after { display: block; left: 5.5px; top: 2px; }
+.sc-list .wc-p.just { animation: wc-flash 1.6s ease-out; }
+@keyframes wc-flash { 0% { background: color-mix(in srgb, var(--good) 28%, transparent); } 100% { background: transparent; } }
+@media (min-width: 900px) { .sc-list .wc-list { grid-template-columns: 1fr; } }
+@media (min-width: 601px) { .wc-body dt.wc-mo, .wc-body dd.wc-mo { display: none; } }

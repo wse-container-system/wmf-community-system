@@ -904,7 +904,8 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     const today = R.todayLocal();
     const options = [];
     for (const co of list) for (const s of await C.todaysSessions(pool, co)) options.push({ v: C.sessionValue(s), co: co.code, label: `${co.name} · ${label(s, co)}` });
-    res.send(page(req, "Scan corporate QR", `
+    const coming = options.length ? await scanComing(req) : { html: "" };
+    res.set("Cache-Control", "no-store").send(page(req, "Scan corporate QR", `
       <section class="card narrow"><h2>Scan personal QR codes</h2><p class="lead">Scan each staff member's personal code (it starts with CORP-) to record their attendance. For the WMF community, use <a href="/scan">WMF → Scan QR</a>.</p>
         ${options.length ? `<label class="f" style="display:grid;gap:4px"><span>Session today</span><select id="corpSession" class="inp">${options.map((o) => `<option value="${h(o.v)}" data-co="${h(o.co)}">${h(o.label)}</option>`).join("")}</select></label>`
     : `<div class="alert info"><span class="ic">i</span><span>No corporate session today (${fmtDate(today)}). Add it on the <a href="/corporate/schedule">Schedule</a> or <a href="/corporate/rides">Rides &amp; events</a> to scan into it.</span></div>`}</section>
@@ -922,9 +923,17 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
           <label>Work email <span class="hint">(optional)</span><input name="email" type="email" maxlength="160" autocomplete="off"></label>
           <button class="btn primary big">Register and check in</button></form>
         <div id="newDone" hidden></div></details></section>
-      <section class="card narrow"><h2>This session</h2><ul class="log" id="log"><li class="muted">No scans yet on this device.</li></ul></section>` : ""}`,
-    { active: "/corporate/scan", scripts: options.length ? `<script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/corpqr.js"></script><script src="/corp-scan.js"></script>` : "" }));
+      <section class="card narrow"><h2>This session</h2><ul class="log" id="log"><li class="muted">No scans yet on this device.</li></ul></section>` : ""}`.replace('<section class="card narrow"><h2>Forgot their QR code?</h2>',
+      `<section class="card narrow sc-card sc-wc" id="wcBox" data-src="/corporate/scan/coming">${coming.html}</section><section class="card narrow"><h2>Forgot their QR code?</h2>`),
+    { active: "/corporate/scan", scripts: options.length ? `<script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/corpqr.js"></script><script src="/corp-scan.js"></script><script src="/scanwc.js"></script>` : "" }));
   }));
+  // Who's coming inside the staff scanner (signed-in staff: contact details on tap)
+  const scanComing = async (req) => {
+    const v = await require("./whoscoming").scanBlock(await C.companiesFor(user(req)), req.query, { base: "/corporate/scan/coming", live: "/corporate/coming/arrived", staff: true });
+    if (v.who.length) await audit(pool, actor(req), "corp.coming.view", "corp_ride", `${v.co.code}:${v.ride.key}`, null, null, `Viewed who's coming in the scanner (${v.who.length})`);
+    return v;
+  };
+  app.get("/corporate/scan/coming", S, wrap(async (req, res) => res.set("Cache-Control", "no-store").send((await scanComing(req)).html)));
   /** What the phone needs to show and send a new rider's QR code. */
   async function sendKit(req, p, co) {
     const link = cqLink(req, p.pid);

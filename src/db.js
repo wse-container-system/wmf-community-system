@@ -594,6 +594,8 @@ CREATE TABLE IF NOT EXISTS ride_cancellations (
 );
 -- event follow-up surveys: their own questions (NULL = the standard five) and answers to added questions
 ALTER TABLE surveys ADD COLUMN IF NOT EXISTS questions JSONB;
+-- scanner links: show mobile, email and emergency contact in Who's coming (off unless an administrator turns it on)
+ALTER TABLE scanner_links ADD COLUMN IF NOT EXISTS show_contacts BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE survey_responses ADD COLUMN IF NOT EXISTS answers JSONB;
 -- photos in newsletters: served from /nl/img/<token> so they show in the sent email
 CREATE TABLE IF NOT EXISTS newsletter_images (

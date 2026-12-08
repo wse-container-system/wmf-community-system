@@ -38,25 +38,26 @@ function phone(num) {
  * The people cards. list: rows from corpsignup.signups(). opts.slots: the ride's timings (groups the cards),
  * opts.removeBase: staff ride page address (adds a Remove button), opts.shop: the bike shop name.
  */
-function cards(list, { slots = [], removeBase = "", shop = "the shop", arrived = null, live = "", share = null } = {}) {
+function cards(list, { slots = [], removeBase = "", shop = "the shop", arrived = null, live = "", share = null, scan = null } = {}) {
   if (!list.length) return '<p class="muted wc-empty">Nobody has signed up yet.</p>';
   const track = !!arrived, at = (x) => (arrived && arrived[x.participant_id]) || "";
   const here = (l) => l.filter((x) => at(x)).length;
   // the manager link without contact details: a plain row per person, nothing to open
-  const flat = (x) => `<div class="wc-p wc-flat${at(x) ? " in" : ""}" data-p="${x.participant_id}"><div class="wc-row"><span class="wc-av" aria-hidden="true">${h(initials(x.full_name))}</span><span class="wc-nm"><b>${h(x.full_name)}</b>${x.department ? `<span class="muted">${h(x.department)}</span>` : ""}</span>${track ? `<span class="wc-ok" title="Arrived" aria-label="Arrived"></span>` : ""}</div></div>`;
+  const flat = (x) => `<div class="wc-p wc-flat${at(x) ? " in" : ""}" data-p="${x.participant_id}" data-pid="${h(x.pid)}"><div class="wc-row"><span class="wc-av" aria-hidden="true">${h(initials(x.full_name))}</span><span class="wc-nm"><b>${h(x.full_name)}</b>${x.department ? `<span class="muted">${h(x.department)}</span>` : ""}</span>${track ? `<span class="wc-ok" title="Arrived" aria-label="Arrived"></span>` : ""}</div></div>`;
   const one = (x) => {
-    if (share && !share.contacts) return flat(x);
+    if (share && !share.contacts && !scan) return flat(x);
+    const showC = !share || share.contacts; // the scanner link without contact details: names, timing and arrival only
     const bike = x.rent ? `Rental bike${x.ref ? " · " + x.ref : ` (books with ${shop})`}` : "Own bike";
     const em = x.emergency_contact_name || x.emergency_contact_phone;
-    return `<details class="wc-p${at(x) ? " in" : ""}" name="wc-person" data-p="${x.participant_id}"><summary><span class="wc-av" aria-hidden="true">${h(initials(x.full_name))}</span><span class="wc-nm"><b>${h(x.full_name)}</b><span class="muted">${h(x.pid)}${x.department ? " · " + h(x.department) : ""}</span></span>
-        <span class="wc-tags">${x.rent ? '<span class="wc-tag">Rental</span>' : ""}${em ? "" : '<span class="wc-tag warn" title="No emergency contact on file">No emergency contact</span>'}</span>${em ? "" : '<span class="wc-dot" title="No emergency contact on file" aria-label="No emergency contact on file"></span>'}${track ? `<span class="wc-ok" title="Arrived" aria-label="Arrived"></span>` : ""}<span class="wc-chev" aria-hidden="true"></span></summary>
-      <div class="wc-body">
+    return `<details class="wc-p${at(x) ? " in" : ""}" name="wc-person" data-p="${x.participant_id}" data-pid="${h(x.pid)}"><summary><span class="wc-av" aria-hidden="true">${h(initials(x.full_name))}</span><span class="wc-nm"><b>${h(x.full_name)}</b><span class="muted">${h(x.pid)}${x.department ? " · " + h(x.department) : ""}</span></span>
+        <span class="wc-tags">${x.rent ? '<span class="wc-tag">Rental</span>' : ""}${em || !showC ? "" : '<span class="wc-tag warn" title="No emergency contact on file">No emergency contact</span>'}</span>${em || !showC ? "" : '<span class="wc-dot" title="No emergency contact on file" aria-label="No emergency contact on file"></span>'}${track ? `<span class="wc-ok" title="Arrived" aria-label="Arrived"></span>` : ""}<span class="wc-chev" aria-hidden="true"></span></summary>
+      <div class="wc-body">${showC ? `
         <dl>
           <dt>Mobile</dt><dd>${phone(x.mobile)}</dd>
           <dt>Email</dt><dd>${x.email ? `<a href="mailto:${h(x.email)}">${h(x.email)}</a>` : '<span class="muted">Not on file</span>'}</dd>
         </dl>
         <div class="wc-em"><span class="wc-eh">Emergency contact</span>
-          ${em ? `<dl><dt>Name</dt><dd>${h(x.emergency_contact_name || "—")}</dd><dt>Phone</dt><dd>${phone(x.emergency_contact_phone)}</dd></dl>` : `<p class="muted" style="margin:4px 0 0">Not on file.${share ? "" : " Ask her before the ride, or add it on her profile."}</p>`}</div>
+          ${em ? `<dl><dt>Name</dt><dd>${h(x.emergency_contact_name || "—")}</dd><dt>Phone</dt><dd>${phone(x.emergency_contact_phone)}</dd></dl>` : `<p class="muted" style="margin:4px 0 0">Not on file.${share ? "" : " Ask her before the ride, or add it on her profile."}</p>`}</div>` : ""}
         <dl class="wc-more">
           ${track ? `<dt>Arrived</dt><dd class="wc-at">${at(x) ? `Checked in ${h(at(x))}` : '<span class="muted">Not yet</span>'}</dd>` : ""}
           <dt class="wc-mo">ID</dt><dd class="wc-mo">${h(x.pid)}</dd>
@@ -66,10 +67,11 @@ function cards(list, { slots = [], removeBase = "", shop = "the shop", arrived =
           ${x.cycling_level != null ? `<dt>Level</dt><dd>${h(LEVELS[x.cycling_level] || x.cycling_level)}</dd>` : ""}
           <dt>Signed up</dt><dd>${h(require("./views").fmtTs(x.created_at))}</dd>
         </dl>
-        ${share ? "" : `<div class="toolbar" style="margin:10px 0 0"><a class="btn tblbtn" href="/corporate/participants/${encodeURIComponent(x.pid)}">Full profile</a>${removeBase ? `<form method="post" action="${removeBase}/remove" style="display:inline"><input type="hidden" name="id" value="${x.id}"><button class="btn tblbtn" data-confirm="Remove ${h(x.full_name)} from this ride?">Remove from ride</button></form>` : ""}</div>`}
+        ${scan ? (() => { const b = [track && !at(x) ? `<button type="button" class="btn tblbtn primary" data-checkin="${h(x.pid)}">Check in by hand</button>` : "", share ? "" : `<a class="btn tblbtn" href="/corporate/participants/${encodeURIComponent(x.pid)}">Full profile</a>`].join(""); return b ? `<div class="toolbar wc-ci" style="margin:10px 0 0">${b}</div>` : ""; })() : ""}
+        ${share || scan ? "" : `<div class="toolbar" style="margin:10px 0 0"><a class="btn tblbtn" href="/corporate/participants/${encodeURIComponent(x.pid)}">Full profile</a>${removeBase ? `<form method="post" action="${removeBase}/remove" style="display:inline"><input type="hidden" name="id" value="${x.id}"><button class="btn tblbtn" data-confirm="Remove ${h(x.full_name)} from this ride?">Remove from ride</button></form>` : ""}</div>`}
       </div></details>`;
   };
-  const top = track ? `<div class="wc-arr" data-live="${h(live)}" aria-live="polite"><span class="wc-ok" aria-hidden="true"></span><span><b class="wc-an">${nf(here(list))}</b> of ${nf(list.length)} arrived</span><span class="muted wc-upd">Ticks appear as people scan their QR</span></div>` : "";
+  const top = scan ? "" : track ? `<div class="wc-arr" data-live="${h(live)}" aria-live="polite"><span class="wc-ok" aria-hidden="true"></span><span><b class="wc-an">${nf(here(list))}</b> of ${nf(list.length)} arrived</span><span class="muted wc-upd">Ticks appear as people scan their QR</span></div>` : "";
   const gcount = (l) => (track ? `<span class="wc-gc"><b class="wc-an">${nf(here(l))}</b>/${nf(l.length)} here</span>` : `<span class="muted">${nf(l.length)}</span>`);
   if (!slots.length) return `${top}<div class="wc-group"><div class="wc-list">${list.map(one).join("")}</div></div>`;
   const groups = [...slots.map((sl) => [C.slotLabel(sl), list.filter((x) => x.slot === sl)]), ["Timing not chosen", list.filter((x) => !slots.includes(x.slot))]].filter(([, l], i) => i < slots.length || l.length);
@@ -165,6 +167,50 @@ async function shareCard(req) {
     <form method="post" action="/corporate/coming/share/new" data-confirm="Make a new link? The old one will stop working." style="margin:10px 0 0"><button class="btn tblbtn">New link (old one stops working)</button></form></section>`;
 }
 
+// ---------- inside the attendance scanner: today's ride, who's coming and who has arrived, ticking as people are scanned ----------
+/** Today's rides of every company; with none today, each company's next ride in the coming two weeks. */
+async function scanRides(list) {
+  const today = R.todayLocal(), all = [];
+  for (const co of list) for (const ride of await S().ridesFor(co, today, addDays(today, 14))) if (!ride.cancelled) all.push({ co, ride });
+  const todays = all.filter((x) => x.ride.date === today);
+  if (todays.length) return todays;
+  const seen = new Set();
+  return all.sort((a, b) => a.ride.date.localeCompare(b.ride.date)).filter((x) => !seen.has(x.co.code) && seen.add(x.co.code));
+}
+/**
+ * The Who's coming card under the scanner. base: where the card reloads itself (base + "?company=&ride=") and
+ * live: the arrivals address. contacts: a scanner link shows mobile, email and emergency contact when a name is tapped
+ * (off unless an administrator turns it on for that link). staff: signed-in staff, always with contacts and profile links.
+ */
+async function scanBlock(list, q, { base, live, contacts = false, staff = false }) {
+  if (staff) contacts = true;
+  const rides = await scanRides(list), today = R.todayLocal();
+  // asked for, else the ride today where someone was scanned last, else the first
+  let pick = rides.find((x) => x.co.code === q.company && x.ride.key === q.ride);
+  if (!pick && rides.length > 1 && rides[0].ride.date === today) {
+    let best = "";
+    for (const x of rides) { const t = Object.values(await arrivals(x.co, x.ride)).sort().pop() || ""; if (t > best) { best = t; pick = x; } }
+  }
+  pick = pick || rides[0];
+  if (!pick) return { html: '<div class="wc-sh"><h2>Who\'s coming</h2></div><p class="muted wc-empty">No corporate rides today or in the next two weeks.</p>', who: [] };
+  const { co, ride } = pick, who = await S().signups(co, ride.key), tr = await tracking(co, ride);
+  if (tr.live) tr.live = live + "?" + new URLSearchParams({ company: co.code, ride: ride.key });
+  const isToday = ride.date === today, arrived = tr.arrived || {}, n = who.filter((x) => arrived[x.participant_id]).length;
+  const chips = rides.length > 1 ? `<nav class="wc-rides sc-rides" aria-label="Rides">${await Promise.all(rides.map(async (x) => {
+    const c = (await S().counts(x.co, [x.ride.key]))[x.ride.key] || { n: 0 };
+    return `<a href="${h(base + "?" + new URLSearchParams({ company: x.co.code, ride: x.ride.key }))}" data-q="${h(new URLSearchParams({ company: x.co.code, ride: x.ride.key }))}" ${x === pick ? 'aria-current="page"' : ""}><b>${h(x.co.name)}</b><span>${x.ride.date === today ? "" : h(dayLabel(x.ride.date)) + " · "}${h(whenTxt(x.ride) || x.ride.title)} · ${nf(c.n)}</span></a>`;
+  })).then((a) => a.join(""))}</nav>` : "";
+  const slots = ride.slots || [];
+  const per = slots.length ? `<div class="sc-per">${[...slots.map((sl) => [C.slotLabel(sl), who.filter((x) => x.slot === sl)]), ["Not chosen", who.filter((x) => !slots.includes(x.slot))]].filter(([, l], i) => i < slots.length || l.length)
+    .map(([lb, l]) => `<span class="wc-chip" data-g="${h(lb)}"><b>${h(lb)}</b><span>${tr.live ? `<span class="wc-an">${nf(l.filter((x) => arrived[x.participant_id]).length)}</span>/` : ""}${nf(l.length)}</span></span>`).join("")}</div>` : "";
+  const head = `<div class="wc-sh"><div><h2>Who's coming</h2><p class="muted" style="margin:2px 0 0">${h(co.name)} · ${isToday ? "today" : h(dayLabel(ride.date))}${whenTxt(ride) ? " · " + h(whenTxt(ride)) : ""}</p></div></div>`;
+  const sum = tr.live ? `<div class="wc-arr sc-arr" data-live="${h(tr.live)}" aria-live="polite"><span class="sc-big"><b class="wc-an">${nf(n)}</b><span>of ${nf(who.length)} arrived</span></span><span class="sc-bar" aria-hidden="true"><i style="width:${who.length ? Math.round((100 * n) / who.length) : 0}%"></i></span>${per}</div>`
+    : `<div class="sc-arr"><span class="sc-big"><b>${nf(who.length)}</b><span>coming${isToday ? "" : " · ticks start on the ride day"}</span></span>${per}</div>`;
+  const filt = tr.live && who.length ? `<div class="sc-filt" role="group" aria-label="Show"><button type="button" data-f="" aria-pressed="true">All</button><button type="button" data-f="in" aria-pressed="false">Arrived</button><button type="button" data-f="out" aria-pressed="false">Not yet</button></div>` : "";
+  const hint = who.length ? `<p class="hint sc-tap">${contacts ? "Tap a name for timing, mobile and emergency contact." : "Tap a name for timing and arrival time."}${tr.live ? " No QR code? Tap the name, then Check in by hand." : ""}</p>` : "";
+  return { co, ride, who, html: head + chips + sum + filt + hint + `<div class="wc sc-list">${cards(who, { slots, share: staff ? null : { contacts }, scan: true, ...tr })}</div>` };
+}
+
 function routes(app, { need, page, wrap, actor, user, setFlash, limit }) {
   const STAFF = need("admin", "coordinator");
   // ids of people who have checked in; the open page asks every 20 seconds so ticks appear without a refresh
@@ -221,4 +267,4 @@ function routes(app, { need, page, wrap, actor, user, setFlash, limit }) {
   }));
 }
 
-module.exports = { routes, cards, strip, nextRides, tracking, shareToken };
+module.exports = { routes, cards, strip, nextRides, tracking, shareToken, scanBlock, arrivals };

@@ -59,6 +59,7 @@
       : "<b>Not checked in</b><span>" + esc(r.message || "Try again.") + "</span>";
     beep(r.status !== "error");
     if (r.status !== "error") remember(r, code);
+    if (r.status === "ok" || r.status === "duplicate") document.dispatchEvent(new CustomEvent("cd:scanned", { detail: { id: r.id } }));
   }
 
   // ---------- sending, with a queue for no signal
