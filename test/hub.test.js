@@ -1586,4 +1586,32 @@ test("cycling development hub", async (t) => {
     assert.equal(K.mobile, "0504445555"); assert.equal(K.emergency_contact_name, "Kin Two"); assert.equal(K.height_cm, 160);
     await pool.query("UPDATE corp_companies SET email_domain = NULL WHERE code = 'AURORA'");
   });
+  await t.test("Participant list and profile show the mobile and emergency contact; staff can edit them by hand", async () => {
+    const F = (await pool.query("SELECT * FROM corp_participants WHERE email = 'form.one@aurora.example'")).rows[0];
+    const list = ok200(await admin("/corporate/participants?company=AURORA&q=Form%20One"), "list").text;
+    assert.match(list, /<th[^>]*>Mobile<\/th>/); assert.match(list, /href="tel:\+971501112222">0501112222<\/a>/, "mobile in the list");
+    assert.match(ok200(await admin("/corporate/participants?company=AURORA&q=050%20111%202222"), "search by mobile").text, /Form One/, "search by mobile");
+    const prof = ok200(await admin("/corporate/participants/" + F.pid), "profile").text;
+    assert.match(prof, /class="cp-contact"[\s\S]*0501112222[\s\S]*wa\.me\/971501112222[\s\S]*Kin Form · 0502223333[\s\S]*tel:\+971502223333/, "contact strip with call/WhatsApp");
+    assert.match(prof, /name="mobile" value="0501112222"/); assert.match(prof, /name="emergency_contact_name" value="Kin Form"/);
+    // edit by hand on the profile
+    const base = { full_name: F.full_name, email: F.email, status: "Active", height_cm: String(F.height_cm || "") };
+    assert.equal((await admin("/corporate/participants/" + F.pid, { method: "POST", form: { ...base, mobile: "050 123 0000", emergency_contact_name: "New Kin", emergency_contact_phone: "+971 50 765 4321" } })).status, 302);
+    let G = (await pool.query("SELECT * FROM corp_participants WHERE id = $1", [F.id])).rows[0];
+    assert.equal(G.mobile, "050 123 0000"); assert.equal(G.emergency_contact_name, "New Kin"); assert.equal(G.emergency_contact_phone, "+971 50 765 4321");
+    assert.equal(G.employee_no, "E55", "other details untouched");
+    // clearing the emergency contact flags it
+    await admin("/corporate/participants/" + F.pid, { method: "POST", form: { ...base, mobile: "050 123 0000", emergency_contact_name: "", emergency_contact_phone: "" } });
+    G = (await pool.query("SELECT * FROM corp_participants WHERE id = $1", [F.id])).rows[0];
+    assert.equal(G.emergency_contact_name, null); assert.equal(G.mobile, "050 123 0000");
+    assert.match(ok200(await admin("/corporate/participants/" + F.pid), "profile").text, /cp-miss[\s\S]*Not on file/);
+    assert.match(ok200(await admin("/corporate/participants?company=AURORA&q=Form%20One"), "list").text, /cp-dot[^>]*title="No emergency contact/);
+    // a form post without the contact fields leaves them alone
+    await admin("/corporate/participants/" + F.pid, { method: "POST", form: base });
+    assert.equal((await pool.query("SELECT mobile FROM corp_participants WHERE id = $1", [F.id])).rows[0].mobile, "050 123 0000");
+    // added by hand with contacts
+    assert.equal((await admin("/corporate/participants", { method: "POST", form: { company: "AURORA", full_name: "Hand Added", email: "hand.added@aurora.example", mobile: "0509990000", emergency_contact_name: "Kin Hand", emergency_contact_phone: "0508880000" } })).status, 302);
+    const H = (await pool.query("SELECT * FROM corp_participants WHERE email = 'hand.added@aurora.example'")).rows[0];
+    assert.equal(H.mobile, "0509990000"); assert.equal(H.emergency_contact_name, "Kin Hand"); assert.equal(H.emergency_contact_phone, "0508880000");
+  });
 });

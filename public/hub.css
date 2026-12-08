@@ -1348,3 +1348,14 @@ table.sizes .tot { background: var(--accent-wash, #eef0fd); color: var(--accent,
 @keyframes wc-flash { 0% { background: color-mix(in srgb, var(--good) 28%, transparent); } 100% { background: transparent; } }
 @media (min-width: 900px) { .sc-list .wc-list { grid-template-columns: 1fr; } }
 @media (min-width: 601px) { .wc-body dt.wc-mo, .wc-body dd.wc-mo { display: none; } }
+/* participant contact: mobile + emergency contact on the profile and list */
+.cp-contact { display: grid; gap: 8px; margin: 4px 0 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+@media (min-width: 700px) { .cp-contact { grid-template-columns: 1fr 1fr; } }
+.cp-ci { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; font-size: 14px; }
+.cp-cl { flex: 0 0 100%; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.cp-cv { font-weight: 600; overflow-wrap: anywhere; }
+.cp-acts { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.cp-miss { display: inline-flex; align-items: center; gap: 6px; color: var(--crit-ink); font-weight: 600; }
+.cp-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--crit-ink); vertical-align: middle; }
+.cp-mob { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.cp-mob a { color: inherit; text-decoration: none; }
