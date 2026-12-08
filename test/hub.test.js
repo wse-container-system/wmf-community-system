@@ -472,22 +472,23 @@ test("cycling development hub", async (t) => {
     const anonWc = await client()(`/corporate/coming?company=NMDC`); assert.notEqual(anonWc.status, 200, "staff only");
     assert.match(ok200(await admin("/"), "hub").text, /wc-strip[\s\S]*href="\/corporate\/coming\?company=NMDC&amp;ride=[^"]+"[\s\S]*coming/, "next ride on the hub");
     assert.match(ok200(await admin("/corporate"), "corporate").text, /wc-strip/);
-    // manager link: read-only, no sign-in, names + timings only until staff turn contact details on; a new link retires the old one
-    assert.match(wc, /id="share"[\s\S]*data-copy="http:\/\/[^"]+\/coming\/[A-Za-z0-9_-]{24}"/, "copy link on the staff page");
-    const tokM = wc.match(/\/coming\/([A-Za-z0-9_-]{24})"/)[1];
-    const mgr = ok200(await client()(`/coming/${tokM}?company=NMDC&ride=${encodeURIComponent(thuR.key)}`), "manager link").text;
-    assert.match(mgr, /Timing One/); assert.match(mgr, /<b>6–7 PM<\/b> \(2\)/, "names and timing summary");
-    for (const secret of ["Mum One", "0559998877", "0501112233", "timing.one@nmdc.ae", "tel:", "wa.me", "/corporate/participants"]) assert.ok(!mgr.includes(secret), `manager link hides ${secret}`);
-    assert.ok(!/class="nav|Sign out/.test(mgr), "no hub menus");
-    assert.equal((await admin("/corporate/coming/share", { method: "POST", form: { contacts: "1" } })).status, 302);
-    const mgrC = ok200(await client()(`/coming/${tokM}?company=NMDC&ride=${encodeURIComponent(thuR.key)}`), "manager link with contacts").text;
-    assert.match(mgrC, /Mum One[\s\S]*tel:\+971559998877/, "contacts once switched on"); assert.ok(!mgrC.includes("/corporate/participants"), "no staff links");
-    await admin("/corporate/coming/share", { method: "POST", form: { contacts: "" } });
-    assert.ok(!ok200(await client()(`/coming/${tokM}?company=NMDC&ride=${encodeURIComponent(thuR.key)}`), "contacts off again").text.includes("Mum One"));
-    assert.equal((await client()(`/coming/${tokM}/arrived?company=NMDC&ride=${encodeURIComponent(thuR.key)}`)).status, 200, "live ticks without sign-in");
-    await admin("/corporate/coming/share/new", { method: "POST" });
-    assert.equal((await client()(`/coming/${tokM}`)).status, 404, "old link stops working");
-    assert.equal((await client()(`/coming/${"x".repeat(24)}`)).status, 404);
+    // Who's coming inside the attendance scanner: a scanner link shows names, timings and ticks; contacts only when an admin turns them on
+    assert.ok(!/id="share"|\/coming\/[A-Za-z0-9_-]{24}/.test(wc), "no separate manager link any more");
+    assert.equal((await client()(`/coming/${"x".repeat(24)}`)).status, 404, "old manager link is switched off");
+    const tokL = "scanTest" + Date.now();
+    const lid = (await pool.query("INSERT INTO scanner_links (token, label, scope) VALUES ($1, 'Manager', 'both') RETURNING id", [tokL])).rows[0].id;
+    const q = new URLSearchParams({ company: "NMDC", ride: thuR.key }).toString();
+    const sc = ok200(await client()(`/s/${tokL}/coming?${q}`), "who's coming in the scanner").text;
+    assert.match(sc, /Timing One/); assert.match(sc, /6–7 PM/, "names and timings");
+    for (const secret of ["Mum One", "0559998877", "0501112233", "timing.one@nmdc.ae", "tel:", "wa.me", "/corporate/participants"]) assert.ok(!sc.includes(secret), `scanner link hides ${secret}`);
+    assert.match(ok200(await client()(`/s/${tokL}`), "scanner page").text, /id="wcBox"/, "the card sits in the scanner");
+    assert.equal((await admin(`/admin/scanners/${lid}/contacts`, { method: "POST", form: { on: "1" } })).status, 302);
+    assert.match(ok200(await client()(`/s/${tokL}/coming?${q}`), "with contacts").text, /Mum One[\s\S]*tel:\+971559998877/, "contacts once switched on");
+    await admin(`/admin/scanners/${lid}/contacts`, { method: "POST", form: { on: "" } });
+    assert.ok(!ok200(await client()(`/s/${tokL}/coming?${q}`), "contacts off again").text.includes("Mum One"));
+    assert.equal((await client()(`/s/${tokL}/arrived?${q}`)).status, 200, "live ticks without sign-in");
+    assert.equal((await client()(`/s/nope/coming?${q}`)).status, 404, "unknown link");
+    assert.match(ok200(await admin(`/corporate/scan/coming?${q}`), "staff scanner card").text, /Mum One/, "staff see contacts");
     // the timings are editable on Corporate → Schedule
     const C = require("../src/corpdata");
     assert.deepEqual(C.parseSlots("6:30-7:30, 19:00 – 20:00, junk"), ["06:30-07:30", "19:00-20:00"]);
