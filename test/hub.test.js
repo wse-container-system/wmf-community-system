@@ -369,8 +369,27 @@ test("cycling development hub", async (t) => {
     assert.equal((await other(`/ride/${tokS}/signup`, { method: "POST", form: { k: rd.key, who: "ap@aurora.example", rent: "0" } })).status, 303);
     // a new person joins with name and mobile
     const nw = client(), ask = ok200(await nw(`/ride/${tokS}/signup`, { method: "POST", form: { k: rd.key, who: "fresh.rider@aurora.example", rent: "0" } }), "ask name").text;
-    assert.match(ask, /Add your name and mobile/);
-    assert.equal((await nw(`/ride/${tokS}/signup`, { method: "POST", form: { k: rd.key, who: "fresh.rider@aurora.example", full_name: "Fresh Rider", mobile: "0507778899", rent: "0" } })).status, 303);
+    assert.match(ask, /Add your name and mobile/); assert.match(ask, /data-show="1"[\s\S]*name="height_cm"[^>]*required/, "new people are asked their height too");
+    assert.match(ok200(await nw(`/ride/${tokS}/signup`, { method: "POST", form: { k: rd.key, who: "fresh.rider@aurora.example", full_name: "Fresh Rider", mobile: "0507778899", rent: "0" } }), "height missing").text, /Please add your height/);
+    assert.equal((await nw(`/ride/${tokS}/signup`, { method: "POST", form: { k: rd.key, who: "fresh.rider@aurora.example", full_name: "Fresh Rider", mobile: "0507778899", rent: "0", height_cm: "1.62" } })).status, 303);
+    assert.equal((await pool.query("SELECT height_cm FROM corp_participants WHERE email = 'fresh.rider@aurora.example'")).rows[0].height_cm, 162, "metres become cm");
+    // height is asked once: only when her record has none, and the check never reveals a stored height
+    const hc = async (who) => (await client()(`/ride/${tokS}/height-check`, { method: "POST", form: { who } }));
+    const noH = (await pool.query("INSERT INTO corp_participants (pid, company, full_name, name_key, email, status, joined, source) VALUES ('AURORA-9901', 'AURORA', 'Hana Noheight', 'hana noheight', 'hana@aurora.example', 'Active', $1, 'test') RETURNING *", [today])).rows[0];
+    assert.deepEqual((await hc("hana@aurora.example")).json(), { ask: true });
+    assert.deepEqual((await hc(wi.pid)).json(), { ask: false }, "on file: no question");
+    assert.doesNotMatch((await hc(wi.pid)).text, /165/, "never sends the height");
+    assert.deepEqual((await hc("not-an-email")).json(), { ask: false });
+    const hn = client(), hq = ok200(await hn(`/ride/${tokS}/signup`, { method: "POST", form: { k: rd.key, who: "hana@aurora.example", rent: "0" } }), "asked once").text;
+    assert.match(hq, /One more question before you(&#39;|')re in: your height/); assert.match(hq, /data-show="1"/);
+    assert.match(ok200(await hn(`/ride/${tokS}/signup`, { method: "POST", form: { k: rd.key, who: "hana@aurora.example", rent: "0", height_cm: "40" } }), "bad height").text, /for example 165/);
+    assert.equal((await hn(`/ride/${tokS}/signup`, { method: "POST", form: { k: rd.key, who: "hana@aurora.example", rent: "0", height_cm: "158" } })).status, 303);
+    assert.equal((await pool.query("SELECT height_cm FROM corp_participants WHERE id = $1", [noH.id])).rows[0].height_cm, 158);
+    assert.deepEqual((await hc("hana@aurora.example")).json(), { ask: false }, "not asked again");
+    assert.doesNotMatch(ok200(await hn(`/ride/${tokS}?k=${rd2.key}`), "next ride").text, /data-show="1"/, "no question on her next sign-up");
+    await C.saveHeight(pool, { ...noH, height_cm: 158 }, 190, "test");
+    assert.equal((await pool.query("SELECT height_cm FROM corp_participants WHERE id = $1", [noH.id])).rows[0].height_cm, 158, "a recorded height is never overwritten");
+    await pool.query("UPDATE corp_signups SET status = 'Cancelled' WHERE participant_id = $1", [noH.id]);
     const staffRide = ok200(await admin(`/corporate/signups/AURORA/${rd.key}`), "staff ride").text;
     assert.match(staffRide, /Who's coming \(3\)/); assert.match(staffRide, /wa\.me\/[^"]*\?text=[^"]*165%20cm/, "WhatsApp draft with height");
     const xl = await admin(`/corporate/signups/AURORA/${rd.key}/rentals.xlsx`, { raw: true }); assert.equal(xl.status, 200);
@@ -379,7 +398,7 @@ test("cycling development hub", async (t) => {
     // with the shop's booking link set, the ladies book their own bike there (description "<Company> Corporate Ride")
     await admin("/corporate/signups/shop", { method: "POST", form: { company: "AURORA", name: "Wolfi's", link: "https://wolfis.example/book", phone: "" } });
     const lp2 = client(), f2 = ok200(await lp2(`/ride/${tokS}?k=${rd.key}`), "link mode").text;
-    assert.match(f2, /I need a rental bike \(I(&#39;|')ll book it with Wolfi(&#39;|')s\)/); assert.doesNotMatch(f2, /name="height_cm"/, "no height question");
+    assert.match(f2, /I need a rental bike \(I(&#39;|')ll book it with Wolfi(&#39;|')s\)/); assert.doesNotMatch(f2, /data-show="1"/, "no height question until we know who it is");
     await lp2(`/ride/${tokS}/signup`, { method: "POST", form: { k: rd.key, who: "fresh.rider@aurora.example", rent: "1" } });
     const conf = ok200(await lp2(`/ride/${tokS}?k=${rd.key}`), "booking box").text;
     assert.match(conf, /href="https:\/\/wolfis\.example\/book"/); assert.match(conf, /Aurora Corporate Ride/);
@@ -425,11 +444,11 @@ test("cycling development hub", async (t) => {
     assert.ok(thuR, "an NMDC Thursday ride with two timings");
     const nA = client(), nf0 = ok200(await nA(`/ride/${tokN}?k=${thuR.key}`), "NMDC form").text;
     assert.match(nf0, /Which timing\?/); assert.match(nf0, /6–7 PM/); assert.match(nf0, /7–8 PM/);
-    const join = { k: thuR.key, who: "timing.one@nmdc.ae", full_name: "Timing One", mobile: "0501112233", rent: "0" };
+    const join = { k: thuR.key, who: "timing.one@nmdc.ae", full_name: "Timing One", mobile: "0501112233", rent: "0", height_cm: "163" };
     assert.match(ok200(await nA(`/ride/${tokN}/signup`, { method: "POST", form: join }), "no timing").text, /Choose which timing/);
     assert.equal((await nA(`/ride/${tokN}/signup`, { method: "POST", form: { ...join, slot: "19:00-20:00" } })).status, 303);
     const nB = client();
-    assert.equal((await nB(`/ride/${tokN}/signup`, { method: "POST", form: { k: thuR.key, who: "timing.two@nmdc.ae", full_name: "Timing Two", rent: "0", slot: "18:00-19:00" } })).status, 303);
+    assert.equal((await nB(`/ride/${tokN}/signup`, { method: "POST", form: { k: thuR.key, who: "timing.two@nmdc.ae", full_name: "Timing Two", rent: "0", slot: "18:00-19:00", height_cm: "170" } })).status, 303);
     const nIn = ok200(await nA(`/ride/${tokN}?k=${thuR.key}`), "NMDC you're in").text;
     assert.match(nIn, /<b>7–8 PM<\/b>/); assert.match(nIn, /Change timing:/);
     assert.match(nIn, /<span>6–7 PM<\/span><span class="muted">1<\/span>[\s\S]*Timing T\.[\s\S]*<span>7–8 PM<\/span><span class="muted">1<\/span>/, "who's coming per timing");
@@ -1388,9 +1407,16 @@ test("cycling development hub", async (t) => {
     assert.equal(bad.status, 400); assert.match(bad.text, /mobile/);
     const form = { full_name: "Noor Test", email: "noor@limad.example", mobile: "+971 50 111 2233", department: "Finance", cycling_level: "1", preferred_day: "Tuesday evening",
       has_own_bike: "no", tshirt_size: "M", emergency_contact_name: "Ahmed", emergency_contact_phone: "+971 50 999 8877", consent: "1" };
+    // a new registration is asked its height once; nothing is saved until it's answered
+    const noHt = await pub("/corporate/limad/register", { method: "POST", form });
+    assert.equal(noHt.status, 400); assert.match(noHt.text, /One more question: your height/); assert.match(noHt.text, /data-show="1"/);
+    assert.equal((await pool.query("SELECT count(*)::int n FROM corp_participants WHERE email = 'noor@limad.example'")).rows[0].n, 0);
+    assert.deepEqual((await pub("/corporate/limad/register/height-check", { method: "POST", form: { email: "noor@limad.example" } })).json(), { ask: true });
+    form.height_cm = "164";
     const ok = ok200(await pub("/corporate/limad/register", { method: "POST", form }), "register");
     assert.match(ok.text, /LIMAD-\d{4}/); assert.match(ok.text, /Welcome/);
-    ok200(await pub("/corporate/limad/register", { method: "POST", form: { ...form, tshirt_size: "L" } }), "register again");
+    assert.deepEqual((await pub("/corporate/limad/register/height-check", { method: "POST", form: { email: "noor@limad.example" } })).json(), { ask: false });
+    ok200(await pub("/corporate/limad/register", { method: "POST", form: { ...form, tshirt_size: "L", height_cm: "" } }), "register again, height on file");
     const rows = (await pool.query("SELECT * FROM corp_participants WHERE email = 'noor@limad.example'")).rows;
     assert.equal(rows.length, 1, "same email updates, not doubles");
     assert.equal(rows[0].tshirt_size, "L"); assert.equal(rows[0].cycling_level, 1); assert.equal(rows[0].department, "Finance"); assert.equal(rows[0].has_own_bike, false);

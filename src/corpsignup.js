@@ -91,7 +91,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
   const remember = (res, co, p) => res.append("Set-Cookie", `${cookieName(co)}=${encodeURIComponent(p.pid + "." + sig("who|" + p.pid))}; Path=/ride; Max-Age=${180 * 86400}; HttpOnly; SameSite=Lax${process.env.NODE_ENV === "production" ? "; Secure" : ""}`);
 
   // ---------- public: the company's ride calendar and sign-up
-  async function publicPage(req, res, co, { key, err, v = {}, askName = false, done } = {}) {
+  async function publicPage(req, res, co, { key, err, v = {}, askName = false, askHeight = false, done } = {}) {
     const today = R.todayLocal(), rides = (await ridesFor(co, today, addDays(today, AHEAD))).filter((x) => !x.cancelled || x.date >= today);
     const m = /^\d{4}-\d{2}$/.test(req.query.m || "") ? req.query.m : (key ? key.slice(0, 7) : today.slice(0, 7));
     const me = await whoFromCookie(req, co);
@@ -144,6 +144,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
             <form method="post" action="${base}/signup" style="margin:0 0 10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}">${keepSlot}<input type="hidden" name="rent" value="0"><button class="btn tblbtn">Switch to my own bike</button></form>`
           : `<p>Riding your own bike.</p>${rentalOpen(rt, taken) ? `<form class="rs-bike" method="post" action="${base}/signup" style="margin-bottom:10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}">${keepSlot}<input type="hidden" name="rent" value="1">
               <b>Need a bike? Rent one${rt && rt.price ? ` (AED ${nf(+rt.price)})` : ""}</b>${rentLine}<button class="btn primary">Book a rental bike</button></form>` : ""}`}
+          ${C.needsHeight(me) ? `<form class="form ht-once" method="post" action="${base}/height"><input type="hidden" name="k" value="${h(sel.key)}">${C.heightField({ h, url: "", show: true })}<button class="btn">Save my height</button></form>` : ""}
           <p class="hint">Bring your personal QR code: <a href="${h(C.cqPath(me.pid))}">open my QR code</a>.</p>
           <form method="post" action="${base}/cancel"><input type="hidden" name="k" value="${h(sel.key)}"><button class="btn" data-confirm="Cancel your place${mine.rent ? " and your rental bike" : ""}?">Can't make it? Cancel my place</button></form>${whoList}`;
       } else {
@@ -155,6 +156,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
             ${askName ? `<p class="hint" style="margin:0">We couldn't find you on the ${h(co.name)} list. Add your name and mobile to join.</p>
               <label>Full name<input name="full_name" required maxlength="120" value="${h(v.full_name || "")}"></label>
               <label>Mobile<input name="mobile" maxlength="30" inputmode="tel" value="${h(v.mobile || "")}" placeholder="05x xxx xxxx"></label>` : ""}`}
+            ${C.heightField({ h, url: `${base}/height-check`, value: v.height_cm, show: me ? C.needsHeight(me) : askName || askHeight })}
             ${slotPick}
             ${viaLink ? `<fieldset class="rs-bike"><legend>Bike</legend>
               <label class="check"><input type="radio" name="rent" value="0" ${v.rent === "1" ? "" : "checked"}> <span>I'll bring my own bike</span></label>
@@ -175,7 +177,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
         <p class="hint" style="margin:12px 0 0">${week.length && week[0].date <= sunday ? "This week" : "Next ride"} · tap a date above for other rides</p><div class="rs-list" style="margin-top:6px">${list}</div></section>
       <section class="card" id="signup">${panel || '<p class="muted" style="margin:0">Tap a ride in the calendar to sign up.</p>'}</section></div>
       <p class="muted" style="text-align:center;font-size:12px">Cycling Development · <a href="https://wa.me/?text=${encodeURIComponent(shareMsg)}" target="_blank" rel="noopener">Share this page</a></p>`,
-    { wide: false }));
+    { wide: false, scripts: '<script src="/heightask.js"></script>' }));
   }
   app.get("/ride/:token", wrap(async (req, res) => {
     const co = await companyByToken(req.params.token);
@@ -194,7 +196,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     const co = await companyByToken(req.params.token); if (!co) return res.status(404).send("Not found");
     const b = req.body || {}, key = R.clean(b.k), ride = await rideByKey(co, key), today = R.todayLocal();
     if (!ride || ride.cancelled || ride.date < today || ride.date > addDays(today, AHEAD)) return publicPage(req, res, co, { key, err: "That ride isn't open for sign-up." });
-    const again = (err, askName) => publicPage(req, res, co, { key, err, v: b, askName });
+    const again = (err, askName, askHeight) => publicPage(req, res, co, { key, err, v: b, askName, askHeight });
     // who: remembered on this phone, an ID, or a work email; new people join with name and mobile
     const whoTxt = R.clean(b.who), pid = C.pidFromScan(whoTxt), mail = R.normEmail(whoTxt);
     let p = (await whoFromCookie(req, co));
@@ -210,13 +212,21 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
       if (doms.length && !doms.some((d) => mail.endsWith("@" + d))) return again(`Use your ${co.name} work email (${doms.join(", ")}).`);
       if (co.qr_access === "list") return again(`You're not on the ${co.name} list yet. Please ask the programme team to add you.`);
       if (R.clean(b.full_name).length < 3) return again("", true);
+      if (!C.heightCm(b.height_cm)) return again(b.height_cm ? "Enter your height in cm, for example 165." : "Please add your height.", true);
       p = await tx(async (c) => {
         const np = await C.createParticipant(c, { company: co.code, full_name: b.full_name, email: mail }, "Ride sign-up", "Ride sign-up");
         const ph = R.normPhone(b.mobile); return ph ? (await c.query("UPDATE corp_participants SET mobile = $2 WHERE id = $1 RETURNING *", [np.id, ph])).rows[0] : np;
       });
     }
+    // height: asked once, only when her record has none (changing the bike or timing of a place she already has never asks)
+    const hcm = C.heightCm(b.height_cm);
+    if (C.needsHeight(p)) {
+      const already = (await pool.query("SELECT 1 FROM corp_signups WHERE ride_key = $1 AND participant_id = $2 AND status = 'Coming'", [key, p.id])).rowCount;
+      if (!hcm && !already) return again(b.height_cm ? "Enter your height in cm, for example 165." : "One more question before you're in: your height.", false, true);
+      if (hcm) p = await C.saveHeight(pool, p, hcm, "Ride sign-up");
+    }
     const slotIn = ride.slots.includes(R.clean(b.slot)) ? R.clean(b.slot) : null;
-    const rent = b.rent === "1", viaLink = !!(await shopOf()).link, height = null; // height comes from her record (the uploaded list), not asked here
+    const rent = b.rent === "1", viaLink = !!(await shopOf()).link, height = p.height_cm || null; // from her record (the uploaded list, or asked once above)
     const out = await tx(async (c) => {
       await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [co.code + key]); // one booking at a time per ride
       const rt = (await c.query("SELECT * FROM corp_ride_rental WHERE company = $1 AND ride_key = $2", [co.code, key])).rows[0];
@@ -236,6 +246,24 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     if (out.err) return again(out.err);
     remember(res, co, p);
     res.redirect(303, `/ride/${encodeURIComponent(co.signup_token)}?k=${encodeURIComponent(key)}&done=1#signup`);
+  }));
+  /** Does this email / ID need the height question? Answers yes or no only, never the height itself. */
+  const rlh = limit ? limit("heightcheck", 60, 60 * 60e3) : (req, res, next) => next();
+  app.post("/ride/:token/height-check", rlh, wrap(async (req, res) => {
+    const co = await companyByToken(req.params.token); if (!co) return res.status(404).json({ ask: false });
+    const whoTxt = R.clean((req.body || {}).who), pid = C.pidFromScan(whoTxt), mail = R.normEmail(whoTxt);
+    let p = null;
+    if (pid) p = (await pool.query("SELECT height_cm FROM corp_participants WHERE pid = $1 AND company = $2", [pid, co.code])).rows[0] || null;
+    else if (R.EMAIL_RE.test(mail || "")) p = await C.findParticipant(pool, co.code, { email: mail });
+    else return res.json({ ask: false });
+    res.set("Cache-Control", "no-store").json({ ask: C.needsHeight(p) });
+  }));
+  app.post("/ride/:token/height", rl, wrap(async (req, res) => {
+    const co = await companyByToken(req.params.token); if (!co) return res.status(404).send("Not found");
+    const b = req.body || {}, key = R.clean(b.k), me = await whoFromCookie(req, co), hcm = C.heightCm(b.height_cm);
+    if (me && !hcm) return publicPage(req, res, co, { key, err: "Enter your height in cm, for example 165." });
+    if (me) await C.saveHeight(pool, me, hcm, "Ride sign-up");
+    res.redirect(303, `/ride/${encodeURIComponent(co.signup_token)}?k=${encodeURIComponent(key)}#signup`);
   }));
   app.post("/ride/:token/cancel", rl, wrap(async (req, res) => {
     const co = await companyByToken(req.params.token); if (!co) return res.status(404).send("Not found");

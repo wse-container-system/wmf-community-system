@@ -1202,3 +1202,10 @@ table.sizes .tot { background: var(--accent-wash, #eef0fd); color: var(--accent,
 /* remove a sign-up: a quiet ✕ that only turns red on hover */
 .btn.tblbtn.rm-btn { color: var(--muted); border-color: transparent; padding: 0 8px; }
 .btn.tblbtn.rm-btn:hover, .btn.tblbtn.rm-btn:focus-visible { color: var(--crit-ink); border-color: color-mix(in srgb, var(--crit) 40%, var(--line)); }
+
+/* one-time height question on public sign-up forms (shown only when the record has no height) */
+.ht-ask { display: grid; gap: 4px; border: 1px dashed var(--line); border-radius: 12px; padding: 10px 12px; background: #fafbff; }
+.ht-ask[hidden] { display: none; }
+.ht-ask input[name=height_cm] { max-width: 160px; }
+.ht-ask .hint { margin: 0; font-size: 12.5px; }
+.ht-once { margin: 0 0 10px; gap: 8px; }
