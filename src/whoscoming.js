@@ -35,8 +35,8 @@ function cards(list, { slots = [], removeBase = "", shop = "the shop" } = {}) {
   const one = (x) => {
     const bike = x.rent ? `Rental bike${x.ref ? " · " + x.ref : ` (books with ${shop})`}` : "Own bike";
     const em = x.emergency_contact_name || x.emergency_contact_phone;
-    return `<details class="wc-p"><summary><span class="wc-av" aria-hidden="true">${h(initials(x.full_name))}</span><span class="wc-nm"><b>${h(x.full_name)}</b><span class="muted">${h(x.pid)}${x.department ? " · " + h(x.department) : ""}</span></span>
-        <span class="wc-tags">${x.rent ? '<span class="wc-tag">Rental</span>' : ""}${em ? "" : '<span class="wc-tag warn" title="No emergency contact on file">No emergency contact</span>'}</span><span class="wc-chev" aria-hidden="true"></span></summary>
+    return `<details class="wc-p" name="wc-person"><summary><span class="wc-av" aria-hidden="true">${h(initials(x.full_name))}</span><span class="wc-nm"><b>${h(x.full_name)}</b><span class="muted">${h(x.pid)}${x.department ? " · " + h(x.department) : ""}</span></span>
+        <span class="wc-tags">${x.rent ? '<span class="wc-tag">Rental</span>' : ""}${em ? "" : '<span class="wc-tag warn" title="No emergency contact on file">No emergency contact</span>'}</span>${em ? "" : '<span class="wc-dot" title="No emergency contact on file" aria-label="No emergency contact on file"></span>'}<span class="wc-chev" aria-hidden="true"></span></summary>
       <div class="wc-body">
         <dl>
           <dt>Mobile</dt><dd>${phone(x.mobile)}</dd>
@@ -45,6 +45,8 @@ function cards(list, { slots = [], removeBase = "", shop = "the shop" } = {}) {
         <div class="wc-em"><span class="wc-eh">Emergency contact</span>
           ${em ? `<dl><dt>Name</dt><dd>${h(x.emergency_contact_name || "—")}</dd><dt>Phone</dt><dd>${phone(x.emergency_contact_phone)}</dd></dl>` : '<p class="muted" style="margin:4px 0 0">Not on file. Ask her before the ride, or add it on her profile.</p>'}</div>
         <dl class="wc-more">
+          <dt class="wc-mo">ID</dt><dd class="wc-mo">${h(x.pid)}</dd>
+          ${x.department ? `<dt class="wc-mo">Department</dt><dd class="wc-mo">${h(x.department)}</dd>` : ""}
           ${slots.length ? `<dt>Timing</dt><dd>${x.slot && slots.includes(x.slot) ? h(C.slotLabel(x.slot)) : "Not chosen"}</dd>` : ""}
           <dt>Bike</dt><dd>${h(bike)}${x.height_cm ? ` · ${nf(x.height_cm)} cm` : ""}${x.bike_size ? ` · size ${h(x.bike_size)}` : ""}</dd>
           ${x.cycling_level != null ? `<dt>Level</dt><dd>${h(LEVELS[x.cycling_level] || x.cycling_level)}</dd>` : ""}
@@ -97,7 +99,7 @@ function routes(app, { need, page, wrap, actor, user }) {
         <span class="wc-big"><b>${nf(who.length)}</b> coming</span></div>
         ${ride.slots.length ? `<div class="wc-sum" aria-label="Coming per timing">${ride.slots.map((sl) => `<span class="wc-chip"><b>${h(C.slotLabel(sl))}</b> (${nf(who.filter((x) => x.slot === sl).length)})</span>`).join("")}${who.some((x) => !ride.slots.includes(x.slot)) ? `<span class="wc-chip muted">Timing not chosen (${nf(who.filter((x) => !ride.slots.includes(x.slot)).length)})</span>` : ""}</div>` : ""}
         ${ride.cancelled ? '<div class="alert warn"><span class="ic">!</span><span>This ride is marked cancelled.</span></div>' : ""}
-        ${who.length ? `<p class="hint" style="margin:0 0 10px">Tap a name for her mobile, email and emergency contact.${noEm ? ` ${nf(noEm)} ${noEm === 1 ? "has" : "have"} no emergency contact on file.` : ""}</p>` : ""}
+        ${who.length ? `<p class="hint wc-hint" style="margin:0 0 10px">Tap a name for her mobile, email and emergency contact.${noEm ? ` ${nf(noEm)} ${noEm === 1 ? "has" : "have"} no emergency contact on file.` : ""}</p>` : ""}
         ${cards(who, { slots: ride.slots })}
         <div class="toolbar" style="margin:14px 0 0"><a class="btn" href="/corporate/signups/${encodeURIComponent(co.code)}/${encodeURIComponent(ride.key)}">Rental bikes &amp; manage</a><a class="btn ghost" href="/corporate/signups?company=${encodeURIComponent(co.code)}">Share the sign-up link</a></div></section>`
       : `<section class="card"><p class="muted" style="margin:0">No ${h(co.name)} rides in the next 8 weeks. Add them on <a href="/corporate/schedule">Schedule</a>.</p></section>`;
