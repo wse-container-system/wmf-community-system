@@ -38,11 +38,14 @@ function phone(num) {
  * The people cards. list: rows from corpsignup.signups(). opts.slots: the ride's timings (groups the cards),
  * opts.removeBase: staff ride page address (adds a Remove button), opts.shop: the bike shop name.
  */
-function cards(list, { slots = [], removeBase = "", shop = "the shop", arrived = null, live = "" } = {}) {
+function cards(list, { slots = [], removeBase = "", shop = "the shop", arrived = null, live = "", share = null } = {}) {
   if (!list.length) return '<p class="muted wc-empty">Nobody has signed up yet.</p>';
   const track = !!arrived, at = (x) => (arrived && arrived[x.participant_id]) || "";
   const here = (l) => l.filter((x) => at(x)).length;
+  // the manager link without contact details: a plain row per person, nothing to open
+  const flat = (x) => `<div class="wc-p wc-flat${at(x) ? " in" : ""}" data-p="${x.participant_id}"><div class="wc-row"><span class="wc-av" aria-hidden="true">${h(initials(x.full_name))}</span><span class="wc-nm"><b>${h(x.full_name)}</b>${x.department ? `<span class="muted">${h(x.department)}</span>` : ""}</span>${track ? `<span class="wc-ok" title="Arrived" aria-label="Arrived"></span>` : ""}</div></div>`;
   const one = (x) => {
+    if (share && !share.contacts) return flat(x);
     const bike = x.rent ? `Rental bike${x.ref ? " · " + x.ref : ` (books with ${shop})`}` : "Own bike";
     const em = x.emergency_contact_name || x.emergency_contact_phone;
     return `<details class="wc-p${at(x) ? " in" : ""}" name="wc-person" data-p="${x.participant_id}"><summary><span class="wc-av" aria-hidden="true">${h(initials(x.full_name))}</span><span class="wc-nm"><b>${h(x.full_name)}</b><span class="muted">${h(x.pid)}${x.department ? " · " + h(x.department) : ""}</span></span>
@@ -53,7 +56,7 @@ function cards(list, { slots = [], removeBase = "", shop = "the shop", arrived =
           <dt>Email</dt><dd>${x.email ? `<a href="mailto:${h(x.email)}">${h(x.email)}</a>` : '<span class="muted">Not on file</span>'}</dd>
         </dl>
         <div class="wc-em"><span class="wc-eh">Emergency contact</span>
-          ${em ? `<dl><dt>Name</dt><dd>${h(x.emergency_contact_name || "—")}</dd><dt>Phone</dt><dd>${phone(x.emergency_contact_phone)}</dd></dl>` : '<p class="muted" style="margin:4px 0 0">Not on file. Ask her before the ride, or add it on her profile.</p>'}</div>
+          ${em ? `<dl><dt>Name</dt><dd>${h(x.emergency_contact_name || "—")}</dd><dt>Phone</dt><dd>${phone(x.emergency_contact_phone)}</dd></dl>` : `<p class="muted" style="margin:4px 0 0">Not on file.${share ? "" : " Ask her before the ride, or add it on her profile."}</p>`}</div>
         <dl class="wc-more">
           ${track ? `<dt>Arrived</dt><dd class="wc-at">${at(x) ? `Checked in ${h(at(x))}` : '<span class="muted">Not yet</span>'}</dd>` : ""}
           <dt class="wc-mo">ID</dt><dd class="wc-mo">${h(x.pid)}</dd>
@@ -63,7 +66,7 @@ function cards(list, { slots = [], removeBase = "", shop = "the shop", arrived =
           ${x.cycling_level != null ? `<dt>Level</dt><dd>${h(LEVELS[x.cycling_level] || x.cycling_level)}</dd>` : ""}
           <dt>Signed up</dt><dd>${h(require("./views").fmtTs(x.created_at))}</dd>
         </dl>
-        <div class="toolbar" style="margin:10px 0 0"><a class="btn tblbtn" href="/corporate/participants/${encodeURIComponent(x.pid)}">Full profile</a>${removeBase ? `<form method="post" action="${removeBase}/remove" style="display:inline"><input type="hidden" name="id" value="${x.id}"><button class="btn tblbtn" data-confirm="Remove ${h(x.full_name)} from this ride?">Remove from ride</button></form>` : ""}</div>
+        ${share ? "" : `<div class="toolbar" style="margin:10px 0 0"><a class="btn tblbtn" href="/corporate/participants/${encodeURIComponent(x.pid)}">Full profile</a>${removeBase ? `<form method="post" action="${removeBase}/remove" style="display:inline"><input type="hidden" name="id" value="${x.id}"><button class="btn tblbtn" data-confirm="Remove ${h(x.full_name)} from this ride?">Remove from ride</button></form>` : ""}</div>`}
       </div></details>`;
   };
   const top = track ? `<div class="wc-arr" data-live="${h(live)}" aria-live="polite"><span class="wc-ok" aria-hidden="true"></span><span><b class="wc-an">${nf(here(list))}</b> of ${nf(list.length)} arrived</span><span class="muted wc-upd">Ticks appear as people scan their QR</span></div>` : "";
@@ -98,7 +101,71 @@ async function tracking(co, ride) {
   return { arrived: await arrivals(co, ride), live: "/corporate/coming/arrived?" + new URLSearchParams({ company: co.code, ride: ride.key }) };
 }
 
-function routes(app, { need, page, wrap, actor, user }) {
+// ---------- the manager link: read-only, no sign-in, one link for every company ----------
+const crypto = require("crypto");
+const KEY = "comingShare";
+async function shareSettings() {
+  const r = (await pool.query("SELECT value FROM settings WHERE key = $1", [KEY])).rows[0];
+  return (r && r.value) || {};
+}
+async function saveShare(patch) {
+  await pool.query("INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = settings.value || $2", [KEY, JSON.stringify(patch)]);
+  return shareSettings();
+}
+const newToken = () => crypto.randomBytes(18).toString("base64url");
+async function shareToken() {
+  const s = await shareSettings();
+  return s.token || (await saveShare({ token: newToken() })).token;
+}
+/** The share settings if tok is the current manager link, else null. */
+async function shareOk(tok) {
+  const s = await shareSettings();
+  return s.token && typeof tok === "string" && tok.length === s.token.length && crypto.timingSafeEqual(Buffer.from(tok), Buffer.from(s.token)) ? s : null;
+}
+
+/** Company pills, ride chips and the chosen ride: the same for staff and for the manager link. */
+async function view(list, q, { base, share = null }) {
+  const co = list.find((x) => x.code === q.company) || list[0], today = R.todayLocal();
+  const rides = await S().ridesFor(co, today, addDays(today, AHEAD));
+  const cnt = await S().counts(co, rides.map((x) => x.key));
+  const ride = rides.find((x) => x.key === q.ride) || rides.find((x) => !x.cancelled) || rides[0] || null;
+  const who = ride ? await S().signups(co, ride.key) : [];
+  const qs = (o) => base + "?" + new URLSearchParams(o);
+  const coTabs = list.length > 1 ? `<nav class="wc-tabs" aria-label="Company">${list.map((x) => `<a href="${h(qs({ company: x.code }))}" ${x.code === co.code ? 'aria-current="page"' : ""}>${h(x.name)}</a>`).join("")}</nav>` : "";
+  const rideTabs = rides.length ? `<nav class="wc-rides" aria-label="Rides">${rides.slice(0, 12).map((x) => `<a href="${h(qs({ company: co.code, ride: x.key }))}" ${ride && x.key === ride.key ? 'aria-current="page"' : ""}><b>${h(DOW[new Date(x.date + "T12:00:00Z").getUTCDay()])} ${h(fmtDate(x.date).replace(/ \d{4}$/, ""))}</b><span>${x.cancelled ? "Cancelled" : `${nf((cnt[x.key] || {}).n || 0)} coming`}</span></a>`).join("")}</nav>` : "";
+  const noEm = who.filter((x) => !x.emergency_contact_name && !x.emergency_contact_phone).length;
+  const tr = await tracking(co, ride);
+  if (tr.live && share) tr.live = base + "/arrived?" + new URLSearchParams({ company: co.code, ride: ride.key });
+  const contacts = !share || share.contacts;
+  const body = ride ? `<section class="card wc-ride"><div class="wc-sh"><div><h2>${h(dayLabel(ride.date))}${ride.date === today ? " · today" : ""}</h2>
+        <p class="muted" style="margin:2px 0 0">${h(ride.title)}${whenTxt(ride) ? " · " + h(whenTxt(ride)) : ""}${ride.where ? " · " + h(ride.where) : ""}</p></div>
+        <span class="wc-big"><b>${nf(who.length)}</b> coming</span></div>
+        ${ride.slots.length ? `<div class="wc-sum" aria-label="Coming per timing">${ride.slots.map((sl) => `<span class="wc-chip"><b>${h(C.slotLabel(sl))}</b> (${nf(who.filter((x) => x.slot === sl).length)})</span>`).join("")}${who.some((x) => !ride.slots.includes(x.slot)) ? `<span class="wc-chip muted">Timing not chosen (${nf(who.filter((x) => !ride.slots.includes(x.slot)).length)})</span>` : ""}</div>` : ""}
+        ${ride.cancelled ? '<div class="alert warn"><span class="ic">!</span><span>This ride is marked cancelled.</span></div>' : ""}
+        ${who.length && contacts ? `<p class="hint wc-hint" style="margin:0 0 10px">Tap a name for her mobile, email and emergency contact.${noEm && !share ? ` ${nf(noEm)} ${noEm === 1 ? "has" : "have"} no emergency contact on file.` : ""}</p>` : ""}
+        ${cards(who, { slots: ride.slots, share, ...tr })}
+        ${share ? "" : `<div class="toolbar" style="margin:14px 0 0"><a class="btn" href="/corporate/signups/${encodeURIComponent(co.code)}/${encodeURIComponent(ride.key)}">Rental bikes &amp; manage</a><a class="btn ghost" href="/corporate/signups?company=${encodeURIComponent(co.code)}">Share the sign-up link</a></div>`}</section>`
+    : `<section class="card"><p class="muted" style="margin:0">No ${h(co.name)} rides in the next 8 weeks.${share ? "" : ` Add them on <a href="/corporate/schedule">Schedule</a>.`}</p></section>`;
+  return { co, ride, who, html: coTabs + rideTabs + body };
+}
+
+/** Staff card: the manager link with copy / WhatsApp / email, the contact details switch (off unless turned on), and a new link. */
+async function shareCard(req) {
+  const tok = await shareToken(), s = await shareSettings();
+  const url = `${req.protocol}://${req.get("host")}/coming/${tok}`;
+  const msg = `Who's coming to our corporate rides (updates live): ${url}`;
+  return `<section class="card wc-share" id="share"><h2>Share with your manager</h2>
+    <p class="lead">A read-only link, no sign-in needed: every company's rides, who's coming per timing, and green ticks as people arrive.
+      ${s.contacts ? "<b>Contact details are shown</b>: tapping a name opens her mobile, email and emergency contact." : "Names only: no mobile, email or emergency contact."}</p>
+    <div class="wc-link"><input class="inp" readonly value="${h(url)}" aria-label="Manager link"><button class="btn primary" type="button" data-copy="${h(url)}">Copy link</button></div>
+    <div class="toolbar" style="margin:10px 0 0"><a class="btn" href="https://wa.me/?text=${h(encodeURIComponent(msg))}" target="_blank" rel="noopener">WhatsApp ↗</a><a class="btn" href="mailto:?subject=${h(encodeURIComponent("Who's coming"))}&amp;body=${h(encodeURIComponent(msg))}">Email</a><a class="btn" href="${h(url)}" target="_blank" rel="noopener">Open</a></div>
+    <form method="post" action="/corporate/coming/share" class="wc-switch"${s.contacts ? "" : ' data-confirm="Show mobile, email and emergency contacts to anyone with this link?"'}><input type="hidden" name="contacts" value="${s.contacts ? "" : "1"}">
+      <span><b>Contact details on the link</b> <span class="badge${s.contacts ? " warn" : ""}">${s.contacts ? "On" : "Off"}</span><br><span class="hint">Mobile, email and emergency contact. Anyone with the link would see them.</span></span>
+      <button class="btn tblbtn">${s.contacts ? "Turn off" : "Turn on"}</button></form>
+    <form method="post" action="/corporate/coming/share/new" data-confirm="Make a new link? The old one will stop working." style="margin:10px 0 0"><button class="btn tblbtn">New link (old one stops working)</button></form></section>`;
+}
+
+function routes(app, { need, page, wrap, actor, user, setFlash, limit }) {
   const STAFF = need("admin", "coordinator");
   // ids of people who have checked in; the open page asks every 20 seconds so ticks appear without a refresh
   app.get("/corporate/coming/arrived", STAFF, wrap(async (req, res) => {
@@ -109,29 +176,49 @@ function routes(app, { need, page, wrap, actor, user }) {
   app.get("/corporate/coming", STAFF, wrap(async (req, res) => {
     const list = await C.companiesFor(user(req));
     if (!list.length) return res.redirect("/corporate");
-    const co = list.find((x) => x.code === req.query.company) || list[0], today = R.todayLocal();
-    const rides = await S().ridesFor(co, today, addDays(today, AHEAD));
-    const cnt = await S().counts(co, rides.map((x) => x.key));
-    const ride = rides.find((x) => x.key === req.query.ride) || rides.find((x) => !x.cancelled) || rides[0] || null;
-    const who = ride ? await S().signups(co, ride.key) : [];
-    if (who.length) await audit(pool, actor(req), "corp.coming.view", "corp_ride", `${co.code}:${ride.key}`, null, null, `Viewed who's coming with contact details (${who.length})`);
-    const qs = (o) => "/corporate/coming?" + new URLSearchParams(o);
-    const coTabs = list.length > 1 ? `<nav class="wc-tabs" aria-label="Company">${list.map((x) => `<a href="${h(qs({ company: x.code }))}" ${x.code === co.code ? 'aria-current="page"' : ""}>${h(x.name)}</a>`).join("")}</nav>` : "";
-    const rideTabs = rides.length ? `<nav class="wc-rides" aria-label="Rides">${rides.slice(0, 12).map((x) => `<a href="${h(qs({ company: co.code, ride: x.key }))}" ${ride && x.key === ride.key ? 'aria-current="page"' : ""}><b>${h(DOW[new Date(x.date + "T12:00:00Z").getUTCDay()])} ${h(fmtDate(x.date).replace(/ \d{4}$/, ""))}</b><span>${x.cancelled ? "Cancelled" : `${nf((cnt[x.key] || {}).n || 0)} coming`}</span></a>`).join("")}</nav>` : "";
-    const noEm = who.filter((x) => !x.emergency_contact_name && !x.emergency_contact_phone).length;
-    const body = ride ? `<section class="card wc-ride"><div class="wc-sh"><div><h2>${h(dayLabel(ride.date))}${ride.date === today ? " · today" : ""}</h2>
-        <p class="muted" style="margin:2px 0 0">${h(ride.title)}${whenTxt(ride) ? " · " + h(whenTxt(ride)) : ""}${ride.where ? " · " + h(ride.where) : ""}</p></div>
-        <span class="wc-big"><b>${nf(who.length)}</b> coming</span></div>
-        ${ride.slots.length ? `<div class="wc-sum" aria-label="Coming per timing">${ride.slots.map((sl) => `<span class="wc-chip"><b>${h(C.slotLabel(sl))}</b> (${nf(who.filter((x) => x.slot === sl).length)})</span>`).join("")}${who.some((x) => !ride.slots.includes(x.slot)) ? `<span class="wc-chip muted">Timing not chosen (${nf(who.filter((x) => !ride.slots.includes(x.slot)).length)})</span>` : ""}</div>` : ""}
-        ${ride.cancelled ? '<div class="alert warn"><span class="ic">!</span><span>This ride is marked cancelled.</span></div>' : ""}
-        ${who.length ? `<p class="hint wc-hint" style="margin:0 0 10px">Tap a name for her mobile, email and emergency contact.${noEm ? ` ${nf(noEm)} ${noEm === 1 ? "has" : "have"} no emergency contact on file.` : ""}</p>` : ""}
-        ${cards(who, { slots: ride.slots, ...(await tracking(co, ride)) })}
-        <div class="toolbar" style="margin:14px 0 0"><a class="btn" href="/corporate/signups/${encodeURIComponent(co.code)}/${encodeURIComponent(ride.key)}">Rental bikes &amp; manage</a><a class="btn ghost" href="/corporate/signups?company=${encodeURIComponent(co.code)}">Share the sign-up link</a></div></section>`
-      : `<section class="card"><p class="muted" style="margin:0">No ${h(co.name)} rides in the next 8 weeks. Add them on <a href="/corporate/schedule">Schedule</a>.</p></section>`;
+    const v = await view(list, req.query, { base: "/corporate/coming" });
+    if (v.who.length) await audit(pool, actor(req), "corp.coming.view", "corp_ride", `${v.co.code}:${v.ride.key}`, null, null, `Viewed who's coming with contact details (${v.who.length})`);
+    const all = !user(req).company; // the manager link covers every company, so only staff who see them all can share it
     res.set("Cache-Control", "no-store").send(page(req, "Who's coming", `<div class="wc">
-      <div class="card-head"><div><h2 style="font-size:22px">Who's coming</h2><p class="muted" style="margin:2px 0 0">Everyone signed up for a ride. Only signed-in staff can see contact details.</p></div></div>
-      ${coTabs}${rideTabs}${body}</div><script src="/whoscoming.js" defer></script>`, { active: "/corporate/coming" }));
+      <div class="card-head"><div><h2 style="font-size:22px">Who's coming</h2><p class="muted" style="margin:2px 0 0">Everyone signed up for a ride. Only signed-in staff can see contact details.</p></div>${all ? '<a class="btn" href="#share">Share with manager</a>' : ""}</div>
+      ${v.html}${all ? await shareCard(req) : ""}</div><script src="/whoscoming.js" defer></script>`, { active: "/corporate/coming" }));
+  }));
+  const onlyAll = (req, res, next) => (user(req).company ? res.redirect("/corporate/coming") : next());
+  app.post("/corporate/coming/share", STAFF, onlyAll, wrap(async (req, res) => {
+    const before = await shareSettings(), on = req.body.contacts === "1";
+    await saveShare({ contacts: on, token: before.token || newToken() });
+    await audit(pool, actor(req), "corp.coming.share", "settings", KEY, { contacts: !!before.contacts }, { contacts: on }, null);
+    setFlash(req, "ok", on ? "Contact details are now shown on the manager link." : "Contact details are hidden on the manager link: names only.");
+    res.redirect("/corporate/coming#share");
+  }));
+  app.post("/corporate/coming/share/new", STAFF, onlyAll, wrap(async (req, res) => {
+    await saveShare({ token: newToken() });
+    await audit(pool, actor(req), "corp.coming.share.reset", "settings", KEY, null, null, null);
+    setFlash(req, "ok", "New manager link made. The old link no longer opens.");
+    res.redirect("/corporate/coming#share");
+  }));
+
+  // the manager's page and its live ticks: no sign-in, read-only
+  const gone = (req, res) => res.status(404).send(page(req, "Who's coming", `<section class="card"><h2>This link doesn't work</h2><p class="lead">Ask the WMF team to send it again.</p></section>`, { wide: false }));
+  app.get("/coming/:tok/arrived", limit("comingarrived", 600, 60 * 60e3), wrap(async (req, res) => {
+    res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
+    if (!(await shareOk(req.params.tok))) return res.status(404).json({ arrived: {} });
+    const co = (await C.companies()).find((x) => x.code === req.query.company);
+    const ride = co ? await S().rideByKey(co, req.query.ride) : null;
+    res.json({ arrived: ride ? await arrivals(co, ride) : {} });
+  }));
+  app.get("/coming/:tok", limit("comingview", 300, 60 * 60e3), wrap(async (req, res) => {
+    const s = await shareOk(req.params.tok);
+    res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex", "Referrer-Policy": "no-referrer" });
+    if (!s) return gone(req, res);
+    const list = await C.companies();
+    if (!list.length) return gone(req, res);
+    const v = await view(list, req.query, { base: "/coming/" + encodeURIComponent(req.params.tok), share: { contacts: !!s.contacts } });
+    if (s.contacts && v.who.length) await audit(pool, "manager link", "corp.coming.view", "corp_ride", `${v.co.code}:${v.ride.key}`, null, null, `Viewed who's coming with contact details on the manager link (${v.who.length})`);
+    res.send(page(req, "Who's coming", `<div class="wc">
+      <div class="card-head"><div><h2 style="font-size:22px">Who's coming</h2><p class="muted" style="margin:2px 0 0">Corporate rides · updates live</p></div></div>
+      ${v.html}<p class="hint" style="text-align:center">Shared by the WMF team · ${s.contacts ? "contact details are private, please don't forward" : "names only, no contact details"}.</p></div><script src="/whoscoming.js" defer></script>`));
   }));
 }
 
-module.exports = { routes, cards, strip, nextRides, tracking };
+module.exports = { routes, cards, strip, nextRides, tracking, shareToken };
