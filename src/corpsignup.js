@@ -344,8 +344,8 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
         ${bikes.length ? `<details style="margin-top:10px"><summary class="hint">See the WhatsApp message</summary><pre class="rs-msg">${h(msg)}</pre></details>` : ""}${shop.phone ? "" : `<p class="hint">Add the shop's WhatsApp number on <a href="/corporate/signups?company=${h(co.code)}">Ride sign-ups</a> so the message opens in their chat.</p>`}</section>
       <section class="card c12"><div class="si-top"><h2>Who's coming (${nf(who.length)})</h2><a class="btn primary" href="/corporate/coming?${h(new URLSearchParams({ company: co.code, ride: ride.key }))}">Open Who's coming</a></div>
         ${ride.slots.length ? `<div class="wc-sum">${ride.slots.map((sl) => `<span class="wc-chip"><b>${h(SL(sl))}</b> (${nf(who.filter((x) => x.slot === sl).length)})</span>`).join("")}</div>` : ""}
-        ${who.length ? '<p class="hint" style="margin:0 0 10px">Tap a name for her mobile, email and emergency contact.</p>' : ""}
-        <div class="wc">${require("./whoscoming").cards(who, { slots: ride.slots, removeBase: base, shop: shop.name || "the shop" })}</div></section></div>`, { active: "/corporate/signups" }));
+        ${who.length ? '<p class="hint wc-hint" style="margin:0 0 10px">Tap a name for her mobile, email and emergency contact.</p>' : ""}
+        <div class="wc">${require("./whoscoming").cards(who, { slots: ride.slots, removeBase: base, shop: shop.name || "the shop", ...(await require("./whoscoming").tracking(co, ride)) })}</div></section></div><script src="/whoscoming.js" defer></script>`, { active: "/corporate/signups" }));
   }));
   app.post("/corporate/signups/:code/:key/rental", S, wrap(async (req, res) => {
     const L = await loadRide(req); if (!L) return res.redirect("/corporate/signups");
@@ -379,3 +379,4 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
 module.exports.ridesFor = ridesFor;
 module.exports.signups = signups;
 module.exports.counts = counts;
+module.exports.rideByKey = rideByKey;
