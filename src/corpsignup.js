@@ -12,6 +12,8 @@ const R = require("./rules");
 const C = require("./corpdata");
 const { h, fmtDate, monLabel, nf, table, raw } = require("./views");
 const { addDays, addMonths } = require("./engine").helpers;
+const MAIL = require("./mailer");
+const { confirmEmail, mapHref } = require("./ridemail");
 
 const AHEAD = 56; // how far ahead rides are open for sign-up (8 weeks)
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -29,6 +31,7 @@ async function ridesFor(co, from, to) {
   for (const o of await C.occurrences(pool, [co.code], from, to)) {
     const s = o.session;
     out.push({ key: `${o.date}_sc${o.sc.id}`, date: o.date, title: C.schedName(o.sc, co), time: (s && s.start_time) || o.sc.start_time || "", where: (s && s.location) || o.sc.location || "",
+      mapUrl: !(s && s.location) || s.location === o.sc.location ? o.sc.map_url || "" : "",
       cancelled: !!(s && s.status === "Cancelled"), kind: o.sc.kind, slots: C.parseSlots(o.sc.slots) });
   }
   const seen = new Set(out.map((x) => x.date + "|" + x.title));
@@ -36,7 +39,7 @@ async function ridesFor(co, from, to) {
   for (const s of extra) {
     const title = C.sessionName(s, co);
     if (seen.has(s.session_date + "|" + title) || out.some((x) => x.date === s.session_date && x.kind === s.kind)) continue;
-    out.push({ key: `${s.session_date}_s${s.id}`, date: s.session_date, title, time: s.start_time || "", where: s.location || "", cancelled: s.status === "Cancelled", kind: s.kind, slots: [] });
+    out.push({ key: `${s.session_date}_s${s.id}`, date: s.session_date, title, time: s.start_time || "", where: s.location || "", cancelled: s.status === "Cancelled", kind: s.kind, slots: [], mapUrl: "" });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date) || String(a.time).localeCompare(String(b.time)));
 }
@@ -75,6 +78,12 @@ async function shopToken() {
   await pool.query("INSERT INTO settings (key, value) VALUES ('rentalShop', $1) ON CONFLICT (key) DO UPDATE SET value = settings.value || $1", [JSON.stringify({ token: t })]);
   return (await shopOf()).token;
 }
+/** The meeting point, tappable: opens the map. */
+const meetBox = (x) => (x.where ? `<a class="rs-meet" href="${h(mapHref(x.where, x.mapUrl))}" target="_blank" rel="noopener"><span class="rs-pin" aria-hidden="true">📍</span><span><span class="rs-ml">Meeting point</span><b>${h(x.where)}</b></span><span class="rs-go">Map ↗</span></a>` : "");
+/** One-tap cancel link per sign-up: /ride/<company token>/x/<sign-up id>.<signature>. Signed, so it can't be guessed. */
+const cancelCode = (id) => `${id}.${crypto.createHmac("sha256", process.env.SESSION_SECRET || "dev-only-secret").update("cx|" + id).digest("base64url").slice(0, 22)}`;
+const fromCancelCode = (code) => { const m = /^(\d+)\.[\w-]{22}$/.exec(String(code || "")); return m && cancelCode(+m[1]) === code ? +m[1] : null; };
+const baseUrl = (req) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
 const shopOf = async () => { const r = (await pool.query("SELECT value FROM settings WHERE key = 'rentalShop'")).rows[0]; return (r && r.value) || { name: "Wolfi's", phone: "" }; };
 
 module.exports = function corpSignup(app, { need, page, setFlash, actor, user, wrap, limit }) {
@@ -137,7 +146,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
       const rentLine = rt && (rt.price || rt.closes_at) ? `<p class="hint" style="margin:0">${[rt.price ? `AED ${nf(+rt.price)}` : "", rt.closes_at ? `book by ${h(dayLabel(rt.closes_at.slice(0, 10)))} ${h(t12(rt.closes_at.slice(11, 16)))}` : ""].filter(Boolean).join(" · ")}</p>` : "";
       if (sel.cancelled) panel = `<h2>${h(dayLabel(sel.date))}</h2><p class="lead">This session is cancelled.</p>`;
       else if (mine) {
-        panel = `<h2>You're in, ${h(String(mine.full_name).split(" ")[0])}!</h2><p class="lead">${h(dayLabel(sel.date))}${sel.slots.length ? (mine.slot && sel.slots.includes(mine.slot) ? " · <b>" + h(SL(mine.slot)) + "</b>" : "") : sel.time ? " · " + h(t12(sel.time)) : ""}${sel.where ? " · " + h(sel.where) : ""}</p>${slotSwitch}
+        panel = `<h2>You're in, ${h(String(mine.full_name).split(" ")[0])}!</h2><p class="lead">${h(dayLabel(sel.date))}${sel.slots.length ? (mine.slot && sel.slots.includes(mine.slot) ? " · <b>" + h(SL(mine.slot)) + "</b>" : "") : sel.time ? " · " + h(t12(sel.time)) : ""}</p>${meetBox(sel)}${slotSwitch}
           ${mine.rent && viaLink ? `${bookBox}<form method="post" action="${base}/signup" style="margin:8px 0 10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}">${keepSlot}<input type="hidden" name="rent" value="0"><button class="btn tblbtn">I'll bring my own bike instead</button></form>`
           : !mine.rent && viaLink ? `<p>Riding your own bike.</p><form method="post" action="${base}/signup" style="margin:0 0 10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}">${keepSlot}<input type="hidden" name="rent" value="1"><button class="btn">I need a rental bike</button></form>`
           : mine.rent ? `<p class="rs-ref">Rental bike booked · ref <b>${h(mine.ref)}</b></p>
@@ -147,7 +156,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
           <p class="hint">Bring your personal QR code: <a href="${h(C.cqPath(me.pid))}">open my QR code</a>.</p>
           <form method="post" action="${base}/cancel"><input type="hidden" name="k" value="${h(sel.key)}"><button class="btn" data-confirm="Cancel your place${mine.rent ? " and your rental bike" : ""}?">Can't make it? Cancel my place</button></form>${whoList}`;
       } else {
-        panel = `<h2>Sign up · ${h(dayLabel(sel.date))}</h2><p class="lead">${h(sel.title)}${whenTxt(sel) ? " · " + h(whenTxt(sel)) : ""}${sel.where ? " · " + h(sel.where) : ""}</p>
+        panel = `<h2>Sign up · ${h(dayLabel(sel.date))}</h2><p class="lead">${h(sel.title)}${whenTxt(sel) ? " · " + h(whenTxt(sel)) : ""}</p>${meetBox(sel)}
           ${err ? `<div class="flash err" role="alert">${h(err)}</div>` : ""}
           <form class="form" method="post" action="${base}/signup" id="rsForm"><input type="hidden" name="k" value="${h(sel.key)}">
             ${me ? `<p style="margin:0">Signing up as <b>${h(me.full_name)}</b> (${h(me.pid)}). <a href="${base}/forget?k=${encodeURIComponent(sel.key)}">Not you?</a></p><input type="hidden" name="who" value="${h(me.pid)}">`
@@ -182,7 +191,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     if (!co) return res.status(404).send(page(req, "Ride sign-up", `<section class="card"><h2>This link doesn't work</h2><p class="lead">Ask the programme team for the new link.</p></section>`, { wide: false }));
     let key = R.clean(req.query.k);
     if (!key) { const t = R.todayLocal(), next = (await ridesFor(co, t, addDays(t, AHEAD))).find((x) => !x.cancelled); if (next && !req.query.m) key = next.key; }
-    await publicPage(req, res, co, { key, done: req.query.done === "1" ? "You're signed up. See you on the ride!" : req.query.done === "0" ? "Your place is cancelled." : "" });
+    await publicPage(req, res, co, { key, done: req.query.done === "1" ? `You're signed up. See you on the ride!${req.query.mail === "1" ? " A confirmation is on its way to your email." : ""}` : req.query.done === "0" ? "Your place is cancelled." : "" });
   }));
   app.get("/ride/:token/forget", wrap(async (req, res) => {
     const co = await companyByToken(req.params.token); if (!co) return res.redirect("/");
@@ -231,11 +240,15 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
         ON CONFLICT (ride_key, participant_id) DO UPDATE SET rent = $5, height_cm = $6, ref = coalesce(corp_signups.ref, $7), status = 'Coming', slot = $8, updated_at = now()`,
       [co.code, key, ride.date, p.id, rent, rent && height ? height : null, rent && !viaLink ? ref : null, slot]);
       await audit(c, "Ride sign-up", "corp.signup", "corp_participant", p.pid, null, { ride: key, rent, slot });
-      return {};
+      // confirmation email: on a new sign-up (or coming back after cancelling), and an updated one when the timing changes; not for a bike switch
+      const fresh = !cur || cur.status !== "Coming", moved = !fresh && ride.slots.length > 1 && cur.slot !== slot;
+      return { mail: fresh || moved ? { updated: moved, slot, rent, ref } : null };
     });
     if (out.err) return again(out.err);
     remember(res, co, p);
-    res.redirect(303, `/ride/${encodeURIComponent(co.signup_token)}?k=${encodeURIComponent(key)}&done=1#signup`);
+    const willMail = !!(out.mail && MAIL.configured() && R.EMAIL_RE.test(p.email || ""));
+    res.redirect(303, `/ride/${encodeURIComponent(co.signup_token)}?k=${encodeURIComponent(key)}&done=1${willMail ? "&mail=1" : ""}#signup`);
+    if (willMail) sendConfirm(req, co, ride, p, out.mail).catch((e) => console.error("Ride confirmation email failed:", e.message || e)); // never blocks the sign-up
   }));
   app.post("/ride/:token/cancel", rl, wrap(async (req, res) => {
     const co = await companyByToken(req.params.token); if (!co) return res.status(404).send("Not found");
@@ -245,6 +258,67 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
       await audit(pool, "Ride sign-up", "corp.signup.cancel", "corp_participant", me.pid, null, { ride: key });
     }
     res.redirect(303, `/ride/${encodeURIComponent(co.signup_token)}?k=${encodeURIComponent(key)}&done=0#signup`);
+  }));
+
+  // ---------- the confirmation email (sent after the page has answered, so a mail problem never blocks the sign-up)
+  async function emailData(req, co, ride, p, { updated = false, slot, rent, ref }, suId) {
+    const shop = await shopOf(), b = baseUrl(req);
+    return { first: String(p.full_name || "").trim().split(/\s+/)[0] || "there", company: co.name, color: co.color, day: dayLabel(ride.date),
+      when: slot ? SL(slot) : ride.time ? t12(ride.time) : "", where: ride.where, mapUrl: ride.mapUrl, rent, ref, shopName: shop.name, shopLink: shop.link || "",
+      note: `${co.name} Corporate Ride`, qrUrl: b + C.cqPath(p.pid), cancelUrl: `${b}/ride/${encodeURIComponent(co.signup_token)}/x/${cancelCode(suId)}`, updated };
+  }
+  async function sendConfirm(req, co, ride, p, m) {
+    const su = (await pool.query("SELECT id FROM corp_signups WHERE ride_key = $1 AND participant_id = $2", [ride.key, p.id])).rows[0]; if (!su) return;
+    const mail = confirmEmail(await emailData(req, co, ride, p, m, su.id));
+    if (!(await MAIL.send({ to: p.email, subject: mail.subject, text: mail.text, html: mail.html }))) return;
+    await pool.query("UPDATE corp_signups SET confirm_sent_at = now() WHERE id = $1", [su.id]);
+    await audit(pool, "Ride sign-up", "corp.signup.confirm_email", "corp_participant", p.pid, null, { ride: ride.key, slot: m.slot, updated: m.updated });
+  }
+
+  // ---------- cancel from the email: one tap to confirm, then "sign me up again" to undo
+  async function byCode(req) {
+    const co = await companyByToken(req.params.token), id = fromCancelCode(req.params.code); if (!co || !id) return {};
+    const su = (await pool.query("SELECT su.*, p.full_name, p.pid FROM corp_signups su JOIN corp_participants p ON p.id = su.participant_id WHERE su.id = $1 AND su.company = $2", [id, co.code])).rows[0];
+    return { co, su, ride: su ? await rideByKey(co, su.ride_key) : null };
+  }
+  app.get("/ride/:token/x/:code", wrap(async (req, res) => {
+    const { co, su, ride } = await byCode(req);
+    if (!su || !ride) return res.status(404).send(page(req, "Cancel my place", `<section class="card"><h2>This link doesn't work</h2><p class="lead">The ride may have been removed. Ask the programme team if you need help.</p></section>`, { wide: false }));
+    const self = `/ride/${encodeURIComponent(co.signup_token)}/x/${h(req.params.code)}`, first = String(su.full_name || "").split(" ")[0], past = ride.date < R.todayLocal();
+    const what = `<p class="lead" style="margin:0">${h(dayLabel(ride.date))}${su.slot ? " · <b>" + h(SL(su.slot)) + "</b>" : ride.time ? " · " + h(t12(ride.time)) : ""}</p>${meetBox(ride)}`;
+    const body = su.status === "Coming"
+      ? `<h2>Can't make it, ${h(first)}?</h2>${what}${past || ride.cancelled ? '<p class="muted">This ride is over or cancelled, so there is nothing to cancel.</p>'
+        : `<form method="post" action="${self}" style="margin-top:12px"><input type="hidden" name="action" value="cancel"><button class="btn primary big danger" style="width:100%;justify-content:center">Yes, cancel my place${su.rent ? " and rental bike" : ""}</button></form>
+          <p class="hint" style="margin:10px 0 0">Your spot goes to someone else and you're taken off the list of who's coming.</p>`}`
+      : `<h2>Your place is cancelled</h2>${what}${past || ride.cancelled ? "" : `<form method="post" action="${self}" style="margin-top:12px"><input type="hidden" name="action" value="undo"><button class="btn big" style="width:100%;justify-content:center">Undo: sign me up again</button></form>`}`;
+    res.set("Cache-Control", "no-store").send(page(req, "Cancel my place", `<section class="card rs-x"><div class="wc-eyebrow">${h(co.name)} cycling programme</div>${req.query.done === "1" ? '<div class="flash ok" role="status">Done. Thanks for letting us know.</div>' : req.query.done === "2" ? `<div class="flash ok" role="status">You're back on the list. See you there!</div>` : ""}${body}
+      <p style="margin:14px 0 0"><a href="/ride/${encodeURIComponent(co.signup_token)}?k=${encodeURIComponent(ride.key)}#signup">See all rides</a></p></section>`, { wide: false }));
+  }));
+  app.post("/ride/:token/x/:code", rl, wrap(async (req, res) => {
+    const { co, su, ride } = await byCode(req); if (!su || !ride) return res.status(404).send("Not found");
+    const open = !ride.cancelled && ride.date >= R.todayLocal(), act = (req.body || {}).action;
+    if (open && act === "cancel" && su.status === "Coming") {
+      await pool.query("UPDATE corp_signups SET status = 'Cancelled', updated_at = now() WHERE id = $1", [su.id]);
+      await audit(pool, "Ride sign-up", "corp.signup.cancel", "corp_participant", su.pid, null, { ride: su.ride_key, via: "email link" });
+    } else if (open && act === "undo" && su.status !== "Coming") {
+      const slot = ride.slots.length ? (ride.slots.includes(su.slot) ? su.slot : null) : su.slot;
+      await pool.query("UPDATE corp_signups SET status = 'Coming', slot = $2, updated_at = now() WHERE id = $1", [su.id, slot]);
+      await audit(pool, "Ride sign-up", "corp.signup.undo_cancel", "corp_participant", su.pid, null, { ride: su.ride_key, via: "email link" });
+    }
+    res.redirect(303, `/ride/${encodeURIComponent(co.signup_token)}/x/${encodeURIComponent(req.params.code)}?done=${act === "undo" ? 2 : 1}`);
+  }));
+
+  // staff: what the confirmation email looks like (made-up rider, the company's next ride)
+  app.get("/corporate/signups/email-preview", S, wrap(async (req, res) => {
+    const sc = await scope(req); if (!sc.co) return res.redirect("/corporate");
+    const co = { ...sc.co, signup_token: await ensureToken(sc.co) }, today = R.todayLocal();
+    const ride = (await ridesFor(co, today, addDays(today, AHEAD))).find((x) => !x.cancelled) || { key: today + "_s0", date: today, time: "", where: "", mapUrl: "", slots: [] };
+    const m = confirmEmail(await emailData(req, co, ride, { full_name: "Sara Example", pid: `${co.code}-0000` }, { slot: ride.slots[0] || null, rent: req.query.rent === "1", ref: "" }, 0));
+    if (req.query.raw === "1") return res.type("html").send(m.html);
+    res.send(page(req, "Confirmation email", `<p class="muted" style="margin:0 0 6px"><a href="/corporate/signups?company=${encodeURIComponent(co.code)}">‹ Ride sign-ups</a></p>
+      <section class="card"><h2>Confirmation email · ${h(co.name)}</h2><p class="lead">Sent automatically when someone signs up with an email address, and again if she changes her timing. ${MAIL.configured() ? '<span class="badge good">Sending on</span>' : '<span class="badge">Sending off</span> Set SMTP_HOST, SMTP_USER and SMTP_PASS in Render to switch it on.'}</p>
+      <p class="hint">Example with a made-up rider · <b>${h(m.subject)}</b> · <a href="?${h(new URLSearchParams({ company: co.code, rent: req.query.rent === "1" ? "0" : "1" }))}">${req.query.rent === "1" ? "Show own bike" : "Show rental bike"}</a></p>
+      <iframe title="Email preview" src="?${h(new URLSearchParams({ company: co.code, rent: req.query.rent === "1" ? "1" : "0", raw: "1" }))}" style="width:100%;height:720px;border:1px solid var(--line);border-radius:12px;background:#f5f6f8"></iframe></section>`));
   }));
 
   // ---------- staff: share the link, set rental bikes, see who's coming, send the rental list

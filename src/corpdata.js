@@ -151,6 +151,13 @@ async function seedNmdcSlots(c = pool) {
   await c.query("UPDATE corp_schedules SET slots = '18:00-19:00,19:00-20:00', start_time = coalesce(start_time, '18:00') WHERE company = 'NMDC' AND weekday = 4 AND active AND coalesce(slots, '') = ''");
   await c.query("INSERT INTO settings (key, value) VALUES ('nmdcSlotsSeeded', 'true') ON CONFLICT (key) DO NOTHING");
 }
+/** NMDC rides meet at Wolfi's (Rona, 8 Dec 2026). Set once; change the place or the map link on Corporate → Schedule. */
+const NMDC_MEET = { location: "Wolfis Rental, ADCC Area, Al Hudayriyat Island", map_url: "https://maps.app.goo.gl/1X5nKnz2NcSxo8xH9" };
+async function seedNmdcMeet(c = pool) {
+  if ((await c.query("SELECT 1 FROM settings WHERE key = 'nmdcMeetSeeded'")).rows[0]) return;
+  await c.query("UPDATE corp_schedules SET location = $1, map_url = $2 WHERE company = 'NMDC' AND kind = $3 AND active AND coalesce(map_url, '') = ''", [NMDC_MEET.location, NMDC_MEET.map_url, RIDE]);
+  await c.query("INSERT INTO settings (key, value) VALUES ('nmdcMeetSeeded', 'true') ON CONFLICT (key) DO NOTHING");
+}
 /** Every planned occurrence between two dates, with the session already recorded for it (if any). */
 async function occurrences(c, codes, from, to) {
   const scs = await schedules(c, codes);
@@ -419,5 +426,5 @@ function periodFromQuery(q, today = R.todayLocal()) {
 
 module.exports = {
   DEFAULT_COMPANIES, KINDS, RIDE, COMMUNITIES, ACTIVE_WINDOW, ACTIVE_MIN, token, nameKey, weekdayShort, isRideDay, pidQr, pidFromScan,
-  seedCompanies, companies, companiesFor, corpScan, WEEKDAYS_LONG, WEEKS, occursOn, scheduleText, schedName, schedules, seedSchedules, seedLimadTuesday, parseSlots, slotLabel, seedNmdcSlots, occurrences, sessionValue, resolveSession, createParticipant, findParticipant, walkIn, seasons, currentSeason, seasonOn, openSeason, defaultSeason, enrol, seedSeasons, seedLimadSeasons, backfillSeasonAttendees, LIMAD_NEW, cqSig, cqPath, ensureSession, markAttendance, todaysSessions, sessionName, stats, periodFromQuery,
+  seedCompanies, companies, companiesFor, corpScan, WEEKDAYS_LONG, WEEKS, occursOn, scheduleText, schedName, schedules, seedSchedules, seedLimadTuesday, parseSlots, slotLabel, seedNmdcSlots, seedNmdcMeet, NMDC_MEET, occurrences, sessionValue, resolveSession, createParticipant, findParticipant, walkIn, seasons, currentSeason, seasonOn, openSeason, defaultSeason, enrol, seedSeasons, seedLimadSeasons, backfillSeasonAttendees, LIMAD_NEW, cqSig, cqPath, ensureSession, markAttendance, todaysSessions, sessionName, stats, periodFromQuery,
 };

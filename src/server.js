@@ -778,6 +778,7 @@ async function init() {
   await require("./corpdata").seedSchedules();
   await require("./corpdata").seedLimadTuesday();
   await require("./corpdata").seedNmdcSlots();
+  await require("./corpdata").seedNmdcMeet();
   await require("./deptschedule").seedTeam();
   const merged = await require("./dupes").autoMergeEmails("system"); // same email = same person
   if (merged) console.log(`Merged ${merged} duplicate member records (same email).`);
