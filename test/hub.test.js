@@ -369,8 +369,27 @@ test("cycling development hub", async (t) => {
     assert.equal((await other(`/ride/${tokS}/signup`, { method: "POST", form: { k: rd.key, who: "ap@aurora.example", rent: "0" } })).status, 303);
     // a new person joins with name and mobile
     const nw = client(), ask = ok200(await nw(`/ride/${tokS}/signup`, { method: "POST", form: { k: rd.key, who: "fresh.rider@aurora.example", rent: "0" } }), "ask name").text;
-    assert.match(ask, /Add your name and mobile/);
-    assert.equal((await nw(`/ride/${tokS}/signup`, { method: "POST", form: { k: rd.key, who: "fresh.rider@aurora.example", full_name: "Fresh Rider", mobile: "0507778899", rent: "0" } })).status, 303);
+    assert.match(ask, /Add your name and mobile/); assert.match(ask, /data-show="1"[\s\S]*name="height_cm"[^>]*required/, "new people are asked their height too");
+    assert.match(ok200(await nw(`/ride/${tokS}/signup`, { method: "POST", form: { k: rd.key, who: "fresh.rider@aurora.example", full_name: "Fresh Rider", mobile: "0507778899", rent: "0" } }), "height missing").text, /Please add your height/);
+    assert.equal((await nw(`/ride/${tokS}/signup`, { method: "POST", form: { k: rd.key, who: "fresh.rider@aurora.example", full_name: "Fresh Rider", mobile: "0507778899", rent: "0", height_cm: "1.62" } })).status, 303);
+    assert.equal((await pool.query("SELECT height_cm FROM corp_participants WHERE email = 'fresh.rider@aurora.example'")).rows[0].height_cm, 162, "metres become cm");
+    // height is asked once: only when her record has none, and the check never reveals a stored height
+    const hc = async (who) => (await client()(`/ride/${tokS}/height-check`, { method: "POST", form: { who } }));
+    const noH = (await pool.query("INSERT INTO corp_participants (pid, company, full_name, name_key, email, status, joined, source) VALUES ('AURORA-9901', 'AURORA', 'Hana Noheight', 'hana noheight', 'hana@aurora.example', 'Active', $1, 'test') RETURNING *", [today])).rows[0];
+    assert.deepEqual((await hc("hana@aurora.example")).json(), { ask: true });
+    assert.deepEqual((await hc(wi.pid)).json(), { ask: false }, "on file: no question");
+    assert.doesNotMatch((await hc(wi.pid)).text, /165/, "never sends the height");
+    assert.deepEqual((await hc("not-an-email")).json(), { ask: false });
+    const hn = client(), hq = ok200(await hn(`/ride/${tokS}/signup`, { method: "POST", form: { k: rd.key, who: "hana@aurora.example", rent: "0" } }), "asked once").text;
+    assert.match(hq, /One more question before you(&#39;|')re in: your height/); assert.match(hq, /data-show="1"/);
+    assert.match(ok200(await hn(`/ride/${tokS}/signup`, { method: "POST", form: { k: rd.key, who: "hana@aurora.example", rent: "0", height_cm: "40" } }), "bad height").text, /for example 165/);
+    assert.equal((await hn(`/ride/${tokS}/signup`, { method: "POST", form: { k: rd.key, who: "hana@aurora.example", rent: "0", height_cm: "158" } })).status, 303);
+    assert.equal((await pool.query("SELECT height_cm FROM corp_participants WHERE id = $1", [noH.id])).rows[0].height_cm, 158);
+    assert.deepEqual((await hc("hana@aurora.example")).json(), { ask: false }, "not asked again");
+    assert.doesNotMatch(ok200(await hn(`/ride/${tokS}?k=${rd2.key}`), "next ride").text, /data-show="1"/, "no question on her next sign-up");
+    await C.saveHeight(pool, { ...noH, height_cm: 158 }, 190, "test");
+    assert.equal((await pool.query("SELECT height_cm FROM corp_participants WHERE id = $1", [noH.id])).rows[0].height_cm, 158, "a recorded height is never overwritten");
+    await pool.query("UPDATE corp_signups SET status = 'Cancelled' WHERE participant_id = $1", [noH.id]);
     const staffRide = ok200(await admin(`/corporate/signups/AURORA/${rd.key}`), "staff ride").text;
     assert.match(staffRide, /Who's coming \(3\)/); assert.match(staffRide, /wa\.me\/[^"]*\?text=[^"]*165%20cm/, "WhatsApp draft with height");
     const xl = await admin(`/corporate/signups/AURORA/${rd.key}/rentals.xlsx`, { raw: true }); assert.equal(xl.status, 200);
@@ -379,7 +398,7 @@ test("cycling development hub", async (t) => {
     // with the shop's booking link set, the ladies book their own bike there (description "<Company> Corporate Ride")
     await admin("/corporate/signups/shop", { method: "POST", form: { company: "AURORA", name: "Wolfi's", link: "https://wolfis.example/book", phone: "" } });
     const lp2 = client(), f2 = ok200(await lp2(`/ride/${tokS}?k=${rd.key}`), "link mode").text;
-    assert.match(f2, /I need a rental bike \(I(&#39;|')ll book it with Wolfi(&#39;|')s\)/); assert.doesNotMatch(f2, /name="height_cm"/, "no height question");
+    assert.match(f2, /I need a rental bike \(I(&#39;|')ll book it with Wolfi(&#39;|')s\)/); assert.doesNotMatch(f2, /data-show="1"/, "no height question until we know who it is");
     await lp2(`/ride/${tokS}/signup`, { method: "POST", form: { k: rd.key, who: "fresh.rider@aurora.example", rent: "1" } });
     const conf = ok200(await lp2(`/ride/${tokS}?k=${rd.key}`), "booking box").text;
     assert.match(conf, /href="https:\/\/wolfis\.example\/book"/); assert.match(conf, /Aurora Corporate Ride/);
@@ -425,11 +444,11 @@ test("cycling development hub", async (t) => {
     assert.ok(thuR, "an NMDC Thursday ride with two timings");
     const nA = client(), nf0 = ok200(await nA(`/ride/${tokN}?k=${thuR.key}`), "NMDC form").text;
     assert.match(nf0, /Which timing\?/); assert.match(nf0, /6–7 PM/); assert.match(nf0, /7–8 PM/);
-    const join = { k: thuR.key, who: "timing.one@nmdc.ae", full_name: "Timing One", mobile: "0501112233", rent: "0" };
+    const join = { k: thuR.key, who: "timing.one@nmdc.ae", full_name: "Timing One", mobile: "0501112233", rent: "0", height_cm: "163" };
     assert.match(ok200(await nA(`/ride/${tokN}/signup`, { method: "POST", form: join }), "no timing").text, /Choose which timing/);
     assert.equal((await nA(`/ride/${tokN}/signup`, { method: "POST", form: { ...join, slot: "19:00-20:00" } })).status, 303);
     const nB = client();
-    assert.equal((await nB(`/ride/${tokN}/signup`, { method: "POST", form: { k: thuR.key, who: "timing.two@nmdc.ae", full_name: "Timing Two", rent: "0", slot: "18:00-19:00" } })).status, 303);
+    assert.equal((await nB(`/ride/${tokN}/signup`, { method: "POST", form: { k: thuR.key, who: "timing.two@nmdc.ae", full_name: "Timing Two", rent: "0", slot: "18:00-19:00", height_cm: "170" } })).status, 303);
     const nIn = ok200(await nA(`/ride/${tokN}?k=${thuR.key}`), "NMDC you're in").text;
     assert.match(nIn, /<b>7–8 PM<\/b>/); assert.match(nIn, /Change timing:/);
     assert.match(nIn, /<span>6–7 PM<\/span><span class="muted">1<\/span>[\s\S]*Timing T\.[\s\S]*<span>7–8 PM<\/span><span class="muted">1<\/span>/, "who's coming per timing");
@@ -474,6 +493,51 @@ test("cycling development hub", async (t) => {
     assert.deepEqual(C.parseSlots("6:30-7:30, 19:00 – 20:00, junk"), ["06:30-07:30", "19:00-20:00"]);
     assert.equal(C.slotLabel("11:00-12:30"), "11 AM–12:30 PM");
   });
+  await t.test("Ride sign-up: meeting point with map link; confirmation email with a one-tap cancel link", async () => {
+    const MAIL = require("../src/mailer"), sent = [], keep = { send: MAIL.send, configured: MAIL.configured };
+    MAIL.configured = () => true; MAIL.send = async (m) => { sent.push(m); return true; }; // no real emails in tests
+    const wait = async (n) => { for (let i = 0; i < 50 && sent.length < n; i++) await new Promise((ok) => setTimeout(ok, 20)); };
+    try {
+      const sc = (await pool.query("SELECT location, map_url FROM corp_schedules WHERE company = 'NMDC' AND active ORDER BY id LIMIT 1")).rows[0];
+      assert.equal(sc.location, "Wolfis Rental, ADCC Area, Al Hudayriyat Island"); assert.equal(sc.map_url, "https://maps.app.goo.gl/1X5nKnz2NcSxo8xH9");
+      const nmdc = (await pool.query("SELECT * FROM corp_companies WHERE code = 'NMDC'")).rows[0], tokN = nmdc.signup_token;
+      const ride = (await require("../src/corpsignup").ridesFor(nmdc, today, E.helpers.addDays(today, 56))).filter((x) => !x.cancelled && x.slots.length === 2)[1];
+      const a = client(), form = ok200(await a(`/ride/${tokN}?k=${ride.key}`), "form").text;
+      assert.match(form, /class="rs-meet" href="https:\/\/maps\.app\.goo\.gl\/1X5nKnz2NcSxo8xH9"/); assert.match(form, /Wolfis Rental, ADCC Area, Al Hudayriyat Island/);
+      const r = await a(`/ride/${tokN}/signup`, { method: "POST", form: { k: ride.key, who: "mail.rider@nmdc.ae", full_name: "Mail Rider", mobile: "0501239876", rent: "1", slot: "18:00-19:00", height_cm: "165" } });
+      assert.equal(r.status, 303); assert.match(r.location, /mail=1/);
+      await wait(1); assert.equal(sent.length, 1, "one confirmation");
+      const m = sent[0]; assert.equal(m.to, "mail.rider@nmdc.ae"); assert.match(m.subject, /^You're in: NMDC ride, .* 6–7 PM$/);
+      for (const re of [/6–7 PM/, /Wolfis Rental/, /maps\.app\.goo\.gl\/1X5nKnz2NcSxo8xH9/, /QR code/, /\/cq\//, /Cancel/, /\/x\/\d+\.[\w-]{22}/]) assert.match(m.html, re);
+      assert.match(m.text, /Bike: /);
+      const after = ok200(await a(`/ride/${tokN}?k=${ride.key}&done=1&mail=1`), "you're in").text;
+      assert.match(after, /confirmation is on its way/); assert.match(after, /rs-meet/);
+      // bike switch: no new email; timing change: an updated one
+      await a(`/ride/${tokN}/signup`, { method: "POST", form: { k: ride.key, who: "", rent: "0" } }); await wait(2); assert.equal(sent.length, 1, "no email for a bike switch");
+      await a(`/ride/${tokN}/signup`, { method: "POST", form: { k: ride.key, who: "", rent: "0", slot: "19:00-20:00" } }); await wait(2);
+      assert.equal(sent.length, 2); assert.match(sent[1].subject, /^Updated: .*7–8 PM$/);
+      // the cancel link works without the cookie, once, with undo
+      const path = /href="https?:\/\/[^/"]+(\/ride\/[^"]+\/x\/[^"]+)"/.exec(sent[1].html)[1], anon = client();
+      assert.match(ok200(await anon(path), "cancel page").text, /Yes, cancel my place/);
+      const pid = (await pool.query("SELECT id FROM corp_participants WHERE email = 'mail.rider@nmdc.ae'")).rows[0].id, st = async () => (await pool.query("SELECT status, slot FROM corp_signups WHERE ride_key = $1 AND participant_id = $2", [ride.key, pid])).rows[0];
+      assert.equal((await anon(path, { method: "POST", form: { action: "cancel" } })).status, 303); assert.equal((await st()).status, "Cancelled");
+      assert.ok(!(await require("../src/corpsignup").signups(nmdc, ride.key)).some((x) => x.participant_id === pid), "off the who's-coming list");
+      assert.match(ok200(await anon(path), "cancelled page").text, /Undo: sign me up again/);
+      await anon(path, { method: "POST", form: { action: "undo" } }); assert.deepEqual(await st(), { status: "Coming", slot: "19:00-20:00" });
+      assert.equal((await anon(path.replace(/\.[\w-]{22}$/, ".AAAAAAAAAAAAAAAAAAAAAA"))).status, 404, "guessed link");
+      assert.equal((await anon(path.replace(/\/x\/(\d+)\./, (_, id) => `/x/${+id + 1}.`))).status, 404, "another sign-up");
+      // a mail failure never blocks the sign-up
+      MAIL.send = async () => { throw new Error("SMTP down"); };
+      const b = client(), r2 = await b(`/ride/${tokN}/signup`, { method: "POST", form: { k: ride.key, who: "mail.fail@nmdc.ae", full_name: "Mail Fail", rent: "0", slot: "18:00-19:00", height_cm: "160" } });
+      assert.equal(r2.status, 303, "signed up even though the email failed");
+      // staff preview of the email
+      assert.match(ok200(await admin("/corporate/signups/email-preview?company=NMDC"), "preview").text, /Sara Example|Confirmation email/);
+      assert.match(ok200(await admin("/corporate/signups/email-preview?company=NMDC&raw=1"), "preview raw").text, /Wolfis Rental/);
+      // map link editable on Corporate → Schedule
+      assert.match(ok200(await admin("/corporate/schedule"), "schedule").text, /name="map_url" value="https:\/\/maps\.app\.goo\.gl\/1X5nKnz2NcSxo8xH9"/);
+    } finally { Object.assign(MAIL, keep); }
+  });
+
   await t.test("sponsor limited to one partner", async () => {
     await admin("/admin/users", { method: "POST", form: { email: "sponsor@nmdc.example", name: "NMDC Sponsor", role: "sponsor", company: "NMDC" } });
     await pool.query("UPDATE users SET password_hash = $2, must_change = false WHERE email = $1", ["sponsor@nmdc.example", await require("bcryptjs").hash("Sponsor-Password-1", 4)]);
@@ -1416,9 +1480,16 @@ test("cycling development hub", async (t) => {
     assert.equal(bad.status, 400); assert.match(bad.text, /mobile/);
     const form = { full_name: "Noor Test", email: "noor@limad.example", mobile: "+971 50 111 2233", department: "Finance", cycling_level: "1", preferred_day: "Tuesday evening",
       has_own_bike: "no", tshirt_size: "M", emergency_contact_name: "Ahmed", emergency_contact_phone: "+971 50 999 8877", consent: "1" };
+    // a new registration is asked its height once; nothing is saved until it's answered
+    const noHt = await pub("/corporate/limad/register", { method: "POST", form });
+    assert.equal(noHt.status, 400); assert.match(noHt.text, /One more question: your height/); assert.match(noHt.text, /data-show="1"/);
+    assert.equal((await pool.query("SELECT count(*)::int n FROM corp_participants WHERE email = 'noor@limad.example'")).rows[0].n, 0);
+    assert.deepEqual((await pub("/corporate/limad/register/height-check", { method: "POST", form: { email: "noor@limad.example" } })).json(), { ask: true });
+    form.height_cm = "164";
     const ok = ok200(await pub("/corporate/limad/register", { method: "POST", form }), "register");
     assert.match(ok.text, /LIMAD-\d{4}/); assert.match(ok.text, /Welcome/);
-    ok200(await pub("/corporate/limad/register", { method: "POST", form: { ...form, tshirt_size: "L" } }), "register again");
+    assert.deepEqual((await pub("/corporate/limad/register/height-check", { method: "POST", form: { email: "noor@limad.example" } })).json(), { ask: false });
+    ok200(await pub("/corporate/limad/register", { method: "POST", form: { ...form, tshirt_size: "L", height_cm: "" } }), "register again, height on file");
     const rows = (await pool.query("SELECT * FROM corp_participants WHERE email = 'noor@limad.example'")).rows;
     assert.equal(rows.length, 1, "same email updates, not doubles");
     assert.equal(rows[0].tshirt_size, "L"); assert.equal(rows[0].cycling_level, 1); assert.equal(rows[0].department, "Finance"); assert.equal(rows[0].has_own_bike, false);
@@ -1455,5 +1526,63 @@ test("cycling development hub", async (t) => {
     ok200(await admin("/corporate/limad/register/poster"), "poster");
     const x = await admin("/corporate/limad/registrations.xlsx", { raw: true }); assert.equal(x.status, 200);
     const ws = (await xlsx(x.text)).getWorksheet("Registrations"); assert.equal(ws.getRow(2).getCell(3).value, "Noor Test");
+  });
+  await t.test("Staff list Excel: mobile and emergency contacts filled, differing ones only replaced when ticked, Undo", async () => {
+    const C = require("../src/corpdata");
+    await pool.query("UPDATE corp_companies SET email_domain = NULL WHERE code = 'AURORA'");
+    const [a, b, c3] = await tx(async (c) => [await C.createParticipant(c, { company: "AURORA", full_name: "Mob Empty", email: "mob.empty@aurora.example" }, "test", "test"),
+      await C.createParticipant(c, { company: "AURORA", full_name: "Mob Differs", email: "mob.differs@aurora.example" }, "test", "test"),
+      await C.createParticipant(c, { company: "AURORA", full_name: "By Name Only" }, "test", "test")]);
+    await pool.query("UPDATE corp_participants SET mobile = '0501110000', emergency_contact_name = 'Old Contact', emergency_contact_phone = '0502220000', department = 'Ops' WHERE id = $1", [b.id]);
+    const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("List");
+    ws.addRow(["Name", "Email", "Mobile Number", "Emergency Contact Name", "Emergency Contact Number"]);
+    ws.addRow(["Mob Empty", "mob.empty@aurora.example", "050 333 4444", "Kin One", "050 555 6666"]);
+    ws.addRow(["Mob Differs", "mob.differs@aurora.example", "+971 50 111 0000", "New Contact", "0507770000"]);
+    ws.addRow(["By Name Only", "by.name@aurora.example", "0508889999", "", ""]);
+    const up = async (replace) => {
+      const fd = new FormData(); fd.append("company", "AURORA"); fd.append("file", new Blob([await wb.xlsx.writeBuffer()]), "contacts.xlsx");
+      const pv = ok200(await admin("/corporate/participants/upload", { method: "POST", multipart: fd }), "contacts preview").text;
+      return { pv, commit: () => admin("/corporate/participants/upload/commit", { method: "POST", form: { token: /name="token" value="([a-f0-9]+)"/.exec(pv)[1], ...(replace ? { replace: "1" } : {}) } }) };
+    };
+    const one = await up(false);
+    assert.match(one.pv, /Mobile and emergency contacts/); assert.match(one.pv, /mobile added for <b>2<\/b>/); assert.match(one.pv, /emergency contact added for <b>1<\/b>/);
+    assert.match(one.pv, /<b>1<\/b> has a number or contact on file that differs/); assert.match(one.pv, /name="replace"/);
+    assert.equal((await one.commit()).status, 302);
+    const get = async (id) => (await pool.query("SELECT * FROM corp_participants WHERE id = $1", [id])).rows[0];
+    let A = await get(a.id), B = await get(b.id), N = await get(c3.id);
+    assert.equal(A.mobile, "050 333 4444"); assert.equal(A.emergency_contact_name, "Kin One"); assert.equal(A.emergency_contact_phone, "050 555 6666");
+    assert.equal(B.mobile, "0501110000", "same number in another format is not a change"); assert.equal(B.emergency_contact_name, "Old Contact", "differing kept without the tick");
+    assert.equal(B.department, "Ops", "other details untouched"); assert.equal(N.mobile, "0508889999"); assert.equal(N.email, "by.name@aurora.example");
+    // second upload, replace ticked; then Undo puts the old contact back
+    const two = await up(true);
+    assert.equal((await two.commit()).status, 302);
+    B = await get(b.id); assert.equal(B.emergency_contact_name, "New Contact"); assert.equal(B.emergency_contact_phone, "0507770000");
+    const u = (await pool.query("SELECT id FROM undo_log ORDER BY id DESC LIMIT 1")).rows[0];
+    assert.equal((await admin(`/undo/${u.id}`, { method: "POST", form: { back: "/corporate/participants" } })).status, 302);
+    B = await get(b.id); assert.equal(B.emergency_contact_name, "Old Contact"); assert.equal(B.emergency_contact_phone, "0502220000");
+    // a single "Emergency contact" column holding name and number
+    const wb2 = new ExcelJS.Workbook(), w2 = wb2.addWorksheet("L"); w2.addRow(["Full name", "Work email", "Phone", "Emergency contact"]); w2.addRow(["Solo Col", "solo@aurora.example", "0501231234", "Huda - 050 999 8888"]);
+    const fd = new FormData(); fd.append("company", "AURORA"); fd.append("file", new Blob([await wb2.xlsx.writeBuffer()]), "c2.xlsx");
+    const pv = ok200(await admin("/corporate/participants/upload", { method: "POST", multipart: fd }), "combined col").text;
+    await admin("/corporate/participants/upload/commit", { method: "POST", form: { token: /name="token" value="([a-f0-9]+)"/.exec(pv)[1] } });
+    const S = (await pool.query("SELECT * FROM corp_participants WHERE email = 'solo@aurora.example'")).rows[0];
+    assert.equal(S.full_name, "Solo Col"); assert.equal(S.mobile, "0501231234"); assert.equal(S.emergency_contact_name, "Huda"); assert.equal(S.emergency_contact_phone, "050 999 8888");
+    // registration-form headers (as in the NMDC list), a mobile Excel stored as a number, height in feet, and a consultant outside the work-email domain who is already listed
+    await tx((c) => C.createParticipant(c, { company: "AURORA", full_name: "Consult Ant", email: "consult@partner.example" }, "test", "test"));
+    await pool.query("UPDATE corp_companies SET email_domain = 'aurora.example' WHERE code = 'AURORA'");
+    const wb3 = new ExcelJS.Workbook(), w3 = wb3.addWorksheet("Sheet1");
+    w3.addRow(["Sr #", "Email", "Name", "Please enter your Employee File/Badge Number", "Enter your Mobile Number (WhatsApp)", "What is your height? (centimeters)", "Name of Emergency Contact", "Emergency Contact Number"]);
+    w3.addRow([1, "form.one@aurora.example", "Form One", "E55", 501112222, "5'4", "Kin Form", "0502223333"]);
+    w3.addRow([2, "consult@partner.example", "Consult Ant", "E56", "0504445555", "160 cm", "Kin Two", "0506667777"]);
+    const fd3 = new FormData(); fd3.append("company", "AURORA"); fd3.append("file", new Blob([await wb3.xlsx.writeBuffer()]), "form.xlsx");
+    const pv3 = ok200(await admin("/corporate/participants/upload", { method: "POST", multipart: fd3 }), "form headers").text;
+    assert.doesNotMatch(pv3, /Need checking \(not saved\)/, "the listed consultant isn't refused");
+    await admin("/corporate/participants/upload/commit", { method: "POST", form: { token: /name="token" value="([a-f0-9]+)"/.exec(pv3)[1] } });
+    const F = (await pool.query("SELECT * FROM corp_participants WHERE email = 'form.one@aurora.example'")).rows[0];
+    assert.equal(F.full_name, "Form One"); assert.equal(F.mobile, "0501112222", "leading 0 put back"); assert.equal(F.employee_no, "E55"); assert.equal(F.height_cm, 163);
+    assert.equal(F.emergency_contact_name, "Kin Form"); assert.equal(F.emergency_contact_phone, "0502223333");
+    const K = (await pool.query("SELECT * FROM corp_participants WHERE email = 'consult@partner.example'")).rows[0];
+    assert.equal(K.mobile, "0504445555"); assert.equal(K.emergency_contact_name, "Kin Two"); assert.equal(K.height_cm, 160);
+    await pool.query("UPDATE corp_companies SET email_domain = NULL WHERE code = 'AURORA'");
   });
 });

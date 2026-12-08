@@ -64,6 +64,35 @@ async function findParticipant(c, company, { email, name, pid }) {
   if (k) { const r = (await c.query("SELECT * FROM corp_participants WHERE company = $1 AND name_key = $2 ORDER BY id LIMIT 1", [company, k])).rows[0]; if (r) return r; }
   return null;
 }
+/**
+ * Height is asked once: only when the person's record has none (the uploaded staff list fills most of them).
+ * heightCm accepts "165", "165 cm" or metres ("1.65"); anything outside 120–210 cm is ignored.
+ */
+const HEIGHT_MIN = 120, HEIGHT_MAX = 210;
+function heightCm(v) {
+  let n = Number(String(v == null ? "" : v).replace(",", ".").replace(/[^\d.]/g, ""));
+  if (n > 1 && n < 2.5) n *= 100;
+  n = Math.round(n);
+  return n >= HEIGHT_MIN && n <= HEIGHT_MAX ? n : null;
+}
+const needsHeight = (p) => !(p && p.height_cm);
+/** Save a height only when none is on file, so a recorded height is never overwritten from a public form. */
+async function saveHeight(c, p, cm, by) {
+  if (!p || p.height_cm || !cm) return p;
+  const r = (await c.query("UPDATE corp_participants SET height_cm = $2, updated_at = now() WHERE id = $1 AND height_cm IS NULL RETURNING *", [p.id, cm])).rows[0];
+  if (r) await audit(c, by, "corp.participant.height", "corp_participant", p.pid, null, { height_cm: cm });
+  return r || p;
+}
+/**
+ * The one-time height question on public forms. Hidden unless the server already knows it's needed; public/heightask.js
+ * asks `url` (answer: { ask: true|false }, never the height itself) once the person has typed their email, ID or name.
+ */
+function heightField({ show = false, value = "", url, h }) {
+  return `<div class="ht-ask" data-height-ask="${h(url)}"${show ? ' data-show="1"' : " hidden"}>
+    <label>Your height (cm)<input name="height_cm" type="number" inputmode="numeric" min="${HEIGHT_MIN}" max="${HEIGHT_MAX}" step="1" placeholder="e.g. 165" value="${h(value || "")}"${show ? " required" : ""}></label>
+    <p class="hint">We don't have your height yet. We ask once, for your record and for sizing a rental bike. Only the programme team sees it.</p></div>`;
+}
+
 async function ensureSession(c, { company, date, kind = RIDE, title = "", status = "Held", by }) {
   const t = R.clean(title);
   const ex = (await c.query("SELECT * FROM corp_sessions WHERE company = $1 AND session_date = $2 AND kind = $3 AND title = $4", [company, date, kind, t])).rows[0];
@@ -150,6 +179,13 @@ async function seedNmdcSlots(c = pool) {
   if ((await c.query("SELECT 1 FROM settings WHERE key = 'nmdcSlotsSeeded'")).rows[0]) return;
   await c.query("UPDATE corp_schedules SET slots = '18:00-19:00,19:00-20:00', start_time = coalesce(start_time, '18:00') WHERE company = 'NMDC' AND weekday = 4 AND active AND coalesce(slots, '') = ''");
   await c.query("INSERT INTO settings (key, value) VALUES ('nmdcSlotsSeeded', 'true') ON CONFLICT (key) DO NOTHING");
+}
+/** NMDC rides meet at Wolfi's (Rona, 8 Dec 2026). Set once; change the place or the map link on Corporate → Schedule. */
+const NMDC_MEET = { location: "Wolfis Rental, ADCC Area, Al Hudayriyat Island", map_url: "https://maps.app.goo.gl/1X5nKnz2NcSxo8xH9" };
+async function seedNmdcMeet(c = pool) {
+  if ((await c.query("SELECT 1 FROM settings WHERE key = 'nmdcMeetSeeded'")).rows[0]) return;
+  await c.query("UPDATE corp_schedules SET location = $1, map_url = $2 WHERE company = 'NMDC' AND kind = $3 AND active AND coalesce(map_url, '') = ''", [NMDC_MEET.location, NMDC_MEET.map_url, RIDE]);
+  await c.query("INSERT INTO settings (key, value) VALUES ('nmdcMeetSeeded', 'true') ON CONFLICT (key) DO NOTHING");
 }
 /** Every planned occurrence between two dates, with the session already recorded for it (if any). */
 async function occurrences(c, codes, from, to) {
@@ -419,5 +455,5 @@ function periodFromQuery(q, today = R.todayLocal()) {
 
 module.exports = {
   DEFAULT_COMPANIES, KINDS, RIDE, COMMUNITIES, ACTIVE_WINDOW, ACTIVE_MIN, token, nameKey, weekdayShort, isRideDay, pidQr, pidFromScan,
-  seedCompanies, companies, companiesFor, corpScan, WEEKDAYS_LONG, WEEKS, occursOn, scheduleText, schedName, schedules, seedSchedules, seedLimadTuesday, parseSlots, slotLabel, seedNmdcSlots, occurrences, sessionValue, resolveSession, createParticipant, findParticipant, walkIn, seasons, currentSeason, seasonOn, openSeason, defaultSeason, enrol, seedSeasons, seedLimadSeasons, backfillSeasonAttendees, LIMAD_NEW, cqSig, cqPath, ensureSession, markAttendance, todaysSessions, sessionName, stats, periodFromQuery,
+  seedCompanies, companies, companiesFor, corpScan, WEEKDAYS_LONG, WEEKS, occursOn, scheduleText, schedName, schedules, seedSchedules, seedLimadTuesday, parseSlots, slotLabel, seedNmdcSlots, seedNmdcMeet, NMDC_MEET, occurrences, sessionValue, resolveSession, createParticipant, findParticipant, heightCm, needsHeight, saveHeight, heightField, HEIGHT_MIN, HEIGHT_MAX, walkIn, seasons, currentSeason, seasonOn, openSeason, defaultSeason, enrol, seedSeasons, seedLimadSeasons, backfillSeasonAttendees, LIMAD_NEW, cqSig, cqPath, ensureSession, markAttendance, todaysSessions, sessionName, stats, periodFromQuery,
 };
