@@ -445,7 +445,7 @@ test("cycling development hub", async (t) => {
     await pool.query("UPDATE corp_participants SET emergency_contact_name = 'Mum One', emergency_contact_phone = '0559998877', department = 'Finance' WHERE id = $1", [pA.id]);
     const wc = ok200(await admin(`/corporate/coming?company=NMDC&ride=${encodeURIComponent(thuR.key)}`), "who's coming").text;
     assert.match(wc, /<b>6–7 PM<\/b> \(2\)/); assert.match(wc, /<b>7–8 PM<\/b> \(0\)/, "summary per timing");
-    assert.match(wc, /<details class="wc-p">[\s\S]*Timing One[\s\S]*tel:\+971501112233[\s\S]*Mum One[\s\S]*tel:\+971559998877/, "contact and emergency contact in her card");
+    assert.match(wc, /<details class="wc-p"[^>]*>[\s\S]*Timing One[\s\S]*tel:\+971501112233[\s\S]*Mum One[\s\S]*tel:\+971559998877/, "contact and emergency contact in her card");
     assert.match(wc, /No emergency contact/, "flags who has none");
     assert.ok((await pool.query("SELECT 1 FROM audit_log WHERE action = 'corp.coming.view'")).rows.length, "viewing contact details is logged");
     const pub = ok200(await nA(`/ride/${tokN}?k=${thuR.key}`), "public page").text;
@@ -453,6 +453,22 @@ test("cycling development hub", async (t) => {
     const anonWc = await client()(`/corporate/coming?company=NMDC`); assert.notEqual(anonWc.status, 200, "staff only");
     assert.match(ok200(await admin("/"), "hub").text, /wc-strip[\s\S]*href="\/corporate\/coming\?company=NMDC&amp;ride=[^"]+"[\s\S]*coming/, "next ride on the hub");
     assert.match(ok200(await admin("/corporate"), "corporate").text, /wc-strip/);
+    // manager link: read-only, no sign-in, names + timings only until staff turn contact details on; a new link retires the old one
+    assert.match(wc, /id="share"[\s\S]*data-copy="http:\/\/[^"]+\/coming\/[A-Za-z0-9_-]{24}"/, "copy link on the staff page");
+    const tokM = wc.match(/\/coming\/([A-Za-z0-9_-]{24})"/)[1];
+    const mgr = ok200(await client()(`/coming/${tokM}?company=NMDC&ride=${encodeURIComponent(thuR.key)}`), "manager link").text;
+    assert.match(mgr, /Timing One/); assert.match(mgr, /<b>6–7 PM<\/b> \(2\)/, "names and timing summary");
+    for (const secret of ["Mum One", "0559998877", "0501112233", "timing.one@nmdc.ae", "tel:", "wa.me", "/corporate/participants"]) assert.ok(!mgr.includes(secret), `manager link hides ${secret}`);
+    assert.ok(!/class="nav|Sign out/.test(mgr), "no hub menus");
+    assert.equal((await admin("/corporate/coming/share", { method: "POST", form: { contacts: "1" } })).status, 302);
+    const mgrC = ok200(await client()(`/coming/${tokM}?company=NMDC&ride=${encodeURIComponent(thuR.key)}`), "manager link with contacts").text;
+    assert.match(mgrC, /Mum One[\s\S]*tel:\+971559998877/, "contacts once switched on"); assert.ok(!mgrC.includes("/corporate/participants"), "no staff links");
+    await admin("/corporate/coming/share", { method: "POST", form: { contacts: "" } });
+    assert.ok(!ok200(await client()(`/coming/${tokM}?company=NMDC&ride=${encodeURIComponent(thuR.key)}`), "contacts off again").text.includes("Mum One"));
+    assert.equal((await client()(`/coming/${tokM}/arrived?company=NMDC&ride=${encodeURIComponent(thuR.key)}`)).status, 200, "live ticks without sign-in");
+    await admin("/corporate/coming/share/new", { method: "POST" });
+    assert.equal((await client()(`/coming/${tokM}`)).status, 404, "old link stops working");
+    assert.equal((await client()(`/coming/${"x".repeat(24)}`)).status, 404);
     // the timings are editable on Corporate → Schedule
     const C = require("../src/corpdata");
     assert.deepEqual(C.parseSlots("6:30-7:30, 19:00 – 20:00, junk"), ["06:30-07:30", "19:00-20:00"]);
