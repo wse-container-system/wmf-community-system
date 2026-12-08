@@ -1440,4 +1440,45 @@ test("cycling development hub", async (t) => {
     const x = await admin("/corporate/limad/registrations.xlsx", { raw: true }); assert.equal(x.status, 200);
     const ws = (await xlsx(x.text)).getWorksheet("Registrations"); assert.equal(ws.getRow(2).getCell(3).value, "Noor Test");
   });
+  await t.test("Staff list Excel: mobile and emergency contacts filled, differing ones only replaced when ticked, Undo", async () => {
+    const C = require("../src/corpdata");
+    await pool.query("UPDATE corp_companies SET email_domain = NULL WHERE code = 'AURORA'");
+    const [a, b, c3] = await tx(async (c) => [await C.createParticipant(c, { company: "AURORA", full_name: "Mob Empty", email: "mob.empty@aurora.example" }, "test", "test"),
+      await C.createParticipant(c, { company: "AURORA", full_name: "Mob Differs", email: "mob.differs@aurora.example" }, "test", "test"),
+      await C.createParticipant(c, { company: "AURORA", full_name: "By Name Only" }, "test", "test")]);
+    await pool.query("UPDATE corp_participants SET mobile = '0501110000', emergency_contact_name = 'Old Contact', emergency_contact_phone = '0502220000', department = 'Ops' WHERE id = $1", [b.id]);
+    const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("List");
+    ws.addRow(["Name", "Email", "Mobile Number", "Emergency Contact Name", "Emergency Contact Number"]);
+    ws.addRow(["Mob Empty", "mob.empty@aurora.example", "050 333 4444", "Kin One", "050 555 6666"]);
+    ws.addRow(["Mob Differs", "mob.differs@aurora.example", "+971 50 111 0000", "New Contact", "0507770000"]);
+    ws.addRow(["By Name Only", "by.name@aurora.example", "0508889999", "", ""]);
+    const up = async (replace) => {
+      const fd = new FormData(); fd.append("company", "AURORA"); fd.append("file", new Blob([await wb.xlsx.writeBuffer()]), "contacts.xlsx");
+      const pv = ok200(await admin("/corporate/participants/upload", { method: "POST", multipart: fd }), "contacts preview").text;
+      return { pv, commit: () => admin("/corporate/participants/upload/commit", { method: "POST", form: { token: /name="token" value="([a-f0-9]+)"/.exec(pv)[1], ...(replace ? { replace: "1" } : {}) } }) };
+    };
+    const one = await up(false);
+    assert.match(one.pv, /Mobile and emergency contacts/); assert.match(one.pv, /mobile added for <b>2<\/b>/); assert.match(one.pv, /emergency contact added for <b>1<\/b>/);
+    assert.match(one.pv, /<b>1<\/b> has a number or contact on file that differs/); assert.match(one.pv, /name="replace"/);
+    assert.equal((await one.commit()).status, 302);
+    const get = async (id) => (await pool.query("SELECT * FROM corp_participants WHERE id = $1", [id])).rows[0];
+    let A = await get(a.id), B = await get(b.id), N = await get(c3.id);
+    assert.equal(A.mobile, "050 333 4444"); assert.equal(A.emergency_contact_name, "Kin One"); assert.equal(A.emergency_contact_phone, "050 555 6666");
+    assert.equal(B.mobile, "0501110000", "same number in another format is not a change"); assert.equal(B.emergency_contact_name, "Old Contact", "differing kept without the tick");
+    assert.equal(B.department, "Ops", "other details untouched"); assert.equal(N.mobile, "0508889999"); assert.equal(N.email, "by.name@aurora.example");
+    // second upload, replace ticked; then Undo puts the old contact back
+    const two = await up(true);
+    assert.equal((await two.commit()).status, 302);
+    B = await get(b.id); assert.equal(B.emergency_contact_name, "New Contact"); assert.equal(B.emergency_contact_phone, "0507770000");
+    const u = (await pool.query("SELECT id FROM undo_log ORDER BY id DESC LIMIT 1")).rows[0];
+    assert.equal((await admin(`/undo/${u.id}`, { method: "POST", form: { back: "/corporate/participants" } })).status, 302);
+    B = await get(b.id); assert.equal(B.emergency_contact_name, "Old Contact"); assert.equal(B.emergency_contact_phone, "0502220000");
+    // a single "Emergency contact" column holding name and number
+    const wb2 = new ExcelJS.Workbook(), w2 = wb2.addWorksheet("L"); w2.addRow(["Full name", "Work email", "Phone", "Emergency contact"]); w2.addRow(["Solo Col", "solo@aurora.example", "0501231234", "Huda - 050 999 8888"]);
+    const fd = new FormData(); fd.append("company", "AURORA"); fd.append("file", new Blob([await wb2.xlsx.writeBuffer()]), "c2.xlsx");
+    const pv = ok200(await admin("/corporate/participants/upload", { method: "POST", multipart: fd }), "combined col").text;
+    await admin("/corporate/participants/upload/commit", { method: "POST", form: { token: /name="token" value="([a-f0-9]+)"/.exec(pv)[1] } });
+    const S = (await pool.query("SELECT * FROM corp_participants WHERE email = 'solo@aurora.example'")).rows[0];
+    assert.equal(S.full_name, "Solo Col"); assert.equal(S.mobile, "0501231234"); assert.equal(S.emergency_contact_name, "Huda"); assert.equal(S.emergency_contact_phone, "050 999 8888");
+  });
 });
