@@ -176,6 +176,7 @@ app.get("/", need(), wrap(async (req, res) => {
         ${D ? `<div class="stats">${stat(D.staff, "team members")}${stat(D.inn, "in today")}${stat(D.pending, "leave requests waiting")}</div>` : ""}
         <p class="muted" style="margin:0;font-size:14px">${u.role === "admin" ? "Team schedule, leave plans and availability, monthly export for HR." : me && me.rows[0] ? "Enter your schedule and leave plans." : "Your attendance and leave (ask an administrator to add you to the team list)."}</p></a>` : ""}
     </div>
+    ${isStaff ? await require("./whoscoming").strip(u) : ""}
     ${isStaff ? `<section class="card"><h2>Quick links</h2><div class="toolbar" style="margin:8px 0 0">
       ${u.role === "admin" ? `<a class="btn primary" href="/admin/scanners">Scanner links for staff</a>` : ""}<a class="btn" href="/scan">WMF scan</a><a class="btn" href="/corporate/attendance">Corporate attendance</a><a class="btn" href="/corporate/qr">Corporate QR codes</a>
       <a class="btn" href="/dashboard#performance">WMF performance</a><a class="btn" href="/corporate/report">Corporate report</a><a class="btn" href="/department/schedule">Team schedule</a></div></section>` : ""}`, { active: "/" }));
@@ -730,6 +731,7 @@ require("./admin")(app, { need, page, setFlash, actor, user, wrap, SECRET });
 require("./corporate")(app, { need, page, setFlash, actor, user, wrap, limit });
 require("./limad")(app, { need, page, setFlash, actor, user, wrap, limit });
 require("./corpsignup")(app, { need, page, setFlash, actor, user, wrap, limit });
+require("./whoscoming").routes(app, { need, page, wrap, actor, user });
 require("./scanner")(app, { need, page, setFlash, actor, user, wrap, limit, checkIn, rideActivities, scanReply, calendar: require("./calendar"), qrSend, qrDataUrl });
 require("./department")(app, { need, page, setFlash, actor, user, wrap });
 require("./deptschedule")(app, { need, page, setFlash, actor, user, wrap });

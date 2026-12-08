@@ -441,6 +441,18 @@ test("cycling development hub", async (t) => {
     assert.equal((await pool.query("SELECT slot FROM corp_signups WHERE ride_key = $1 AND participant_id = $2", [thuR.key, pA.id])).rows[0].slot, "18:00-19:00");
     const nStaff = ok200(await admin(`/corporate/signups/NMDC/${thuR.key}`), "NMDC staff ride").text;
     assert.match(nStaff, /2 coming \(2 at 6–7 PM, 0 at 7–8 PM\)/); assert.match(nStaff, />Timing</);
+    // Who's coming (staff): tap a name for contact and emergency details; summary per timing; never on the public page
+    await pool.query("UPDATE corp_participants SET emergency_contact_name = 'Mum One', emergency_contact_phone = '0559998877', department = 'Finance' WHERE id = $1", [pA.id]);
+    const wc = ok200(await admin(`/corporate/coming?company=NMDC&ride=${encodeURIComponent(thuR.key)}`), "who's coming").text;
+    assert.match(wc, /<b>6–7 PM<\/b> \(2\)/); assert.match(wc, /<b>7–8 PM<\/b> \(0\)/, "summary per timing");
+    assert.match(wc, /<details class="wc-p">[\s\S]*Timing One[\s\S]*tel:\+971501112233[\s\S]*Mum One[\s\S]*tel:\+971559998877/, "contact and emergency contact in her card");
+    assert.match(wc, /No emergency contact/, "flags who has none");
+    assert.ok((await pool.query("SELECT 1 FROM audit_log WHERE action = 'corp.coming.view'")).rows.length, "viewing contact details is logged");
+    const pub = ok200(await nA(`/ride/${tokN}?k=${thuR.key}`), "public page").text;
+    for (const secret of ["Mum One", "0559998877", "0501112233", "timing.one@nmdc.ae", "Timing One"]) assert.ok(!pub.includes(secret), `public page hides ${secret}`);
+    const anonWc = await client()(`/corporate/coming?company=NMDC`); assert.notEqual(anonWc.status, 200, "staff only");
+    assert.match(ok200(await admin("/"), "hub").text, /wc-strip[\s\S]*href="\/corporate\/coming\?company=NMDC&amp;ride=[^"]+"[\s\S]*coming/, "next ride on the hub");
+    assert.match(ok200(await admin("/corporate"), "corporate").text, /wc-strip/);
     // the timings are editable on Corporate → Schedule
     const C = require("../src/corpdata");
     assert.deepEqual(C.parseSlots("6:30-7:30, 19:00 – 20:00, junk"), ["06:30-07:30", "19:00-20:00"]);
@@ -1121,10 +1133,10 @@ test("cycling development hub", async (t) => {
     const rp = ok200(await admin("/report/management?period=year"), "report").text;
     assert.match(rp, /Performance report<\/a>/); assert.doesNotMatch(rp, /">Marketing<\/a>/, "one report: marketing works through the management report");
     assert.match(ok200(await admin("/wmf"), "wmf").text, /href="\/report"[^>]*>Reports</);
-    // Corporate: five tabs; grouped tabs open a second row, so every page stays one click away
+    // Corporate: six tabs (Who's coming one tap away); grouped tabs open a second row, so every page stays one click away
     const nav = (t) => [...(t.match(/<nav class="sub-nav" aria-label="Corporate">([\s\S]*?)<\/nav>/) || [, ""])[1].matchAll(/>([^<]+)<\/a>/g)].map((m) => m[1]);
     const row2 = (t) => [...(t.match(/<nav class="sub-nav sub-nav2"[^>]*>([\s\S]*?)<\/nav>/) || [, ""])[1].matchAll(/>([^<]+)<\/a>/g)].map((m) => m[1]);
-    assert.deepEqual(nav(ok200(await admin("/corporate"), "corp dashboard").text), ["Dashboard", "Rides &amp; events", "Participants", "Check-in", "Reports"]);
+    assert.deepEqual(nav(ok200(await admin("/corporate"), "corp dashboard").text), ["Dashboard", "Who&#39;s coming", "Rides &amp; events", "Participants", "Check-in", "Reports"]);
     const sch = ok200(await admin("/corporate/schedule"), "schedule").text;
     assert.deepEqual(row2(sch), ["All rides &amp; events", "Schedule", "Attendance", "Sign-ups &amp; bikes"]);
     assert.match(sch, /<a href="\/corporate\/rides" aria-current="page">Rides &amp; events/);

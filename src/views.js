@@ -25,6 +25,7 @@ const SECTIONS = [
   // Corporate: the dashboard has a tab per company (each with its seasons). Grouped tabs open a second row of tabs (every page stays one click away).
   { key: "corporate", label: "Corporate", home: "/corporate", roles: ALL, scoped: true, match: /^\/corporate(\/|$)/, links: [
     ["/corporate", "Dashboard", ALL],
+    ["/corporate/coming", "Who's coming", STAFF],
     ["/corporate/rides", "Rides & events", STAFF, [["/corporate/rides", "All rides & events", STAFF], ["/corporate/schedule", "Schedule", STAFF], ["/corporate/attendance", "Attendance", STAFF], ["/corporate/signups", "Sign-ups & bikes", STAFF]]],
     ["/corporate/participants", "Participants", STAFF],
     ["/corporate/scan", "Check-in", STAFF, [["/corporate/scan", "Scan", STAFF], ["/corporate/qr", "QR codes & posters", STAFF]]],
