@@ -509,7 +509,8 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     const iMob = head.findIndex((c) => !isEm(c) && /mobile|phone|\btel|whats ?app|cell|contact (no|number)/.test(c));
     const used = new Set([iEmP, iEmN, iMob].filter((i) => i >= 0)), col = (re) => head.findIndex((c, i) => !used.has(i) && re.test(c));
     const iName = col(/name/), iMail = col(/mail/), iEmp = col(/(emp|staff|badge).*(no|num|id)|^id$|^(employee )?number$/), iGen = col(/gender|sex/), iCom = col(/emirati|expat|community|national/), iH = col(/height|tall/);
-    const cm = (v) => { const n = parseFloat(String(v || "").replace(",", ".")); const x = n > 0 && n < 3 ? Math.round(n * 100) : Math.round(n); return x >= 120 && x <= 210 ? x : null; };
+    const cm = (v) => { const t = String(v || "").trim(), ft = /^(\d)\s*(?:['’′]|ft|feet|foot)\s*(\d{1,2})?/i.exec(t); if (ft) { const x = Math.round((+ft[1] * 12 + +(ft[2] || 0)) * 2.54); return x >= 120 && x <= 210 ? x : null; }
+      const n = parseFloat(t.replace(/^[^\d]+/, "").replace(",", ".")); const x = n > 0 && n < 3 ? Math.round(n * 100) : Math.round(n); return x >= 120 && x <= 210 ? x : null; };
     return rows.slice(hi + 1).map((r, k) => ({ line: hi + 2 + k, full_name: R.clean(r[iName]), email: R.normEmail(r[iMail]), employee_no: iEmp >= 0 ? R.clean(r[iEmp]) : "",
       gender: iGen >= 0 ? (/^f/i.test(R.clean(r[iGen])) ? "Female" : /^m/i.test(R.clean(r[iGen])) ? "Male" : "") : "",
       community: iCom >= 0 ? (/emirati|uae|local/i.test(R.clean(r[iCom])) ? "Emirati" : R.clean(r[iCom]) ? "Expat" : "") : "", height_cm: iH >= 0 ? cm(r[iH]) : null, ...contacts(r, iMob, iEmN, iEmP) }))
@@ -521,7 +522,8 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     const get = (i) => (i >= 0 ? R.clean(r[i]) : "");
     let emN = get(iEmN), emP = get(iEmP);
     if (!emP && /\d{7}/.test(emN.replace(/[\s()-]/g, ""))) { const m = /(\+?[\d][\d\s()-]{6,})/.exec(emN); emP = R.clean(m[1]); emN = R.clean(emN.replace(m[1], "").replace(/[,;:/|-]+\s*$|^\s*[,;:/|-]+/g, "")); }
-    const ph = (v) => (digits(v).length >= 7 ? v.slice(0, 30) : "");
+    // Excel drops the leading 0 of UAE mobiles (501234567): put it back so the number reads and dials as usual
+    const ph = (v) => (digits(v).length >= 7 ? (/^5\d{8}$/.test(v.replace(/\s/g, "")) ? "0" + v.replace(/\s/g, "") : v).slice(0, 30) : "");
     return { mobile: ph(get(iMob)), emergency_contact_name: emN.slice(0, 120), emergency_contact_phone: ph(emP) };
   }
   const CONTACT = [["mobile", "mobile", true], ["emergency_contact_name", "emergency contact name", false], ["emergency_contact_phone", "emergency contact phone", true]];
@@ -540,7 +542,8 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     for (const r of list) {
       if (!r.full_name) { plan.problems.push([r.line, r.email, "No name"]); continue; }
       if (!R.EMAIL_RE.test(r.email)) { plan.problems.push([r.line, r.full_name, r.email ? `Email "${r.email}" doesn't look right` : "No email"]); continue; }
-      if (!domainOk(co, r.email)) { plan.problems.push([r.line, r.full_name, `${r.email} isn't a ${co.name} work email (${domains(co).join(", ")})`]); continue; }
+      // the work-email rule is for adding people; someone already on the list (e.g. a consultant) can still get their details updated
+      if (!domainOk(co, r.email) && !(await C.findParticipant(pool, co.code, { email: r.email }))) { plan.problems.push([r.line, r.full_name, `${r.email} isn't a ${co.name} work email (${domains(co).join(", ")})`]); continue; }
       if (seen.has(r.email)) { plan.problems.push([r.line, r.full_name, `${r.email} is in the list twice`]); continue; }
       seen.add(r.email);
       const diff = (x) => [r.employee_no && x.employee_no !== r.employee_no ? "employee no" : "", r.gender && x.gender !== r.gender ? "gender" : "", r.community && x.community !== r.community ? "Emirati / Expat" : "", r.height_cm && x.height_cm !== r.height_cm ? "height" : ""].filter(Boolean);
