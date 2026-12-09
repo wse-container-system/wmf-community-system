@@ -612,6 +612,8 @@ CREATE TABLE IF NOT EXISTS activation_finance (
   budget NUMERIC(12,2), costs JSONB NOT NULL DEFAULT '[]'::jsonb, income JSONB NOT NULL DEFAULT '[]'::jsonb, notes TEXT,
   updated_by TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- special-day design on a calendar entry (festive, christmas, halloween, celebration); blank = the usual look
+ALTER TABLE calendar_items ADD COLUMN IF NOT EXISTS theme TEXT;
 `;
 
 const DEFAULT_SETTINGS = {

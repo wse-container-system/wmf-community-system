@@ -13,6 +13,14 @@
   const fmt = (s, o) => { const d = K.parse(s); return (o && o.wd ? DAYS[d.getUTCDay()].slice(0, 3) + " " : "") + d.getUTCDate() + " " + MONTHS[d.getUTCMonth()].slice(0, 3) + (o && o.y ? " " + d.getUTCFullYear() : ""); };
   const safeUrl = (u) => { if (!u) return ""; try { const x = new URL(u, location.origin); return x.protocol === "https:" || x.protocol === "http:" ? x.href : ""; } catch (e) { return ""; } };
 
+  /** Special-day designs: a small line icon on the entry and its day. */
+  const TH_ICON = {
+    festive: '<path d="M2.5 6.5h11v8h-11zM1.5 4h13v2.5h-13zM8 4v10.5M8 4C6.5 1.5 4 2 4.8 3.4 5.3 4 8 4 8 4zm0 0c1.5-2.5 4-2 3.2-.6C10.7 4 8 4 8 4z"/>',
+    christmas: '<path d="M8 1.5 4.2 6.3h2L3.3 10h2.4L2.8 13.5h10.4L10.3 10h2.4L9.8 6.3h2zM8 13.5V15"/>',
+    halloween: '<path d="M8 4.6C4.3 3.6 2 5.6 2 9.3s2.6 5.2 6 4.7c3.4.5 6-1 6-4.7s-2.3-5.7-6-4.7zM8 4.6c-1.6 1.7-1.6 7.8 0 9.4m0-9.4c1.6 1.7 1.6 7.8 0 9.4M8 4.6V2.4l1.6-.9"/>',
+    celebration: '<path d="m8 1.5 1.9 4.1 4.4.5-3.3 3 .9 4.4L8 11.3l-3.9 2.2.9-4.4-3.3-3 4.4-.5z"/>',
+  };
+  const thIcon = (th) => (TH_ICON[th] ? `<svg class="wc-ic" viewBox="0 0 16 16" aria-hidden="true">${TH_ICON[th]}</svg>` : "");
   let DATA = [], index = {};
   const STAFF = !!document.querySelector(".wc[data-staff]");
   const qm = /^(\d{4})-(\d{2})$/.exec(new URLSearchParams(location.search).get("m") || "");
@@ -25,8 +33,10 @@
     index[k] = o;
     const tbc = a.status === "Tentative" || (a.c === "wmf_ride" && !a.st);
     const tag = o.cancel ? " · Cancelled" : a.signup ? '<span class="wc-jn">Sign up</span>' : safeUrl(a.u) ? '<span class="wc-jn">↗ Join</span>' : "";
-    return `<button class="wc-pill c-${a.c}${tbc ? " tbc" : ""}${o.cancel ? " cancel" : ""}" data-k="${k}">${a.st ? `<b>${t12(a.st)}</b>` : ""}${esc(a.t)}${span > 1 ? `<span class="wc-span">${n}/${span}</span>` : ""}${tag}</button>`;
+    return `<button class="wc-pill c-${a.c}${a.th ? " th th-" + a.th : ""}${tbc ? " tbc" : ""}${o.cancel ? " cancel" : ""}" data-k="${k}">${thIcon(a.th)}${a.st ? `<b>${t12(a.st)}</b>` : ""}${esc(a.t)}${span > 1 ? `<span class="wc-span">${n}/${span}</span>` : ""}${tag}</button>`;
   }
+  /** A day takes the design of its first themed entry that is not cancelled. */
+  const dayTheme = (items) => { const o = items.find((x) => x.a.th && TH_ICON[x.a.th] && !x.cancel); return o ? o.a.th : ""; };
   function render() {
     index = {};
     const { y, m } = cur;
@@ -35,15 +45,15 @@
     const from = K.monday(first), to = K.add(K.monday(last), 6), map = K.build(DATA, from, to);
     let g = "";
     for (let d = from; d <= to; d = K.add(d, 1)) {
-      const out = K.parse(d).getUTCMonth() !== m, items = map[d] || [];
-      g += `<div class="wc-cell${out ? " out" : ""}${d === today ? " is-today" : ""}" data-d="${d}"><div class="wc-num"><span>${K.parse(d).getUTCDate()}</span>${STAFF ? `<button class="wc-add" data-add="${d}" aria-label="Add on ${fmt(d)}">+</button>` : ""}</div><div class="wc-items">${items.map((o) => pill(o, d)).join("")}</div></div>`;
+      const out = K.parse(d).getUTCMonth() !== m, items = map[d] || [], th = dayTheme(items);
+      g += `<div class="wc-cell${out ? " out" : ""}${d === today ? " is-today" : ""}${th ? " th-day th-" + th : ""}" data-d="${d}"><div class="wc-num"><span>${K.parse(d).getUTCDate()}</span>${th && !out ? thIcon(th) : ""}${STAFF ? `<button class="wc-add" data-add="${d}" aria-label="Add on ${fmt(d)}">+</button>` : ""}</div><div class="wc-items">${items.map((o) => pill(o, d)).join("")}</div></div>`;
     }
     $("#wc-grid").innerHTML = g;
     let ag = "";
     for (let d = first; d <= last; d = K.add(d, 1)) {
-      const items = map[d] || [];
+      const items = map[d] || [], th = dayTheme(items);
       if (!items.length && d !== today) continue;
-      ag += `<div class="wc-day${d === today ? " is-today" : ""}" id="ag-${d}"><div class="wc-d"><small>${DAYS[K.dow(d)].slice(0, 3)}</small><strong>${K.parse(d).getUTCDate()}</strong>${STAFF ? `<button class="wc-add" data-add="${d}" aria-label="Add on ${fmt(d)}">+</button>` : ""}</div><div class="wc-items">${items.length ? items.map((o) => pill(o, d)).join("") : '<span class="muted">Nothing planned</span>'}</div></div>`;
+      ag += `<div class="wc-day${d === today ? " is-today" : ""}${th ? " th-day th-" + th : ""}" id="ag-${d}"><div class="wc-d"><small>${DAYS[K.dow(d)].slice(0, 3)}</small><strong>${K.parse(d).getUTCDate()}</strong>${STAFF ? `<button class="wc-add" data-add="${d}" aria-label="Add on ${fmt(d)}">+</button>` : ""}</div><div class="wc-items">${items.length ? items.map((o) => pill(o, d)).join("") : '<span class="muted">Nothing planned</span>'}</div></div>`;
     }
     $("#wc-agenda").innerHTML = ag || '<div class="empty">Nothing planned this month yet.</div>';
   }
@@ -63,7 +73,7 @@
     reset();
     const o = index[k]; if (!o) return;
     const a = o.a;
-    $("#wc-pop-head").className = "wc-head c-" + a.c;
+    $("#wc-pop-head").className = "wc-head c-" + a.c + (a.th && TH_ICON[a.th] ? " th th-" + a.th : "");
     $("#wc-pop-cat").textContent = CAT[a.c];
     $("#wc-pop-title").textContent = a.t;
     const rows = [["Date", o.end > o.date ? fmt(o.date, { wd: 1 }) + " – " + fmt(o.end, { wd: 1, y: 1 }) : fmt(o.date, { wd: 1, y: 1 })],
