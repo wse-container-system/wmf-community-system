@@ -242,6 +242,10 @@ function tilesOf(M) {
   // a small trend line under the numbers that have one (the months shown in the graphs)
   const mo = D.monthly || [], SP = { "Ride participation": ["ride", "#5b7cf0"], "Rides held": ["sessions", "#5b7cf0"], "New joiners": ["joiners", "#1baf7a"], "Community activations": ["events", "#e8833a"] };
   if (mo.length > 1) for (const t of tiles) if (SP[t.label]) t.note += spark(mo.map((x) => x[SP[t.label][0]]), SP[t.label][1]);
+  // cycling-computer icons on each tile
+  const IC = { "Ride participation": "bike", "Rides held": "flag", "New joiners": "joiner", "Active members": "pulse", "Community activations": "megaphone",
+    Community: "group", "Corporate participations": "building", "Social followers": "share", "Event spend (AED)": "coin" };
+  for (const t of tiles) t.icon = IC[t.label];
   return tiles;
 }
 
@@ -318,9 +322,9 @@ const STATUS = (cur, prev) => { if (!cur && !prev) return ["No activity", ""]; i
 function ridesSection(M) {
   const D = M.D;
   const city = (c, key, label) => { const x = D.city[c], r = M.rides.find((y) => y.city === key) || {}; const [s, cls] = STATUS(x.att, x.prevAtt);
-    return `<article class="sr-sp"><div class="sr-h"><b>${label}</b><span class="badge ${cls}">${s}</span></div><dl class="sr-dl"><dt>Rides</dt><dd>${nf(r.n || 0)}</dd><dt>Participation</dt><dd>${nf(x.att)}</dd>
+    return `<article class="sr-sp md-stage md-${key}"><div class="sr-h"><b>${label}</b><span class="badge ${cls}">${s}</span></div><dl class="sr-dl"><dt>Rides</dt><dd>${nf(r.n || 0)}</dd><dt>Participation</dt><dd>${nf(x.att)}</dd>
       <dt>Avg per ride</dt><dd>${r.avg ? r.avg.toFixed(1) : "—"}</dd><dt>New riders</dt><dd>${nf(r.fresh || 0)}</dd></dl>
-      ${r.comment ? `<p class="hint" style="margin:6px 0 0">${/^Most attended:/.test(r.comment) ? require("./theme").badge("yellow", { label: false, tip: "Yellow jersey: most attended ride" }) + " " : ""}${h(r.comment)}</p>` : ""}${x.prevAtt ? `<p class="hint" style="margin:2px 0 0">${chg(x.att, x.prevAtt)}</p>` : ""}</article>`; };
+      ${r.comment ? `<p class="hint" style="margin:6px 0 0">${/^Most attended:/.test(r.comment) ? require("./theme").badge("yellow", { label: false, tip: "Yellow jersey: most attended ride" }) + " " : ""}${h(r.comment)}</p>` : ""}${x.prevAtt ? `<p class="hint md-trend ${x.att >= x.prevAtt ? "up" : "down"}" style="margin:2px 0 0">${chg(x.att, x.prevAtt)}</p>` : ""}</article>`; };
   const soc = (name, list) => `<div class="md-soc"><b>${name} members</b>${["AUH", "DXB"].map((c, i) => { const r = list && list[i]; return `<div><span>${c}</span><strong>${r && r.now != null ? nf(r.now) : "—"}</strong>${r && r.pct != null ? `<em class="${r.pct >= 0 ? "rp-up" : "rp-down"}">${fmtPct(r.pct)}</em>` : ""}</div>`; }).join("")}</div>`;
   return `<section class="card c12" id="rides"><h2>Community rides</h2><p class="hint" style="margin:2px 0 10px">How the Abu Dhabi and Dubai rides went in ${h(M.per.label)}</p>
     <div class="sr-sc">${city("Abu Dhabi", "auh", "Abu Dhabi rides")}${city("Dubai", "dxb", "Dubai rides")}</div>
@@ -396,6 +400,7 @@ function dashboard(M, { nav, pdf, pptxHref, edit: ed, corpHref }) {
   return `<section class="mk-head md-head"><div><div class="wc-eyebrow">WMN Moving FWD · ${h(M.W.kind.toLowerCase())} performance</div><h2 class="ov-title">${h(M.per.label)}</h2>
       <p class="lead" style="margin:4px 0 0">Women's community cycling in Abu Dhabi and Dubai, and the corporate cycling programme.</p></div>
       <div class="mk-actions">${nav}${pdf}${ed && ed.excelHref ? `<a class="btn" href="${h(ed.excelHref)}">Excel</a>` : ""}<a class="btn primary" href="${h(pptxHref)}">PowerPoint</a></div></section>
+    <div class="md-profile noprint" aria-hidden="true"><span>Start · ${h(fmtDate(M.D.start))}</span><span>Finish · ${h(fmtDate(M.D.end))}</span></div>
     ${ed && ed.banner ? `<div class="md-editnote noprint"><b>You can edit this report:</b> upload the monthly insights Excel in the <a href="#social-in">social media upload</a>. Management sees the update straight away.</div>` : ""}
     ${detailTiles(tilesOf(M), { cls: "tiles ov-tiles mk-tiles md-tiles" })}
     <div class="md-keys md-keys3">

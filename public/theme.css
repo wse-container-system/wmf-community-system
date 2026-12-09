@@ -125,3 +125,88 @@ td.n .kmbar { justify-content: flex-end; }
   .tile::before, .hub-card::after { display: none; }
 }
 @media (max-width: 700px) { .app { background: none; } }
+
+/* ======================================================================
+   Management report: a race-day look (stage profile, bike-computer tiles, stage cards for the city rides)
+   ====================================================================== */
+/* stage profile under the report title: the period as a ride from start to finish */
+.md-profile { position: relative; height: 64px; margin-top: -6px; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 2px 2px;
+  font-size: 10.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
+  background:
+    no-repeat center bottom 20px / 100% 40px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 40' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' x2='1'%3E%3Cstop offset='0' stop-color='%236fd3b3'/%3E%3Cstop offset='.5' stop-color='%238299eb'/%3E%3Cstop offset='1' stop-color='%23d86a57'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 36 L60 33 L120 34 L190 24 L240 27 L300 14 L350 20 L420 9 L470 17 L540 21 L600 6 L650 2 L700 12 L770 18 L830 11 L900 24 L960 30 L1000 31 L1000 40 L0 40Z' fill='url(%23g)' fill-opacity='.22'/%3E%3Cpath d='M0 36 L60 33 L120 34 L190 24 L240 27 L300 14 L350 20 L420 9 L470 17 L540 21 L600 6 L650 2 L700 12 L770 18 L830 11 L900 24 L960 30 L1000 31' fill='none' stroke='url(%23g)' stroke-width='2.5' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E"),
+    repeating-linear-gradient(90deg, var(--post) 0 1px, transparent 1px 10%) center bottom 16px / 100% 6px no-repeat,
+    linear-gradient(var(--line), var(--line)) center bottom 16px / 100% 1px no-repeat; }
+.md-profile span { display: inline-flex; align-items: center; gap: 6px; }
+.md-profile span:first-child::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #6fd3b3; box-shadow: 0 0 0 3px color-mix(in srgb, #6fd3b3 30%, transparent); }
+.md-profile span:last-child::after { content: ""; width: 16px; height: 12px; border-radius: 2px;
+  background: conic-gradient(#14193a 25%, #fff 0 50%, #14193a 0 75%, #fff 0) 0 0 / 6px 6px; border: 1px solid #14193a; }
+
+/* tiles read like a bike computer: icon chip, small caps label, big tabular number */
+.md-tiles .tile .lbl { display: flex; align-items: center; justify-content: flex-start; text-align: left; gap: 7px; font-size: 12px; font-weight: 600; color: var(--ink-2); line-height: 1.2; }
+.md-tiles .t-ic { width: 26px; height: 26px; padding: 5px; flex-shrink: 0; border-radius: 50%; color: var(--accent); background: var(--accent-wash); }
+.md-tiles .tile .lbl .dt-ic { margin-left: auto; }
+.md-tiles .tile .val { font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.md-tiles .tile:nth-child(3n+2) .t-ic { color: #1b7259; background: color-mix(in srgb, #6fd3b3 22%, var(--surface)); }
+.md-tiles .tile:nth-child(3n) .t-ic { color: #a2402f; background: color-mix(in srgb, #d86a57 16%, var(--surface)); }
+
+/* key developments / wins / misses / what's next: race radio cards with a sign */
+.md-k { border-top-width: 0; position: relative; padding-top: 18px; }
+.md-k::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 5px; border-radius: var(--r) var(--r) 0 0; background: #5b7cf0; }
+.md-k.win::before { background: #1f8a4c; } .md-k.miss::before { background: #e8833a; } .md-k.next::before { background: conic-gradient(#14193a 25%, #fff 0 50%, #14193a 0 75%, #fff 0) 0 0 / 10px 10px; }
+.md-k h2 { display: flex; align-items: center; gap: 8px; }
+.md-k h2::before { content: ""; width: 24px; height: 24px; flex-shrink: 0; border-radius: 50%; background: #5b7cf0 no-repeat center / 14px; }
+.md-k:not(.win):not(.miss):not(.next) h2::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11Z'/%3E%3Ccircle cx='12' cy='10' r='2.2'/%3E%3C/svg%3E"); }
+.md-k.win h2::before { background-color: #1f8a4c; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 4h10v5a5 5 0 0 1-10 0V4ZM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3M12 14v4M8 21h8'/%3E%3C/svg%3E"); }
+.md-k.miss h2::before { background-color: #e8833a; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.7 6.3a4 4 0 0 0-5.4 5.2L4 16.8 7.2 20l5.3-5.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4 2.6-2.6Z'/%3E%3C/svg%3E"); }
+.md-k.next h2::before { background-color: #14193a; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 21V4h12l-2.5 4L18 12H6'/%3E%3C/svg%3E"); }
+
+/* section titles get a small round road sign */
+#rides > h2, #acts h2, #social h2, section:has(> .sr-sc) > h2 { display: flex; align-items: center; gap: 8px; }
+#rides > h2::before, #acts .si-top h2::before, section:has(> .sr-sc):not(#rides) > h2::before { content: ""; width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0; background: var(--ink) no-repeat center / 15px; }
+#rides > h2::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='5.5' cy='16' r='3.5'/%3E%3Ccircle cx='18.5' cy='16' r='3.5'/%3E%3Cpath d='M5.5 16 9.5 8.5h6M9.5 8.5l3.5 7.5h5.5M14 5.5h3'/%3E%3C/svg%3E"); }
+#acts .si-top h2::before { background-color: #c2552f; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 10v4h3l7 4.5v-13L6.5 10h-3ZM17 9a4 4 0 0 1 0 6'/%3E%3C/svg%3E"); }
+section:has(> .sr-sc):not(#rides) > h2::before { background-color: #4a5bc4; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='7' width='17' height='13' rx='2'/%3E%3Cpath d='M8.5 7V4.5h7V7M3.5 12.5h17'/%3E%3C/svg%3E"); }
+
+/* community rides: each city is a stage card */
+.md-stage { --st: linear-gradient(90deg, #1b7259, #4a5bc4); padding: 0 0 12px; overflow: hidden; display: flex; flex-direction: column; }
+.md-stage.md-dxb { --st: linear-gradient(90deg, #c2552f, #b8892a); }
+.md-stage > .sr-h { margin: 0; padding: 12px 14px 22px; color: #fff; background:
+  repeating-linear-gradient(90deg, rgba(255, 255, 255, .8) 0 12px, transparent 12px 24px) left 0 bottom 9px / 100% 2px no-repeat,
+  var(--st); }
+.md-stage > .sr-h b { font-size: 16px; letter-spacing: .01em; }
+.md-stage > .sr-h .badge { background: rgba(255, 255, 255, .92); }
+.md-stage > :not(.sr-h) { margin-inline: 14px !important; }
+/* the four numbers in a row, number above label, like a ride summary */
+.md-stage .sr-dl { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px 8px; margin-top: 12px !important; padding-bottom: 12px; border-bottom: 1px dashed var(--line); }
+.md-stage .sr-dl dd { grid-row: 1; text-align: left; font: 600 22px/1.1 var(--f-display); font-variant-numeric: tabular-nums; }
+.md-stage .sr-dl dt { grid-row: 2; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; font-weight: 700; }
+.md-stage .sr-dl dt:nth-of-type(1), .md-stage .sr-dl dd:nth-of-type(1) { grid-column: 1; } .md-stage .sr-dl dt:nth-of-type(2), .md-stage .sr-dl dd:nth-of-type(2) { grid-column: 2; }
+.md-stage .sr-dl dt:nth-of-type(3), .md-stage .sr-dl dd:nth-of-type(3) { grid-column: 3; } .md-stage .sr-dl dt:nth-of-type(4), .md-stage .sr-dl dd:nth-of-type(4) { grid-column: 4; }
+.md-stage .hint { font-size: 13px; }
+/* "Most attended" becomes a yellow jersey strip */
+.md-stage .hint:has(.jersey) { margin-top: 10px !important; padding: 6px 10px; border-radius: 10px; color: var(--ink);
+  background: color-mix(in srgb, var(--j-yellow) 16%, var(--surface)); border: 1px solid color-mix(in srgb, var(--j-yellow) 45%, var(--line)); }
+.md-stage .hint:has(.jersey) .jersey { margin: 0 4px 0 0; }
+/* vs before: climbing or descending */
+.md-trend { display: inline-flex !important; align-self: flex-start; align-items: center; gap: 6px; margin-top: 8px !important; padding: 3px 10px 3px 6px; border-radius: 999px; font-weight: 600; font-size: 12.5px !important; }
+.md-trend::before { content: ""; width: 18px; height: 12px; background: no-repeat center / contain; }
+.md-trend.up { background: var(--good-wash); color: var(--good-ink); }
+.md-trend.up::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 12'%3E%3Cpath d='M0 12 6 6l3 2 9-8v12Z' fill='%23006300' fill-opacity='.75'/%3E%3C/svg%3E"); }
+.md-trend.down { background: var(--crit-wash); color: var(--crit-ink); }
+.md-trend.down::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 12'%3E%3Cpath d='M0 0l9 8 3-2 6 6H0Z' fill='%23a12727' fill-opacity='.75'/%3E%3C/svg%3E"); }
+/* Strava / WhatsApp: small club badges */
+.md-soc { border-radius: 14px; border-style: dashed; }
+
+/* activations: each one is a numbered stage */
+#acts .c7 .md-fold-list { counter-reset: stage; }
+#acts .c7 .md-fold-list > .md-ac > summary b::before { counter-increment: stage; content: counter(stage); display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: 8px;
+  border-radius: 50%; font-size: 11px; font-weight: 700; color: #fff; background: var(--ink); vertical-align: 1px; }
+.md-ac { border-radius: 12px; }
+
+@media (max-width: 560px) {
+  .md-stage .sr-dl { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 2px; }
+  .md-stage .sr-dl dd:nth-of-type(3), .md-stage .sr-dl dd:nth-of-type(4) { grid-row: 3; margin-top: 8px; } .md-stage .sr-dl dt:nth-of-type(3), .md-stage .sr-dl dt:nth-of-type(4) { grid-row: 4; }
+  .md-stage .sr-dl dt:nth-of-type(3), .md-stage .sr-dl dd:nth-of-type(3) { grid-column: 1; } .md-stage .sr-dl dt:nth-of-type(4), .md-stage .sr-dl dd:nth-of-type(4) { grid-column: 2; }
+  .md-profile { height: 54px; }
+}
+@media print { .md-profile { display: none; } .md-stage > .sr-h { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }

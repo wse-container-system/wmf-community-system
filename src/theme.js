@@ -51,4 +51,18 @@ function kmbar(value, max, { label, color, tip } = {}) {
   return `<span class="kmbar" role="img" aria-label="${h(tip || `${Math.round(p)}%`)}" style="--p:${p.toFixed(1)}%${color ? `;--kc:${h(color)}` : ""}"><span class="kmbar-road"><i></i></span>${label != null ? `<span class="kmbar-km">${h(label)}</span>` : ""}</span>`;
 }
 
-module.exports = { icon, badge, topIndex, legend, kmbar, KINDS };
+/** Small line icons for report tiles and headings (24px grid, stroke = currentColor). */
+const ICONS = {
+  bike: '<circle cx="5.5" cy="16.5" r="3.8"/><circle cx="18.5" cy="16.5" r="3.8"/><path d="M5.5 16.5 9.5 8.5h6M9.5 8.5l3.5 8h5.5M14 5.5h3"/>',
+  flag: '<path d="M5 21V3.5M5 4h12l-2.5 4L17 12H5"/>',
+  joiner: '<circle cx="9" cy="7.5" r="3.2"/><path d="M2.8 20c0-3.6 2.8-6.2 6.2-6.2s6.2 2.6 6.2 6.2M18.5 8v6M15.5 11h6"/>',
+  pulse: '<path d="M2.5 12.5h4l2.2-6 4.3 12 2.4-6h6"/>',
+  megaphone: '<path d="M3.5 10v4h3l7 4.5v-13L6.5 10h-3ZM17 9a4 4 0 0 1 0 6M19.5 6.5a7.5 7.5 0 0 1 0 11"/>',
+  group: '<circle cx="8.5" cy="8" r="3"/><circle cx="16.5" cy="9" r="2.4"/><path d="M2.5 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15 14.4c3.3-.4 6.5 1.6 6.5 5.6"/>',
+  building: '<rect x="3.5" y="7" width="17" height="13" rx="2"/><path d="M8.5 7V4.5h7V7M3.5 12.5h17"/>',
+  share: '<circle cx="6" cy="12" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="18" cy="18" r="2.4"/><path d="m8.2 10.9 7.6-3.8M8.2 13.1l7.6 3.8"/>',
+  coin: '<circle cx="12" cy="12" r="8.5"/><path d="M12 6.8v10.4M14.8 9.2h-4a1.7 1.7 0 0 0 0 3.4h2.4a1.7 1.7 0 0 1 0 3.4H9"/>',
+};
+const ico = (name) => (ICONS[name] ? `<svg class="t-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>` : "");
+
+module.exports = { icon, badge, topIndex, legend, kmbar, ico, KINDS };
