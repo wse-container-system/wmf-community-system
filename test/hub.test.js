@@ -1618,6 +1618,31 @@ test("cycling development hub", async (t) => {
     assert.equal(K.mobile, "0504445555"); assert.equal(K.emergency_contact_name, "Kin Two"); assert.equal(K.height_cm, 160);
     await pool.query("UPDATE corp_companies SET email_domain = NULL WHERE code = 'AURORA'");
   });
+  await t.test("Rental bikes: the shop gets a summary per type and size, names only behind a toggle", async () => {
+    const C = require("../src/corpdata"), today = R.todayLocal();
+    const nmdc = (await pool.query("SELECT * FROM corp_companies WHERE code = 'NMDC'")).rows[0];
+    const ride = (await require("../src/corpsignup").ridesFor(nmdc, today, E.helpers.addDays(today, 56))).find((x) => !x.cancelled);
+    const ppl = await tx(async (c) => Promise.all([["Rent Alpha", "Hybrid", "S", 158], ["Rent Beta", "Hybrid", "s", 160], ["Rent Gamma", "Road", "M", 170], ["Rent Delta", null, null, 165], ["Own Bike", null, null, null]].map(async ([n, t, z, cm], i) => {
+      const p = await C.createParticipant(c, { company: "NMDC", full_name: n, email: `rent${i}@nmdc.example` }, "test", "test");
+      await c.query("UPDATE corp_participants SET bike_type = $2, bike_size = $3, height_cm = $4 WHERE id = $1", [p.id, t, z, cm]);
+      await c.query("INSERT INTO corp_signups (company, ride_key, ride_date, participant_id, rent, status) VALUES ('NMDC', $1, $2, $3, $4, 'Coming') ON CONFLICT DO NOTHING", [ride.key, ride.date, p.id, n !== "Own Bike"]);
+      return p;
+    })));
+    const page = ok200(await admin(`/corporate/signups/NMDC/${encodeURIComponent(ride.key)}`), "rental page").text;
+    assert.match(page, /<b>\d+<\/b> bikes to prepare/);
+    assert.match(page, /<span class="bk-chip"><b>S<\/b> 2<\/span>/, "sizes counted case-insensitively"); assert.match(page, /<span class="bk-chip"><b>M<\/b> 1<\/span>/);
+    assert.match(page, /<span class="bk-chip"><b>Hybrid<\/b> 2<\/span>/); assert.match(page, /2 × Hybrid size S/); assert.match(page, /1 × Road size M/);
+    assert.match(page, /size to be fitted \(heights: [^)]*165 cm/, "riders with no size listed by height");
+    assert.match(page, /<details class="bk-who"><summary>Riders and their bikes/, "riders behind a toggle");
+    const wa = decodeURIComponent(/wa\.me\/[^"]*\?text=([^"]*)/.exec(page)[1]);
+    assert.match(wa, /Rental bikes to prepare/); assert.match(wa, /• 2 × Hybrid size S/);
+    for (const n of ["Rent Alpha", "Rent Beta", "Rent Gamma", "Rent Delta"]) assert.ok(!wa.includes(n), "no names in the message to the shop");
+    const wbx = new ExcelJS.Workbook(); await wbx.xlsx.load((await admin(`/corporate/signups/NMDC/${encodeURIComponent(ride.key)}/rentals.xlsx`, { raw: true })).text);
+    assert.equal(wbx.worksheets[0].name, "To prepare"); assert.ok(wbx.getWorksheet("Riders"));
+    const prep = []; wbx.getWorksheet("To prepare").eachRow((r) => prep.push(r.values.slice(1).join("|")));
+    assert.ok(prep.includes("2|Hybrid|S"), prep.join(" / ")); assert.ok(prep.includes("1|Road|M"));
+    await pool.query("DELETE FROM corp_participants WHERE id = ANY($1)", [ppl.map((p) => p.id)]);
+  });
   await t.test("Participant list and profile show the mobile and emergency contact; staff can edit them by hand", async () => {
     const F = (await pool.query("SELECT * FROM corp_participants WHERE email = 'form.one@aurora.example'")).rows[0];
     const list = ok200(await admin("/corporate/participants?company=AURORA&q=Form%20One"), "list").text;

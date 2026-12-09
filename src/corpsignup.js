@@ -355,7 +355,21 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     return { list, co: list.find((x) => x.code === req.query.company) || list[0] || null };
   }
   const coSelect = (sc) => `<form class="toolbar noprint" method="get" style="margin:0"><label class="f"><span>Company</span><select class="inp" name="company" data-autosubmit>${sc.list.map((x) => `<option value="${h(x.code)}" ${x.code === sc.co.code ? "selected" : ""}>${h(x.name)}</option>`).join("")}</select></label></form>`;
-  const wolfiMsg = (co, ride, list) => `Hi ${"{shop}"} team,\nBike rental booking for the ${co.name} ride, ${dayLabel(ride.date)}${ride.time ? ", " + t12(ride.time) : ""}${ride.where ? ", " + ride.where : ""}.\n${list.length} bike${list.length === 1 ? "" : "s"}:\n${list.map((x, i) => `${i + 1}. ${x.ref} · ${x.full_name}${x.height_cm ? ` · ${x.height_cm} cm` : ""}${x.bike_type ? ` · ${x.bike_type}` : ""}${x.bike_size ? ` · size ${x.bike_size}` : ""}`).join("\n")}\nPlease confirm. Thank you!`;
+  // what the shop has to prepare: bikes per type + size, and the heights of those with no size yet (no names)
+  const SIZE_ORDER = ["XXS", "XS", "S", "M", "L", "XL", "XXL"];
+  const sizeRank = (z) => { const i = SIZE_ORDER.indexOf(String(z || "").toUpperCase()); return i < 0 ? 99 : i; };
+  function bikeSummary(bikes) {
+    const by = new Map(), bySize = new Map(), byType = new Map(), open = [];
+    for (const x of bikes) {
+      const t = R.clean(x.bike_type), z = R.clean(x.bike_size).toUpperCase();
+      if (!z) { open.push(x.height_cm || null); if (t) byType.set(t, (byType.get(t) || 0) + 1); continue; }
+      const k = `${t}|${z}`; by.set(k, (by.get(k) || 0) + 1); bySize.set(z, (bySize.get(z) || 0) + 1); if (t) byType.set(t, (byType.get(t) || 0) + 1);
+    }
+    const combos = [...by].map(([k, n]) => { const [t, z] = k.split("|"); return { type: t, size: z, n }; }).sort((a, b) => sizeRank(a.size) - sizeRank(b.size) || a.size.localeCompare(b.size) || a.type.localeCompare(b.type));
+    return { total: bikes.length, combos, bySize: [...bySize].sort((a, b) => sizeRank(a[0]) - sizeRank(b[0]) || a[0].localeCompare(b[0])), byType: [...byType].sort((a, b) => b[1] - a[1]), open: open.sort((a, b) => (a || 999) - (b || 999)) };
+  }
+  const summaryLines = (sm) => [...sm.combos.map((c) => `${c.n} × ${c.type ? c.type + " " : ""}size ${c.size}`),
+    ...(sm.open.length ? [`${sm.open.length} × size to be fitted${sm.open.some(Boolean) ? ` (heights: ${sm.open.filter(Boolean).map((cm) => cm + " cm").join(", ")}${sm.open.some((v) => !v) ? `, ${sm.open.filter((v) => !v).length} not given` : ""})` : ""}`] : [])];
 
   app.get("/corporate/signups", S, wrap(async (req, res) => {
     const sc = await scope(req); if (!sc.co) return res.redirect("/corporate");
@@ -432,7 +446,8 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     const L = await loadRide(req); if (!L) return res.redirect("/corporate/signups");
     const { co, ride } = L, rt = await rental(co, ride.key), who = await signups(co, ride.key), bikes = who.filter((x) => x.rent), shop = await shopOf();
     const base = `/corporate/signups/${encodeURIComponent(co.code)}/${encodeURIComponent(ride.key)}`;
-    const msg = (shop.link ? `Hi ${shop.name || "Wolfi's"} team,\nThese ladies from the ${co.name} ride on ${dayLabel(ride.date)}${ride.time ? ", " + t12(ride.time) : ""} are booking rental bikes on your link (description "${co.name} Corporate Ride"):\n${bikes.map((x, i) => `${i + 1}. ${x.full_name}${x.height_cm ? ` · ${x.height_cm} cm` : ""}${x.bike_type ? ` · ${x.bike_type}` : ""}${x.bike_size ? ` · size ${x.bike_size}` : ""}`).join("\n")}\nThank you!` : wolfiMsg(co, ride, bikes).replace("{shop}", shop.name || "Wolfi's")) + `\n${(user(req).name || "").split(" ")[0] || "Cycling Development"} · Cycling Development`;
+    const sm = bikeSummary(bikes);
+    const msg = `Hi ${shop.name || "Wolfi's"} team,\nRental bikes to prepare for the ${co.name} ride on ${dayLabel(ride.date)}${ride.time ? ", " + t12(ride.time) : ""}${ride.where ? ", " + ride.where : ""}: ${sm.total} bike${sm.total === 1 ? "" : "s"}.\n${summaryLines(sm).map((l) => "• " + l).join("\n")}${shop.link ? `\nThey book on your link with the description "${co.name} Corporate Ride".` : ""}\nThank you!\n${(user(req).name || "").split(" ")[0] || "Cycling Development"} · Cycling Development`;
     res.send(page(req, "Ride sign-ups", `<p class="muted" style="margin:0 0 6px"><a href="/corporate/signups?company=${h(co.code)}">‹ All rides</a></p>
       <div class="card-head"><div><h2 style="font-size:22px">${h(co.name)} · ${h(dayLabel(ride.date))}</h2><p class="muted" style="margin:2px 0 0">${h(ride.title)}${whenTxt(ride) ? " · " + h(whenTxt(ride)) : ""}${ride.where ? " · " + h(ride.where) : ""} · ${nf(who.length)} coming${ride.slots.length ? ` (${ride.slots.map((sl) => `${nf(who.filter((x) => x.slot === sl).length)} at ${h(SL(sl))}`).join(", ")})` : ""} · ${nf(bikes.length)} rental bike${bikes.length === 1 ? "" : "s"}</p></div></div>
       <div class="grid">${shop.link ? `<section class="card c4"><h2>Bike rental for this ride</h2><p class="lead">The ladies book their own bike on the ${h(shop.name || "shop")} booking link, writing <b>${h(co.name)} Corporate Ride</b> in the description. This list shows who said she needs a rental bike, to check against ${h(shop.name || "the shop")}'s bookings.</p>
@@ -443,9 +458,14 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
           <button class="btn primary">Save</button></form></section>`}
       <section class="card c8"><div class="si-top"><h2>Rental list for ${h(shop.name || "the shop")} (${nf(bikes.length)})</h2>
         <div class="toolbar" style="margin:0">${bikes.length ? `<a class="btn" href="${base}/rentals.xlsx">Download Excel</a><a class="btn primary" href="https://wa.me/${h(shop.phone || "")}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Send to ${h(shop.name || "shop")} on WhatsApp</a>` : ""}</div></div>
-        ${table(["Ref", "Name", "ID", "Height", "Bike type and size"], bikes.map((x) => [x.ref || "—", x.full_name, x.pid, x.height_cm ? `${nf(x.height_cm)} cm` : "—",
-          raw(`<form class="sh-size" method="post" action="/corporate/participants/${encodeURIComponent(x.pid)}/bike"><input type="hidden" name="back" value="${h(base)}"><input class="inp sh-type" name="bike_type" value="${h(x.bike_type || "")}" maxlength="30" placeholder="Type" list="bike-types" aria-label="Bike type for ${h(x.full_name)}"><input class="inp" name="bike_size" value="${h(x.bike_size || "")}" maxlength="20" placeholder="Size" list="bike-sizes" aria-label="Bike size for ${h(x.full_name)}"><button class="btn tblbtn">Save</button></form>`)]), { empty: "No rental bikes booked yet." })}
-        ${bikes.length ? `<p class="hint" style="margin:6px 0 0">Type and size are saved on the person and show again when she signs up for the next ride.</p>` : ""}
+        ${bikes.length ? `<div class="bk-sum"><div class="bk-total"><b>${nf(sm.total)}</b> bike${sm.total === 1 ? "" : "s"} to prepare</div>
+          ${sm.bySize.length ? `<div class="bk-row"><span class="bk-l">By size</span>${sm.bySize.map(([z, n]) => `<span class="bk-chip"><b>${h(z)}</b> ${nf(n)}</span>`).join("")}${sm.open.length ? `<span class="bk-chip muted"><b>?</b> ${nf(sm.open.length)}</span>` : ""}</div>` : ""}
+          ${sm.byType.length ? `<div class="bk-row"><span class="bk-l">By type</span>${sm.byType.map(([t, n]) => `<span class="bk-chip"><b>${h(t)}</b> ${nf(n)}</span>`).join("")}</div>` : ""}
+          <ul class="bk-list">${summaryLines(sm).map((l) => `<li>${h(l)}</li>`).join("")}</ul></div>` : '<p class="muted">No rental bikes booked yet.</p>'}
+        ${bikes.length ? `<details class="bk-who"><summary>Riders and their bikes (${nf(bikes.length)}) · set type and size</summary>` : ""}
+        ${bikes.length ? table(["Ref", "Name", "ID", "Height", "Bike type and size"], bikes.map((x) => [x.ref || "—", x.full_name, x.pid, x.height_cm ? `${nf(x.height_cm)} cm` : "—",
+          raw(`<form class="sh-size" method="post" action="/corporate/participants/${encodeURIComponent(x.pid)}/bike"><input type="hidden" name="back" value="${h(base)}"><input class="inp sh-type" name="bike_type" value="${h(x.bike_type || "")}" maxlength="30" placeholder="Type" list="bike-types" aria-label="Bike type for ${h(x.full_name)}"><input class="inp" name="bike_size" value="${h(x.bike_size || "")}" maxlength="20" placeholder="Size" list="bike-sizes" aria-label="Bike size for ${h(x.full_name)}"><button class="btn tblbtn">Save</button></form>`)])) : ""}
+        ${bikes.length ? `<p class="hint" style="margin:6px 0 0">Type and size are saved on the person and show again when she signs up for the next ride.</p></details>` : ""}
         ${bikes.length ? `<details style="margin-top:10px"><summary class="hint">See the WhatsApp message</summary><pre class="rs-msg">${h(msg)}</pre></details>` : ""}${shop.phone ? "" : `<p class="hint">Add the shop's WhatsApp number on <a href="/corporate/signups?company=${h(co.code)}">Ride sign-ups</a> so the message opens in their chat.</p>`}</section>
       <section class="card c12"><div class="si-top"><h2>Who's coming (${nf(who.length)})</h2><a class="btn primary" href="/corporate/coming?${h(new URLSearchParams({ company: co.code, ride: ride.key }))}">Open Who's coming</a></div>
         ${ride.slots.length ? `<div class="wc-sum">${ride.slots.map((sl) => `<span class="wc-chip"><b>${h(SL(sl))}</b> (${nf(who.filter((x) => x.slot === sl).length)})</span>`).join("")}</div>` : ""}
@@ -471,7 +491,14 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
   }));
   app.get("/corporate/signups/:code/:key/rentals.xlsx", S, wrap(async (req, res) => {
     const L = await loadRide(req); if (!L) return res.status(404).send("Not found");
-    const bikes = (await signups(L.co, L.ride.key)).filter((x) => x.rent), ExcelJS = require("exceljs"), wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("Rental bikes");
+    const bikes = (await signups(L.co, L.ride.key)).filter((x) => x.rent), ExcelJS = require("exceljs"), wb = new ExcelJS.Workbook(), sm = bikeSummary(bikes), s1 = wb.addWorksheet("To prepare");
+    s1.addRow([`${L.co.name} ride · ${dayLabel(L.ride.date)}${L.ride.time ? " · " + t12(L.ride.time) : ""}`]).font = { bold: true, size: 13 };
+    s1.addRow([`${sm.total} rental bike${sm.total === 1 ? "" : "s"} to prepare`]); s1.addRow([]);
+    s1.addRow(["Bikes", "Type", "Size"]).font = { bold: true };
+    sm.combos.forEach((c) => s1.addRow([c.n, c.type || "", c.size]));
+    if (sm.open.length) s1.addRow([sm.open.length, "", `to be fitted (heights: ${sm.open.map((v) => (v ? v + " cm" : "not given")).join(", ")})`]);
+    s1.columns = [{ width: 8 }, { width: 16 }, { width: 60 }];
+    const ws = wb.addWorksheet("Riders");
     ws.addRow([`${L.co.name} ride · ${dayLabel(L.ride.date)}${L.ride.time ? " · " + t12(L.ride.time) : ""}${L.ride.where ? " · " + L.ride.where : ""}`]).font = { bold: true, size: 13 };
     ws.addRow([`${bikes.length} rental bike${bikes.length === 1 ? "" : "s"}`]); ws.addRow([]);
     const hr = ws.addRow(["#", "Booking ref", "Name", "Height (cm)", "Bike type", "Bike size"]); hr.font = { bold: true };
