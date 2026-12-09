@@ -31,7 +31,7 @@ async function arrivals(co, ride) {
 function phone(num) {
   const d = R.normPhone(num);
   if (!d) return '<span class="muted">Not on file</span>';
-  return `<span class="wc-num">${h(num)}</span><span class="wc-acts"><a class="btn tblbtn" href="tel:+${h(d)}">Call</a><a class="btn tblbtn" href="https://wa.me/${h(d)}" target="_blank" rel="noopener">WhatsApp</a></span>`;
+  return `<a class="wc-num" href="tel:+${h(d)}">${h(num)}</a><span class="wc-acts"><a class="btn tblbtn" href="tel:+${h(d)}">Call</a><a class="btn tblbtn" href="https://wa.me/${h(d)}" target="_blank" rel="noopener">WhatsApp</a></span>`;
 }
 
 /**
@@ -58,6 +58,7 @@ function cards(list, { slots = [], removeBase = "", shop = "the shop", arrived =
         </dl>
         <div class="wc-em"><span class="wc-eh">Emergency contact</span>
           ${em ? `<dl><dt>Name</dt><dd>${h(x.emergency_contact_name || "—")}</dd><dt>Phone</dt><dd>${phone(x.emergency_contact_phone)}</dd></dl>` : `<p class="muted" style="margin:4px 0 0">Not on file.${share ? "" : " Ask her before the ride, or add it on her profile."}</p>`}</div>` : ""}
+${showC ? "" : '<p class="hint wc-noc">Phone numbers are hidden on this scanner link. An admin can show them: Admin → Scanner links → Contact details in Who\'s coming → Turn on.</p>'}
         <dl class="wc-more">
           ${track ? `<dt>Arrived</dt><dd class="wc-at">${at(x) ? `Checked in ${h(at(x))}` : '<span class="muted">Not yet</span>'}</dd>` : ""}
           <dt class="wc-mo">ID</dt><dd class="wc-mo">${h(x.pid)}</dd>
@@ -66,7 +67,6 @@ function cards(list, { slots = [], removeBase = "", shop = "the shop", arrived =
           <dt>Bike</dt><dd>${h(bike)}${x.height_cm ? ` · ${nf(x.height_cm)} cm` : ""}${x.bike_size ? ` · size ${h(x.bike_size)}` : ""}</dd>
           ${x.cycling_answer ? `<dt>Cycling level</dt><dd>${h(x.cycling_answer)}</dd>` : ""}
           ${x.cycling_level != null ? `<dt>Level</dt><dd>${h(LEVELS[x.cycling_level] || x.cycling_level)}</dd>` : ""}
-          <dt>Signed up</dt><dd>${h(require("./views").fmtTs(x.created_at))}</dd>
         </dl>
         ${scan ? (() => { const b = [track && !at(x) ? `<button type="button" class="btn tblbtn primary" data-checkin="${h(x.pid)}">Check in by hand</button>` : "", share ? "" : `<a class="btn tblbtn" href="/corporate/participants/${encodeURIComponent(x.pid)}">Full profile</a>`].join(""); return b ? `<div class="toolbar wc-ci" style="margin:10px 0 0">${b}</div>` : ""; })() : ""}
         ${share || scan ? "" : `<div class="toolbar" style="margin:10px 0 0"><a class="btn tblbtn" href="/corporate/participants/${encodeURIComponent(x.pid)}">Full profile</a>${removeBase ? `<form method="post" action="${removeBase}/remove" style="display:inline"><input type="hidden" name="id" value="${x.id}"><button class="btn tblbtn" data-confirm="Remove ${h(x.full_name)} from this ride?">Remove from ride</button></form>` : ""}</div>`}
