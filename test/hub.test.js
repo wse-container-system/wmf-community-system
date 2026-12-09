@@ -1628,7 +1628,12 @@ test("cycling development hub", async (t) => {
     assert.equal(NR.cycling_answer, "I do not know how to ride a bicycle"); assert.equal(NR.mobile, "0501010101"); assert.equal(NR.emergency_contact_name, "Kin Rider");
     assert.equal((await pool.query("SELECT cycling_answer FROM corp_participants WHERE id = $1", [H.id])).rows[0].cycling_answer, "I know how to ride, but I’m not confident");
     const lv = ok200(await admin("/corporate/participants?company=AURORA&season=all"), "list").text;
-    assert.match(lv, />New Rider<\/a> <span class="nx"[^>]*>\(no experience\)<\/span>/); assert.doesNotMatch(lv, />Hand Added<\/a> <span class="nx"/);
+    assert.match(lv, />New Rider<\/a> <span class="nx"[^>]*>\(no experience\)<\/span>/);
+    assert.match(lv, /<ul class="cp-cards">[\s\S]*<b>New Rider<\/b> <span class="nx"[^>]*>\(no experience\)<\/span><\/span>\s*<span class="cp-cm">0501010101/, "phone list: name, (no experience) and mobile");
+    await pool.query("UPDATE corp_participants SET mobile = NULL, emergency_contact_name = NULL, emergency_contact_phone = NULL WHERE company = 'LIMAD'");
+    const lm = ok200(await admin("/corporate/participants?company=LIMAD&season=all"), "limad list").text;
+    if (/<ul class="cp-cards"><li>/.test(lm)) assert.match(lm, /No mobiles or emergency contacts on file yet/, "says when the list needs uploading again");
+    assert.doesNotMatch(lv, /No mobiles or emergency contacts on file yet/); assert.doesNotMatch(lv, />Hand Added<\/a> <span class="nx"/);
     const pr = ok200(await admin("/corporate/participants/" + NR.pid), "profile").text;
     assert.match(pr, /<h2>New Rider <span class="nx"/); assert.match(pr, /Cycling level: I do not know how to ride a bicycle/);
   });
