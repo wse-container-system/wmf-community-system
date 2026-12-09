@@ -1400,3 +1400,15 @@ table.sizes .tot { background: var(--accent-wash, #eef0fd); color: var(--accent,
 .fin-edit > summary { list-style: none; display: inline-block; margin: 6px 0; } .fin-edit > summary::-webkit-details-marker { display: none; }
 @media (max-width: 560px) { .fin-stats { grid-template-columns: repeat(2, 1fr); } .fin-l { grid-template-columns: 1fr 70px auto; } .fin-row { grid-template-columns: 1fr 100px; } }
 @media print { .fin-edit { display: none; } }
+/* bike shop link: totals per size and type, live */
+.bk-top { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; margin: 2px 0 8px; }
+.bk-total { font-size: 14px; color: var(--muted); margin-right: 6px; } .bk-total b { font-size: 26px; color: var(--ink); margin-right: 4px; }
+.bk-sum { display: grid; gap: 6px; margin: 0 0 12px; }
+.bk-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.bk-l { flex: 0 0 64px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.bk-chip { padding: 4px 10px; border-radius: 999px; background: var(--accent-wash); font-size: 13px; } .bk-chip b { margin-right: 3px; }
+.bk-chip.muted { background: var(--bg); color: var(--muted); } .bk-pre { background: var(--surface); border: 1px solid var(--line); } .bk-pre b { margin: 0 0 0 3px; }
+.sh-live { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; color: var(--good, #1a7f4b); margin-right: 4px; }
+.sh-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: sh-pulse 2s ease-in-out infinite; }
+@keyframes sh-pulse { 50% { opacity: .35; } }
+@media (max-width: 600px) { .card:has(.sh-size) table, .card:has(.sh-size) tbody, .card:has(.sh-size) tr { display: block; } .card:has(.sh-size) thead { display: none; } .card:has(.sh-size) tr { padding: 8px 0; border-bottom: 1px solid var(--line); } .card:has(.sh-size) td { display: inline-block; border: 0; padding: 2px 8px 2px 0; } .card:has(.sh-size) td:last-child { display: block; } .sh-size .inp, .sh-size .sh-type { flex: 1 1 0; width: auto; min-width: 0; } }

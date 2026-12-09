@@ -614,6 +614,18 @@ CREATE TABLE IF NOT EXISTS activation_finance (
 );
 -- special-day design on a calendar entry (festive, christmas, halloween, celebration); blank = the usual look
 ALTER TABLE calendar_items ADD COLUMN IF NOT EXISTS theme TEXT;
+-- once: give the festive, Christmas and Halloween entries their design and put Christmas Day on the calendar (staff can change either afterwards)
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM settings WHERE key = 'calendarThemesSeeded') THEN
+    UPDATE calendar_items SET theme = 'festive' WHERE theme IS NULL AND title ILIKE '%festive%';
+    UPDATE calendar_items SET theme = 'christmas' WHERE theme IS NULL AND title ILIKE '%christmas%';
+    UPDATE calendar_items SET theme = 'halloween' WHERE theme IS NULL AND title ILIKE '%halloween%';
+    INSERT INTO calendar_items (title, category, start_date, end_date, status, theme)
+      SELECT 'Christmas Day', 'generic_event', '2026-12-25', '2026-12-25', 'Confirmed', 'christmas'
+      WHERE NOT EXISTS (SELECT 1 FROM calendar_items WHERE start_date = '2026-12-25' AND title ILIKE '%christmas%');
+    INSERT INTO settings (key, value) VALUES ('calendarThemesSeeded', '{"at":"2026-12-09"}');
+  END IF;
+END $$;
 `;
 
 const DEFAULT_SETTINGS = {
