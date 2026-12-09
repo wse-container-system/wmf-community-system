@@ -120,8 +120,8 @@ let dtSeq = 0;
 function detailTiles(items, { cls = "tiles ov-tiles mk-tiles" } = {}) {
   const id = "dt" + (++dtSeq);
   const box = (t, i) => t.detail
-    ? `<button type="button" class="tile big dt" aria-expanded="false" aria-controls="${id}-${i}"><span class="lbl">${h(t.label)}<span class="dt-ic" aria-hidden="true"></span></span><span class="val">${t.value}</span>${t.note ? `<span class="note">${t.note}</span>` : ""}</button>`
-    : `<div class="tile big"><span class="lbl">${h(t.label)}</span><span class="val">${t.value}</span>${t.note ? `<span class="note">${t.note}</span>` : ""}</div>`;
+    ? `<button type="button" class="tile big dt" aria-expanded="false" aria-controls="${id}-${i}"><span class="lbl">${t.icon ? require("./theme").ico(t.icon) : ""}${h(t.label)}<span class="dt-ic" aria-hidden="true"></span></span><span class="val">${t.value}</span>${t.note ? `<span class="note">${t.note}</span>` : ""}</button>`
+    : `<div class="tile big"><span class="lbl">${t.icon ? require("./theme").ico(t.icon) : ""}${h(t.label)}</span><span class="val">${t.value}</span>${t.note ? `<span class="note">${t.note}</span>` : ""}</div>`;
   return `<div class="${cls} dt-row">${items.map(box).join("")}</div>
     ${items.map((t, i) => (t.detail ? `<section class="card dt-panel" id="${id}-${i}" hidden><div class="card-head"><h2>${h(t.detail.title || t.label)}</h2><button type="button" class="btn ghost dt-close" aria-label="Close">Close</button></div>${t.detail.html}</section>` : "")).join("")}
     <script src="/details.js" defer></script>`;
