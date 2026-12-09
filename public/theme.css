@@ -210,3 +210,7 @@ section:has(> .sr-sc):not(#rides) > h2::before { background-color: #4a5bc4; back
   .md-profile { height: 54px; }
 }
 @media print { .md-profile { display: none; } .md-stage > .sr-h { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+/* "What affected the numbers": a warning road sign */
+#factors .pn-head h2 { display: flex; align-items: center; gap: 8px; }
+#factors .pn-head h2::before { content: ""; width: 24px; height: 24px; flex-shrink: 0; background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2.5 22.5 21h-21Z' fill='%23f3d987' stroke='%2314193a' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M12 9v5.5' stroke='%2314193a' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='12' cy='17.6' r='1.2' fill='%2314193a'/%3E%3C/svg%3E"); }
+.md-stage .pnc { border-top: 1px dashed var(--line); }
