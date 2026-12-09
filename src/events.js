@@ -62,10 +62,11 @@ module.exports = function events(app, { need, page, setFlash, actor, wrap }) {
     const core = r.rows.filter((a) => a.core), evs = r.rows.filter((a) => a.kind === "event"), old = r.rows.filter((a) => a.kind !== "event" && !a.core);
     const today = R.todayLocal();
     const upcoming = evs.filter((e) => !e.event_date || e.event_date >= today), past = evs.filter((e) => e.event_date && e.event_date < today);
-    const evRow = (e) => `<tr><td><a href="/activities/${encodeURIComponent(e.activity_id)}"><b>${h(e.name)}</b></a>${e.status !== "Active" ? ' <span class="badge">Inactive</span>' : ""}${e.strava_url ? ' <span class="badge">Strava</span>' : ""}${e.apply_form ? ' <span class="badge">Applications</span>' : ""}
+    const T = require("./theme"), topPast = past[T.topIndex(past, (e) => +e.n)];
+    const evRow = (e) => `<tr><td><a href="/activities/${encodeURIComponent(e.activity_id)}"><b>${h(e.name)}</b></a>${e === topPast && past.length > 1 ? " " + T.badge("yellow", { label: "Top event", tip: "Yellow jersey: most sign-ups of the past events" }) : ""}${e.status !== "Active" ? ' <span class="badge">Inactive</span>' : ""}${e.strava_url ? ' <span class="badge">Strava</span>' : ""}${e.apply_form ? ' <span class="badge">Applications</span>' : ""}
         <br><a class="btn tblbtn" href="/activities/${encodeURIComponent(e.activity_id)}">Edit</a> <a class="btn tblbtn" href="/activities/${encodeURIComponent(e.activity_id)}/thank-you">Thank you</a>${e.activation_id ? ` <a class="btn tblbtn" href="/activations/${e.activation_id}">Activation</a>` : ""}</td>
       <td>${fmtDate(e.event_date)}</td><td>${h(money(e.price_aed))}</td>
-      <td class="n"><a href="/activities/${encodeURIComponent(e.activity_id)}/signups">${e.n}${e.capacity ? " / " + e.capacity : ""}</a>${Number(e.price_aed) > 0 ? `<br><span class="muted">${e.paid} paid</span>` : ""}</td>
+      <td class="n"><a href="/activities/${encodeURIComponent(e.activity_id)}/signups">${e.n}${e.capacity ? " / " + e.capacity : ""}</a>${e.capacity ? `<br>${T.kmbar(+e.n, +e.capacity, { tip: `${e.n} of ${e.capacity} places taken` })}` : ""}${Number(e.price_aed) > 0 ? `<br><span class="muted">${e.paid} paid</span>` : ""}</td>
       <td>${e.registration_open ? `<span class="badge good">Open</span> <a href="/events/${encodeURIComponent(e.activity_id)}">Public page</a>` : `<span class="badge">Closed</span>`}</td></tr>`;
     const evTable = (rows) => `<div class="tw"><table><thead><tr><th>Event</th><th>Date</th><th>Fee</th><th class="n">Sign-ups</th><th>Sign-up</th></tr></thead><tbody>${rows.map(evRow).join("") || `<tr><td colspan="5" class="muted">None.</td></tr>`}</tbody></table></div>`;
     res.send(page(req, "Events & rides", `<div class="grid">

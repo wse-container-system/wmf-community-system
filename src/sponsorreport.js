@@ -87,7 +87,11 @@ const lines = (t) => String(t || "").split(/\r?\n/).map((x) => x.replace(/^[-•
 const bullets = (t) => { const l = lines(t); return l.length ? `<ul class="md-list">${l.map((x) => `<li>${h(x)}</li>`).join("")}</ul>` : '<p class="muted">—</p>'; };
 
 /** One sponsor at a glance (scorecard card). */
-const card = (s) => `<article class="sr-sp"><div class="sr-h"><b>${h(s.name)}</b><span class="badge ${STATUS_CLS[s.status] || ""}">${h(s.status)}</span></div>
+const J = require("./theme");
+/** Jerseys for a sponsor among all sponsors: yellow = highest average per session, green = biggest growth. */
+const jerseysOf = (s, all) => all.length < 2 ? "" : [all[J.topIndex(all, (x) => x.avgAll)] === s ? J.badge("yellow", { label: false, tip: "Yellow jersey: highest average per session" }) : "",
+  all[J.topIndex(all, (x) => x.trend, 0)] === s ? J.badge("green", { label: false, tip: "Green jersey: biggest growth vs before" }) : ""].join("");
+const card = (s, i, all = []) => `<article class="sr-sp"><div class="sr-h"><b>${h(s.name)}${jerseysOf(s, all)}</b><span class="badge ${STATUS_CLS[s.status] || ""}">${h(s.status)}</span></div>
       <dl class="sr-dl"><dt>Sessions held</dt><dd>${nf(s.held)}${s.planned ? ` / ${nf(s.planned)}` : ""}</dd><dt>Participations</dt><dd>${nf(s.attendance)}</dd>
         <dt>Avg per session</dt><dd>${s.avgAll != null ? s.avgAll.toFixed(1) : "—"}</dd><dt>Staff reached</dt><dd>${s.people || !s.attendance ? nf(s.people) : "—"}</dd></dl>
       ${s.activeShare != null ? `<div class="sr-m"><i style="width:${Math.min(100, Math.round(s.activeShare * 100))}%;background:${s.status === "Watch" || s.status === "Needs attention" ? "#e8a33a" : "#1d9e75"}"></i></div>
@@ -150,7 +154,7 @@ function sponsorSummaryHtml(S, fullHref) {
   const T = S.T;
   if (!S.sponsors.length) return "";
   return `<section class="card c12"><h2>Corporate programme</h2><p class="hint" style="margin:2px 0 10px">Sponsor performance at a glance${fullHref ? ` · <a href="${h(fullHref)}">Open the full corporate report</a>` : ""}</p>
-    <div class="sr-sc">${S.sponsors.map(card).join("")}</div>
+    <div class="sr-sc">${S.sponsors.map(card).join("")}</div>${S.sponsors.length > 1 ? J.legend(["yellow", "green"]).replace("most riders", "highest average per session") : ""}
     <p class="hint" style="margin:8px 0 0">${nf(T.held)} of ${nf(T.planned)} sessions delivered${T.planned ? ` (${pct(T.held, T.planned)}%)` : ""} · ${nf(T.attendance)} participations · ${T.avg != null ? T.avg.toFixed(1) : "—"} per session${T.people ? ` · ${nf(T.people)} staff reached` : ""}</p></section>`;
 }
 

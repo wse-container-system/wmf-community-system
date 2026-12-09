@@ -215,6 +215,8 @@ module.exports = function routes(app, { need, page, setFlash, actor, user, wrap 
     const people = done.reduce((s, r) => s + (r.participants || 0), 0);
     const withP = done.filter((r) => r.partners.length).length;
     const partners = (await pool.query("SELECT name FROM partners ORDER BY name")).rows.map((r) => r.name);
+    const T = require("./theme"), topP = done[T.topIndex(done, (r) => r.participants)], topPt = done[T.topIndex(done, (r) => r.partners.length)];
+    const maxP = Math.max(1, ...done.map((r) => r.participants || 0));
     res.send(page(req, "Events & activations", `
       <section class="card"><div class="card-head"><div><h2>WMF events & activations</h2><p class="lead">Every event, campaign, workshop and partner activation, with who took part, who WMF worked with and what it achieved.</p></div>
         ${canEdit(req) ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/partners">Partners</a><a class="btn primary" href="/activations/new">Add activation</a></div>` : `<a class="btn" href="/partners">Partners</a>`}</div>
@@ -231,9 +233,9 @@ module.exports = function routes(app, { need, page, setFlash, actor, user, wrap 
         </div>
         <div class="tw"><table><thead><tr><th>When</th><th>Activation</th><th>Category</th><th>Partners</th><th class="n">Participants</th><th>Impact</th></tr></thead><tbody>
         ${rows.map((r) => `<tr ${r.status !== "Completed" ? 'style="opacity:.6"' : ""}><td style="white-space:nowrap">${r.event_date ? fmtDate(r.event_date) : monthLabel(r.month)}</td>
-          <td><a href="/activations/${r.id}"><b>${h(r.title)}</b></a>${r.status !== "Completed" ? ` <span class="badge">${h(r.status)}</span>` : ""}</td><td>${h(r.category)}</td>
+          <td><a href="/activations/${r.id}"><b>${h(r.title)}</b></a>${r.status !== "Completed" ? ` <span class="badge">${h(r.status)}</span>` : ""}${done.length > 1 && r === topP ? " " + T.badge("yellow", { label: "Most riders", tip: "Yellow jersey: most participants" }) : ""}${done.length > 1 && r === topPt ? " " + T.badge("green", { label: "Most partners", tip: "Green jersey: most partners involved" }) : ""}</td><td>${h(r.category)}</td>
           <td>${r.partners.map((p) => `<span class="badge" style="margin:1px">${h(p)}</span>`).join("") || '<span class="muted">—</span>'}</td>
-          <td class="n">${r.participants == null ? "—" : r.participants.toLocaleString("en-GB")}</td><td class="muted" style="font-size:13px;max-width:360px">${h((r.impact || "").slice(0, 140))}${(r.impact || "").length > 140 ? "…" : ""}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No activations yet.${user(req).role === "admin" ? ' <a href="/admin/activations-import">Import the WMF Activation workbook</a>.' : ""}</td></tr>`}
+          <td class="n">${r.participants == null ? "—" : r.participants.toLocaleString("en-GB")}${r.participants ? `<br>${T.kmbar(r.participants, maxP, { tip: `${r.participants} participants` })}` : ""}</td><td class="muted" style="font-size:13px;max-width:360px">${h((r.impact || "").slice(0, 140))}${(r.impact || "").length > 140 ? "…" : ""}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No activations yet.${user(req).role === "admin" ? ' <a href="/admin/activations-import">Import the WMF Activation workbook</a>.' : ""}</td></tr>`}
         </tbody></table></div></section>`, { active: "/activations" }));
   }));
 

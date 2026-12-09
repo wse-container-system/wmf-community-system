@@ -1480,7 +1480,7 @@ a.pn-why { cursor: pointer; }
 .pnc-form { display: grid; gap: 8px; margin-top: 8px; }
 .pnc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .pnc-chips label { position: relative; margin: 0; }
-.pnc-chips input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.pnc-chips input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .pnc-chips span { display: inline-block; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12.5px; cursor: pointer; white-space: nowrap; background: var(--surface); }
 .pnc-chips input:checked + span { border-color: var(--accent); background: var(--accent-wash); color: var(--accent); font-weight: 600; }
 .pnc-chips input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }

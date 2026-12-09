@@ -1,0 +1,127 @@
+/* Cycling theme (Dec 2026): road-and-race touches on top of app.css + hub.css.
+   Jersey badges mark the top rides, campaigns and teams; progress bars are roads with km posts and a rider at the front.
+   Loaded last, so it only restyles: content, data and functions are unchanged. */
+:root {
+  --road: color-mix(in srgb, var(--ink) 9%, var(--surface));   /* bar track: light asphalt */
+  --lane: color-mix(in srgb, var(--surface) 92%, transparent);  /* dashed centre line */
+  --post: color-mix(in srgb, var(--ink) 22%, transparent);      /* km posts */
+  --j-yellow: #f6c71e; --j-green: #1f9d5a; --j-polka: #d62839; --j-white: #ffffff; --j-edge: #14193a;
+  --route: color-mix(in srgb, var(--brand-lavender) 32%, transparent);
+  --r: 14px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --road: #2a2f4d; --lane: rgba(255, 255, 255, .35); --post: rgba(255, 255, 255, .22); --j-edge: #0b0e20; --route: rgba(130, 153, 235, .18); } }
+:root[data-theme="dark"] { --road: #2a2f4d; --lane: rgba(255, 255, 255, .35); --post: rgba(255, 255, 255, .22); --j-edge: #0b0e20; --route: rgba(130, 153, 235, .18); }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- the road: top stripe, a route line behind the header, dashed footer ---------- */
+body::before { height: 6px; background:
+  repeating-linear-gradient(90deg, rgba(255, 255, 255, .9) 0 16px, transparent 16px 34px) center / 100% 2px no-repeat,
+  var(--brand-grad); }
+.app { background: no-repeat right -60px top 64px / 520px auto url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 560 150'%3E%3Cpath d='M4 128 C70 128 86 40 156 46 S238 120 300 104 S372 18 436 30 S520 92 556 70' fill='none' stroke='%238299eb' stroke-opacity='.2' stroke-width='3' stroke-linecap='round' stroke-dasharray='1 9'/%3E%3Ccircle cx='556' cy='70' r='5' fill='%23d86a57' fill-opacity='.45'/%3E%3Ccircle cx='4' cy='128' r='4' fill='%236fd3b3' fill-opacity='.55'/%3E%3C/svg%3E"); }
+.foot { border-top: 2px dashed var(--line); align-items: center; }
+.foot > span:first-child::before { content: ""; display: inline-block; width: 22px; height: 14px; margin-right: 8px; vertical-align: -2px; opacity: .7;
+  background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 26'%3E%3Cg fill='none' stroke='%235a5e76' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='18' r='6.5'/%3E%3Ccircle cx='32' cy='18' r='6.5'/%3E%3Cpath d='M8 18 15 6h10M15 6l5 12h12M27 3h5'/%3E%3C/g%3E%3C/svg%3E"); }
+
+/* ---------- navigation: pill tabs, the current one is a navy race bib ---------- */
+.shell-nav a { border-radius: 999px; padding: 6px 12px; }
+.shell-nav a:hover { background: color-mix(in srgb, var(--accent-wash) 70%, transparent); color: var(--ink); }
+.shell-nav a[aria-current="page"] { background: var(--ink); color: var(--surface); box-shadow: none; }
+.shell-nav .btn.ghost { border-radius: 999px; }
+.sub-nav { border-bottom: 0; gap: 4px; padding: 4px; margin-top: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; width: max-content; max-width: 100%; box-shadow: var(--shadow); }
+.sub-nav a { border: 0; border-radius: 999px; padding: 6px 14px; font-size: 13.5px; }
+.sub-nav a:hover { background: var(--accent-wash); }
+.sub-nav a[aria-current="page"] { background: var(--accent-wash); color: var(--ink); border: 0; }
+.sub-nav a[aria-current="page"]::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; vertical-align: 1px;
+  background: var(--brand-coral); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-coral) 25%, transparent); }
+.sub-nav2 { background: transparent; border: 0; box-shadow: none; padding: 2px 0 0; }
+.sub-nav2 a { border: 1px solid var(--line); background: var(--surface); }
+.sub-nav2 a[aria-current="page"] { border-color: var(--accent); }
+.sub-nav2 a[aria-current="page"]::before { display: none; }
+.nav button[aria-current="page"] { border-image: none; border-bottom: 2px dashed var(--accent); }
+@media (max-width: 560px) { .sub-nav { width: 100%; border-radius: 14px; } }
+
+/* ---------- surfaces ---------- */
+.card { border-radius: var(--r); padding: 16px 18px; }
+.card h2 { letter-spacing: -.005em; }
+.btn { border-radius: 999px; padding-inline: 14px; }
+.btn.tblbtn { padding-inline: 10px; }
+.tile { border-radius: 12px; position: relative; overflow: hidden; }
+.tile::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--brand-grad-deep); opacity: .85; }
+.tile.attn::before { background: var(--warn); }
+.hub-card { border-radius: 16px; }
+.hub-card::before { height: 6px; background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .85) 0 12px, transparent 12px 26px) center / 100% 1.5px no-repeat, var(--band, var(--brand-grad)); }
+.hub-card::after { content: ""; position: absolute; right: -26px; bottom: -26px; width: 120px; height: 120px; opacity: .07; pointer-events: none;
+  background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='none' stroke='%2314193a' stroke-width='3'%3E%3Ccircle cx='50' cy='50' r='46'/%3E%3Ccircle cx='50' cy='50' r='7'/%3E%3Cpath d='M50 4v92M4 50h92M17 17l66 66M83 17 17 83M28 8l44 84M8 28l84 44M72 8 28 92M92 28 8 72'/%3E%3C/g%3E%3C/svg%3E"); }
+.hub-card:hover { transform: translateY(-1px); transition: transform .15s; }
+.wh-act { border-radius: 999px; }
+.wh-act span { border-radius: 50%; }
+.wh-links div { border-radius: 12px; }
+.sr-sp, .co-card { border-radius: 14px; }
+tbody tr:hover td { background: color-mix(in srgb, var(--accent-wash) 45%, transparent); }
+
+/* ---------- km-marker progress bars ---------- */
+/* every bar becomes a road: light asphalt, a dashed centre line, km posts at each quarter, and a rider at the front */
+.hbar-t, .sr-m, .cd-meter, .kmbar-road {
+  position: relative; overflow: visible; height: 12px; border-radius: 999px;
+  background:
+    linear-gradient(90deg, transparent calc(25% - 1px), var(--post) calc(25% - 1px) 25%, transparent 25%, transparent calc(50% - 1px), var(--post) calc(50% - 1px) 50%, transparent 50%, transparent calc(75% - 1px), var(--post) calc(75% - 1px) 75%, transparent 75%) center / 100% 100% no-repeat,
+    repeating-linear-gradient(90deg, var(--lane) 0 7px, transparent 7px 13px) center / 100% 2px no-repeat,
+    var(--road);
+}
+.hbar-t > span, .sr-m > i, .cd-meter > i, .kmbar-road > i { position: relative; border-radius: 999px; min-width: 12px; }
+.hbar-t > span::before, .sr-m > i::before, .cd-meter > i::before, .kmbar-road > i::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .55) 0 7px, transparent 7px 13px) center / 100% 2px no-repeat; }
+/* the rider: a little wheel at the head of the bar */
+.hbar-t > span::after, .sr-m > i::after, .cd-meter > i::after, .kmbar-road > i::after {
+  content: ""; position: absolute; right: -3px; top: 50%; width: 16px; height: 16px; transform: translateY(-50%); border-radius: 50%;
+  background: var(--surface) no-repeat center / 12px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cg fill='none' stroke='%2314193a' stroke-width='1.6'%3E%3Ccircle cx='10' cy='10' r='8.2'/%3E%3Cpath d='M10 1.8v16.4M1.8 10h16.4M4.2 4.2l11.6 11.6M15.8 4.2 4.2 15.8'/%3E%3C/g%3E%3Ccircle cx='10' cy='10' r='2' fill='%2314193a'/%3E%3C/svg%3E");
+  box-shadow: 0 0 0 2px currentColor, 0 1px 3px rgba(16, 24, 40, .25); color: var(--ink); }
+.sr-m { height: 10px; margin: 10px 0 4px; } .cd-meter { height: 8px; }
+.cd-meter > i { background: var(--lm); }
+.sr-m > i::after, .cd-meter > i::after { width: 14px; height: 14px; background-size: 10px; }
+.hbar { padding: 5px 0; }
+/* the number at the end of a bar: a km marker stone (white plaque, coloured cap) */
+.hbar-v { display: inline-block; min-width: 3.2em; text-align: center; padding: 1px 7px 2px; border-radius: 6px 6px 4px 4px; font-size: 12.5px;
+  background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--brand-coral); box-shadow: 0 1px 1px rgba(16, 24, 40, .05); }
+.hbar-v .muted { font-weight: 400; }
+.lm-bar i { height: 12px; border-radius: 999px; background:
+  repeating-linear-gradient(90deg, var(--lane) 0 7px, transparent 7px 13px) center / 100% 2px no-repeat,
+  linear-gradient(to right, var(--lm) var(--w), var(--road) var(--w)); }
+
+/* the stand-alone km bar (sign-ups of capacity, participants…) */
+.kmbar { display: inline-flex; align-items: center; gap: 8px; vertical-align: middle; margin-top: 4px; }
+.kmbar-road { display: block; width: 92px; height: 8px; }
+.kmbar-road > i { display: block; height: 100%; width: var(--p); background: var(--kc, var(--s1)); min-width: 8px; }
+.kmbar-road > i::after { width: 12px; height: 12px; background-size: 9px; right: -4px; }
+.kmbar-km { font-size: 11.5px; font-weight: 600; padding: 0 6px; border-radius: 5px 5px 3px 3px; border: 1px solid var(--line); border-top: 2px solid var(--brand-coral); background: var(--surface); }
+td.n .kmbar { justify-content: flex-end; }
+
+/* ---------- jersey badges ---------- */
+.jsy { width: 18px; height: 18px; flex-shrink: 0; display: inline-block; vertical-align: -4px; overflow: visible; }
+.jsy .jb { stroke: var(--j-edge); stroke-width: 1.1; stroke-linejoin: round; }
+.jsy .jc { fill: none; stroke: var(--j-edge); stroke-width: 1.1; }
+.jsy-yellow .jb { fill: var(--j-yellow); }
+.jsy-green .jb { fill: var(--j-green); }
+.jsy-polka .jb { fill: var(--j-white); } .jsy-polka .jd { fill: var(--j-polka); }
+.jsy-white .jb { fill: var(--j-white); }
+.jersey { display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; font-size: 11.5px; font-weight: 700; letter-spacing: .02em; line-height: 1;
+  padding: 3px 9px 3px 5px; border-radius: 999px; white-space: nowrap; margin-left: 4px; }
+.jersey b { font-weight: 700; }
+.jersey.j-yellow { background: color-mix(in srgb, var(--j-yellow) 24%, var(--surface)); color: #5c4500; }
+.jersey.j-green { background: color-mix(in srgb, var(--j-green) 16%, var(--surface)); color: #0d5a31; }
+.jersey.j-polka { background: color-mix(in srgb, var(--j-polka) 12%, var(--surface)); color: #8a1622; }
+.jersey.j-white { background: var(--accent-wash); color: var(--ink); }
+.jersey.j-only { padding: 0; background: none; margin-left: 6px; }
+.jersey.j-only .jsy { width: 20px; height: 20px; filter: drop-shadow(0 1px 1px rgba(16, 24, 40, .2)); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .jersey.j-yellow { color: #ffe27a; } :root:not([data-theme="light"]) .jersey.j-green { color: #7fe0a8; } :root:not([data-theme="light"]) .jersey.j-polka { color: #ff9aa4; } }
+.jersey-key { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 0 0; font-size: 12.5px; color: var(--muted); }
+.jersey-key span { display: inline-flex; align-items: center; gap: 6px; }
+.sr-h b, .hbar-l { display: inline-flex; align-items: center; min-width: 0; }
+.hbar-l { display: block; }
+
+@media print {
+  body::before, .app { background: none !important; }
+  .tile::before, .hub-card::after { display: none; }
+}
+@media (max-width: 700px) { .app { background: none; } }
