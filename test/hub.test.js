@@ -468,6 +468,23 @@ test("cycling development hub", async (t) => {
     assert.match(wc, /No emergency contact/, "flags who has none");
     assert.match(wc, /Timing One <span class="nx"[^>]*>\(no experience\)<\/span>/, "small (no experience) beside her name");
     assert.equal((wc.match(/class="nx"/g) || []).length, 1, "only the one who can't ride");
+    assert.match(wc, /<a class="wc-num" href="tel:\+971501112233">/, "the mobile itself is tappable");
+    assert.match(wc, /Mum One[\s\S]*<a class="wc-num" href="tel:\+971559998877">[\s\S]*wa\.me\/971559998877/, "emergency number: call or WhatsApp");
+    assert.doesNotMatch(wc, /<dt>Signed up<\/dt>/, "no signed-up time");
+    const WCm = require("../src/whoscoming"), cos = (await pool.query("SELECT * FROM corp_companies WHERE code = 'NMDC'")).rows;
+    const noC = (await WCm.scanBlock(cos, { company: "NMDC", ride: thuR.key }, { base: "/x", live: "/y", contacts: false })).html;
+    assert.match(noC, /Phone numbers are hidden on this scanner link/); assert.doesNotMatch(noC, /tel:\+971501112233/);
+    const withC = (await WCm.scanBlock(cos, { company: "NMDC", ride: thuR.key }, { base: "/x", live: "/y", contacts: true })).html;
+    assert.match(withC, /tel:\+971501112233/); assert.doesNotMatch(withC, /Phone numbers are hidden/);
+    // bike type and size: editable on the staff card and on Sign-ups & bikes, saved on the person for her next rides; not on a scanner link
+    assert.match(wc, new RegExp(`<form class="wc-bike" method="post" action="/corporate/participants/${pA.pid}/bike">`), "staff card can set the bike");
+    assert.doesNotMatch(noC, /class="wc-bike"/, "not on a scanner link");
+    const sb = await admin(`/corporate/participants/${pA.pid}/bike`, { method: "POST", form: { bike_type: "Hybrid", bike_size: "S", back: `/corporate/signups/NMDC/${thuR.key}` } });
+    assert.equal(sb.status, 303); assert.equal(sb.location, `/corporate/signups/NMDC/${thuR.key}`);
+    const pB = (await pool.query("SELECT bike_type, bike_size FROM corp_participants WHERE id = $1", [pA.id])).rows[0];
+    assert.equal(pB.bike_type, "Hybrid"); assert.equal(pB.bike_size, "S");
+    assert.match(ok200(await admin(`/corporate/coming?company=NMDC&ride=${encodeURIComponent(thuR.key)}`), "who's coming").text, /Own bike|Rental bike[^<]*· Hybrid · size S|name="bike_type" value="Hybrid"/);
+    assert.equal((await admin(`/corporate/participants/${pA.pid}/bike`, { method: "POST", form: { bike_type: "Road", bike_size: "M", back: "https://evil.example/" } })).location, "/corporate/coming", "back stays on the site");
     assert.ok((await pool.query("SELECT 1 FROM audit_log WHERE action = 'corp.coming.view'")).rows.length, "viewing contact details is logged");
     const pub = ok200(await nA(`/ride/${tokN}?k=${thuR.key}`), "public page").text;
     for (const secret of ["Mum One", "0559998877", "0501112233", "timing.one@nmdc.ae", "Timing One"]) assert.ok(!pub.includes(secret), `public page hides ${secret}`);
