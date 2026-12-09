@@ -12,6 +12,8 @@ const C = require("../public/calendar-core");
 const { h, fmtDate } = require("./views");
 
 const CATS = { wmf_ride: "WMF Ride", wmf_event: "WMF Event", generic_event: "Other event / key date", track_closure: "Track closure", external_race: "External race" };
+/** Special-day designs: the entry and its day on the calendar get a themed look (see .th-* in app.css). */
+const THEMES = { festive: "Festive (WMF colours, gift)", christmas: "Christmas (tree)", halloween: "Halloween (pumpkin)", celebration: "Celebration (star)" };
 const STATUSES = ["Confirmed", "Tentative", "Cancelled", "Completed"];
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -21,6 +23,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 function toItem(row, act) {
   const it = { id: row.id, t: row.title, c: row.category, s: row.start_date, e: row.end_date, st: row.start_time || "", et: row.end_time || "",
     loc: row.location || "", status: row.status, r: row.recur || null, x: row.exceptions || null, u: row.url || (act && act.strava_url) || "", slot: row.ride_slot || null };
+  if (THEMES[row.theme]) it.th = row.theme;
   if (act && act.registration_open && act.kind === "event" && act.status === "Active" && (!act.event_date || act.event_date >= R.todayLocal())) it.signup = act.activity_id === "ACT-RIDE-IT-FORWARD-DAY" ? "/ride-it-forward#day" : "/events/" + encodeURIComponent(act.activity_id);
   if (act && Number(act.price_aed) > 0) it.fee = "AED " + Number(act.price_aed).toLocaleString("en-GB", { maximumFractionDigits: 2 });
   return it;
@@ -147,6 +150,7 @@ module.exports = function calendar(app, { need, page, setFlash, actor, wrap }) {
         <div class="row2"><label>Start date<input type="date" name="start_date" required value="${h(x.start_date)}"></label><label>End date <span class="hint">(multi-day only)</span><input type="date" name="end_date" value="${h(x.end_date !== x.start_date ? x.end_date : "")}"></label></div>
         <div class="row2"><label>Start time<input type="time" name="start_time" value="${h(x.start_time)}"></label><label>End time<input type="time" name="end_time" value="${h(x.end_time)}"></label></div>
         <label>Location<input name="location" maxlength="120" value="${h(x.location)}"></label>
+        <label>Special design <span class="hint">(highlights the entry and its day, e.g. Christmas or a festive ride)</span><select name="theme"><option value="">None</option>${Object.entries(THEMES).map(([k, l]) => `<option value="${k}" ${x.theme === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <fieldset style="border:1px solid var(--line);border-radius:10px;padding:10px 12px"><legend style="font-weight:600;color:var(--ink-2);font-size:14px">Repeats</legend>
           <div style="display:flex;flex-wrap:wrap;gap:6px 14px">${DAYS.map((d, i) => `<label class="check" style="display:inline-flex"><input type="checkbox" name="weekdays" value="${i}" ${wd.has(i) ? "checked" : ""}> ${d}</label>`).join("")}</div>
           <div class="row2" style="margin-top:8px"><label>Every<select name="interval">${[1, 2, 3, 4].map((n) => `<option value="${n}" ${(r.interval || 1) === n ? "selected" : ""}>${n === 1 ? "week" : n + " weeks"}</option>`).join("")}</select></label>
@@ -197,6 +201,7 @@ module.exports = function calendar(app, { need, page, setFlash, actor, wrap }) {
       recur: weekdays.length ? JSON.stringify({ freq: "weekly", interval: Math.min(4, Math.max(1, +b.interval || 1)), weekdays, ...(DATE_RE.test(b.until || "") ? { until: b.until } : {}) }) : null,
       exceptions: Object.keys(exceptions).length ? JSON.stringify(exceptions) : null, url: R.clean(b.url) || null,
       ride_slot: R.CORE_RIDES.some((s) => s.activity_id === b.ride_slot) ? b.ride_slot : null,
+      theme: THEMES[b.theme] ? b.theme : null,
     }, open: !!b.open, capacity: +b.capacity > 0 ? +b.capacity : null, price: +b.price_aed > 0 ? +b.price_aed : null, paymentUrl: R.clean(b.payment_url) || null };
   }
   app.post("/calendar/items/:id", STAFF, wrap(async (req, res) => {
@@ -251,5 +256,6 @@ module.exports = function calendar(app, { need, page, setFlash, actor, wrap }) {
   }));
 };
 module.exports.seed = seed;
+module.exports.THEMES = THEMES;
 module.exports.ridesOn = ridesOn;
 module.exports.loadItems = loadItems;

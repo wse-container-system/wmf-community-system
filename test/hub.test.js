@@ -1395,6 +1395,19 @@ test("cycling development hub", async (t) => {
     assert.equal((await pool.query("SELECT 1 FROM calendar_items WHERE id = $1", [x.id])).rows.length, 0);
   });
 
+  await t.test("WMF calendar: special-day design on an entry", async () => {
+    const back = `/calendar?m=${today.slice(0, 7)}`;
+    assert.match(ok200(await admin(`/calendar/items/new?embed=1&date=${today}`), "add form").text, /name="theme"[\s\S]*value="christmas"/, "design picker on the form");
+    await admin("/calendar/items/new", { method: "POST", form: { title: "Test festive ride", category: "generic_event", status: "Confirmed", start_date: today, theme: "festive", back } });
+    const x = (await pool.query("SELECT id, theme FROM calendar_items WHERE title = 'Test festive ride'")).rows[0];
+    assert.equal(x.theme, "festive");
+    assert.equal(JSON.parse((await client()("/api/calendar.json")).text).items.find((i) => i.t === "Test festive ride").th, "festive", "the community calendar gets the design");
+    await admin(`/calendar/items/${x.id}`, { method: "POST", form: { title: "Test festive ride", category: "generic_event", status: "Confirmed", start_date: today, theme: "<script>", back } });
+    assert.equal((await pool.query("SELECT theme FROM calendar_items WHERE id = $1", [x.id])).rows[0].theme, null, "unknown designs are dropped");
+    assert.ok(!("th" in JSON.parse((await admin("/api/calendar.json")).text).items.find((i) => i.id === x.id)), "no design = usual look");
+    await pool.query("DELETE FROM calendar_items WHERE id = $1", [x.id]);
+  });
+
   await t.test("Department team calendar: WMF and corporate rides, leave, and the team's own entries", async () => {
     const m = today.slice(0, 7), d = m + "-05";
     const r = await admin("/department/calendar/new", { method: "POST", form: { title: "Team meeting", category: "Meeting", start_date: d, start_time: "10:00", end_time: "11:00", repeat: "weekly", who: "Whole team" } });
