@@ -99,18 +99,23 @@ async function mgmtData(per) {
     ...(D.corpAll || D.corp).map((c) => ({ type: `Corporate: ${c.name}`, city: "corp", n: c.sessions, avg: c.avg, fresh: c.fresh,
       comment: c.sessions || c.cancelled ? cut(c.kinds.map((x) => `${x.kind} ${x.n}`).join(" · ") + (c.cancelled ? ` · ${c.cancelled} cancelled` : ""), 60) : "No sessions this period" })),
   ];
+  const FN = require("./finance"), finRows = await FN.loadFinance(D.done.map((a) => a.id));
+  const finOf = (a) => FN.summarise(finRows.get(a.id), a.participants);
+  const finEvents = D.done.map((a) => ({ a, s: finOf(a) })).filter((x) => x.s);
+  const fin = { n: finEvents.length, events: finEvents, spent: finEvents.reduce((t, x) => t + x.s.spent, 0), income: finEvents.reduce((t, x) => t + x.s.income, 0),
+    budget: finEvents.reduce((t, x) => t + (x.s.budget || 0), 0), budgeted: finEvents.filter((x) => x.s.budget != null).reduce((t, x) => t + x.s.spent, 0) };
   const acts = [...D.done].filter((a) => !D.isBig(a)).sort((a, b) => (b.participants || 0) - (a.participants || 0))
     .map((a) => ({ id: a.id, name: a.title, date: a.event_date ? fmtDate(a.event_date) : monLabel(String(a.month).slice(0, 7), true),
       people: a.participants != null ? `${nf(a.participants)} participants${a.registrants ? ` · ${nf(a.registrants)} registered` : ""}` : "—",
       note: String(a.impact || a.aim || "").replace(/\s+/g, " ").trim(), mk: D.mk.byEvent.find((g) => g.act_id === a.id) || null,
-      raw: { participants: a.participants, registrants: a.registrants, new_contacts: a.new_contacts, impact: a.impact || "" }, strategy: D.mk.strategies.get("a:" + a.id) || "" }));
+      raw: { participants: a.participants, registrants: a.registrants, new_contacts: a.new_contacts, impact: a.impact || "" }, strategy: D.mk.strategies.get("a:" + a.id) || "", fin: finOf(a), finRaw: finRows.get(a.id) || null }));
   const collab = D.partners.map((p) => ({ name: p.name, event: p.items.join(", "), note: String(p.impact || "").replace(/\s+/g, " ").trim() || (p.people ? `${nf(p.people)} people reached` : "") }));
   const s = D.soc, sc = (ch, c) => (s && s[ch][c].now != null ? `${nf(s[ch][c].now)}${s[ch][c].pct != null ? ` (${fmtPct(s[ch][c].pct)})` : ""}` : "—");
   const ch = D.prev.rideAttendance ? Math.round(((D.k.rideAttendance - D.prev.rideAttendance) / D.prev.rideAttendance) * 100) : null;
   const kpi = { participation: D.k.rideAttendance, change: ch, rides: D.k.rideSessions, fresh: (A.fresh || 0) + (X.fresh || 0), acts: D.done.length, actPeople: D.evPeople,
     members: D.db.total, newMembers: D.k.newMembers, active: D.k.activeMembers, prevActive: D.prev.activeMembers, auh: A.att, dxb: X.att, partners: D.partners.length };
   const soc = s ? { strava: ["Abu Dhabi", "Dubai"].map((c) => s.strava[c]), whatsapp: ["Abu Dhabi", "Dubai"].map((c) => s.whatsapp[c]) } : null;
-  return { D, per, W, T, draft, saved, rides, acts, collab, kpi, soc, social: { strava: [sc("strava", "Abu Dhabi"), sc("strava", "Dubai")], whatsapp: [sc("whatsapp", "Abu Dhabi"), sc("whatsapp", "Dubai")] },
+  return { D, per, W, T, draft, saved, rides, acts, fin, collab, kpi, soc, social: { strava: [sc("strava", "Abu Dhabi"), sc("strava", "Dubai")], whatsapp: [sc("whatsapp", "Abu Dhabi"), sc("whatsapp", "Dubai")] },
     community: [...D.done].sort((a, b) => String(a.event_date || a.month).localeCompare(String(b.event_date || b.month))).map((a) => String(a.title || "").trim()).filter(Boolean).join("\n"),
     survey: D.season, voices: D.voices || [], surveyLine: D.season ? require("./seasonsurvey").surveyLine(D.season) : voiceLine((D.voices || [])[0]), sp, si, fromSI: [...(siLines ? ["social", "marketing"].filter((f) => siLines[f]) : []), ...(sp.sponsors.length ? ["sponsor"] : [])] };
 }
@@ -221,6 +226,11 @@ function tilesOf(M) {
     { label: "Community activations", value: nf(k.acts), note: `${nf(k.actPeople)} participants · ${k.partners} partner${k.partners === 1 ? "" : "s"}`, detail: { title: `Community activations · ${M.per.label}`, html: actList } },
     { label: "Community", value: nf(k.members), note: "members in Abu Dhabi and Dubai", detail: { title: "The community", html: community } },
   ];
+  if (M.fin && M.fin.n) { const F = M.fin, FN = require("./finance");
+    tiles.push({ label: "Event spend (AED)", value: nf(Math.round(F.spent)), note: `${nf(F.n)} event${F.n === 1 ? "" : "s"}${F.income ? ` · ${FN.money(F.income)} income` : ""}${F.budget ? ` · ${Math.round((F.budgeted / F.budget) * 100)}% of budget` : ""}`,
+      detail: { title: `Event finances · ${M.per.label}`, html: mini(["Event", "Budget", "Spent", "Income", "Net", "Per participant"], [...F.events.map(({ a, s }) => [h(a.title), FN.money(s.budget), FN.money(s.spent), FN.money(s.income), (s.net < 0 ? "−" : "") + FN.money(Math.abs(s.net)), s.perHead ? FN.money(s.perHead) : "—"]),
+        ["<b>Total</b>", `<b>${FN.money(F.budget || null)}</b>`, `<b>${FN.money(F.spent)}</b>`, `<b>${FN.money(F.income)}</b>`, `<b>${(F.income - F.spent < 0 ? "−" : "") + FN.money(Math.abs(F.income - F.spent))}</b>`, ""]], { num: [1, 2, 3, 4, 5], scroll: true })
+        + '<p class="hint">Open an event under Community activations to see its costs line by line.</p>' } }); }
   if (M.sp && M.sp.sponsors.length) {
     const T = M.sp.T, d = T.prevAttendance ? Math.round(((T.attendance - T.prevAttendance) / T.prevAttendance) * 100) : null;
     tiles.push({ label: "Corporate participations", value: nf(T.attendance), note: `${d == null ? "" : d === 0 ? "no change vs before · " : `${d > 0 ? "▲" : "▼"} ${Math.abs(d)}% vs before · `}${nf(T.held)} sessions${spark(M.sp.monthly.map((m) => m.attendance), "#9b7be0")}`,
@@ -322,11 +332,11 @@ function activationsSection(M, ed) {
   const D = M.D, acts = D.done, reg = acts.reduce((s, a) => s + (a.registrants || 0), 0), came = acts.filter((a) => a.registrants).reduce((s, a) => s + (a.participants || 0), 0);
   const [as, acls] = STATUS(D.evPeople, D.prevEvPeople);
   return `<section class="card c12" id="acts"><div class="si-top"><h2>Community activations &amp; partners</h2><span class="badge ${acls}">${as}</span></div>
-    <p class="hint" style="margin:2px 0 10px">${nf(acts.length)} activation${acts.length === 1 ? "" : "s"} · ${nf(D.evPeople)} participants · ${nf(D.partners.length)} partner${D.partners.length === 1 ? "" : "s"}${reg ? ` · ${Math.round((came / reg) * 100)}% of those registered came` : ""}${D.prevEvPeople ? ` · ${chg(D.evPeople, D.prevEvPeople)}` : ""}</p>
+    <p class="hint" style="margin:2px 0 10px">${nf(acts.length)} activation${acts.length === 1 ? "" : "s"} · ${nf(D.evPeople)} participants · ${nf(D.partners.length)} partner${D.partners.length === 1 ? "" : "s"}${reg ? ` · ${Math.round((came / reg) * 100)}% of those registered came` : ""}${D.prevEvPeople ? ` · ${chg(D.evPeople, D.prevEvPeople)}` : ""}${M.fin && M.fin.n ? ` · ${require("./finance").money(M.fin.spent)} spent on ${nf(M.fin.n)} event${M.fin.n === 1 ? "" : "s"}` : ""}</p>
     <div class="grid"><div class="c7"><h3 class="md-sub">Activations <span class="hint">· click for feedback, strategy and marketing</span></h3>
-      ${M.acts.length ? `<div class="md-acts md-fold-list">${M.acts.map((a) => `<details class="md-ac" id="act-${a.id}" ${ed && ed.openAct === a.id ? "open" : ""}><summary><b>${h(a.name)}</b><span class="md-n">${h(a.people)} · ${h(a.date)}</span></summary><div class="md-acd">${a.note ? `<p>${h(a.note)}</p>` : ""}
+      ${M.acts.length ? `<div class="md-acts md-fold-list">${M.acts.map((a) => `<details class="md-ac" id="act-${a.id}" ${ed && ed.openAct === a.id ? "open" : ""}><summary><b>${h(a.name)}</b><span class="md-n">${h(a.people)} · ${h(a.date)}${require("./finance").chip(a.fin)}</span></summary><div class="md-acd">${a.note ? `<p>${h(a.note)}</p>` : ""}
         ${a.strategy ? `<p class="md-strat"><b>Strategy</b> ${h(a.strategy)}</p>` : ""}
-        ${a.mk ? `<p class="md-mk">Marketing: ${a.mk.actions.length} post${a.mk.actions.length === 1 ? "" : "s"} · ${nf(a.mk.reach)} reach · ${nf(a.mk.eng)} engagements</p>` : ""}${ed ? `<div class="mk-ev-actions">${editForm(a, ed)}</div>` : ""}${!a.note && !a.strategy && !a.mk && !ed ? '<p class="muted">No feedback or marketing added yet.</p>' : ""}</div></details>`).join("")}</div>` : '<p class="muted">No activations in this period.</p>'}</div>
+        ${a.mk ? `<p class="md-mk">Marketing: ${a.mk.actions.length} post${a.mk.actions.length === 1 ? "" : "s"} · ${nf(a.mk.reach)} reach · ${nf(a.mk.eng)} engagements</p>` : ""}${require("./finance").financeHtml(a.fin)}${ed ? `<div class="mk-ev-actions">${editForm(a, ed)}${ed.view === "/report/management" ? `<details class="mk-edit fin-edit noprint"><summary class="btn tblbtn">${a.fin ? "Edit finance" : "Add finance"}</summary>${require("./finance").formHtml(a.finRaw, `/activations/${a.id}/finance`, { back: `/report/management?${ed.qs({ act: a.id })}#act-${a.id}` })}</details>` : ""}</div>` : ""}${!a.note && !a.strategy && !a.mk && !a.fin && !ed ? '<p class="muted">No feedback or marketing added yet.</p>' : ""}</div></details>`).join("")}</div>` : '<p class="muted">No activations in this period.</p>'}</div>
     <div class="c5"><h3 class="md-sub">Partners <span class="hint">· click for details</span></h3>
       ${M.collab.length ? `<div class="md-acts md-fold-list">${M.collab.map((c) => `<details class="md-ac"><summary><b>${h(c.name)}</b><span class="md-n">${h(cut(c.event, 60))}</span></summary><div class="md-acd"><p><b>Events:</b> ${h(c.event)}</p>${c.note ? `<p>${h(c.note)}</p>` : ""}</div></details>`).join("")}</div>` : '<p class="muted">No collaborations in this period.</p>'}</div></div></section>`;
 }
@@ -395,6 +405,7 @@ module.exports = function management(app, { need, page, setFlash, actor, user, w
     const canEdit = ["admin", "coordinator"].includes(user(req).role);
     const links = canEdit ? (await pool.query("SELECT * FROM report_links WHERE kind = 'management' ORDER BY active DESC, created_at DESC")).rows : [];
     const mkLinks = canEdit ? (await pool.query("SELECT * FROM report_links WHERE kind = 'marketing' ORDER BY active DESC, created_at DESC")).rows : [];
+    const finLinks = canEdit ? (await pool.query("SELECT * FROM report_links WHERE kind = 'finance' ORDER BY active DESC, created_at DESC")).rows : [];
     const base = (process.env.PUBLIC_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
     const share = links.map((l) => {
       const url = `${base}/g/${l.token}`;
@@ -433,7 +444,15 @@ module.exports = function management(app, { need, page, setFlash, actor, user, w
               <a class="btn tblbtn" href="mailto:?subject=${encodeURIComponent("WMF marketing link")}&body=${encodeURIComponent(`Hi ${l.label},\n\nHere's your WMF marketing link. For each community activation you can update the numbers, feedback and impact, write the marketing strategy, and add each post with its reach and engagement. It all shows in the management report. Download Excel gives rides, participation, events and their impact.\n\n${url}`)}">Email</a>
               <a class="btn tblbtn" href="https://wa.me/?text=${encodeURIComponent(`Your WMF marketing link: add feedback, strategy and posts for each activation. It shows in the management report: ${url}`)}" target="_blank" rel="noopener">WhatsApp</a></div>` : ""}</div>
             <form method="post" action="/report/marketing/links/${l.id}"><input type="hidden" name="back" value="/report/management"><button class="btn tblbtn ${l.active ? "danger" : ""}" name="active" value="${l.active ? "0" : "1"}">${l.active ? "Switch off" : "Switch on"}</button></form></div>`; }).join("")}
-          <form class="inline-form" method="post" action="/report/marketing/links" style="margin-top:10px"><input type="hidden" name="back" value="/report/management"><input class="inp" name="label" required maxlength="60" placeholder="Who is it for? e.g. Marketing" style="flex:1 1 200px"><button class="btn ${mkLinks.length ? "" : "primary"}">Make a link</button></form></details></section>` : ""}
+          <form class="inline-form" method="post" action="/report/marketing/links" style="margin-top:10px"><input type="hidden" name="back" value="/report/management"><input class="inp" name="label" required maxlength="60" placeholder="Who is it for? e.g. Marketing" style="flex:1 1 200px"><button class="btn ${mkLinks.length ? "" : "primary"}">Make a link</button></form></details>
+        <details id="finlinks" style="margin-top:10px" ${req.query.fin ? "open" : ""}><summary><b>Finance</b> <span class="muted">(their link to add the budget, costs and income of each event)</span></summary>
+          <p class="hint" style="margin:8px 0">Finance gets a page with the past events and a short form per event. What they save shows on the event in this report. You can also add finance yourself: open an event under Community activations, or on its activation page. No sign-in, no member names.</p>
+          ${finLinks.map((l) => { const url = `${base}/fin/${l.token}`; return `<div class="lr-link ${l.active ? "" : "off"}"><div><b>${h(l.label)}</b> ${l.active ? '<span class="badge good">On</span>' : '<span class="badge">Off</span>'}
+            ${l.active ? `<div class="toolbar" style="margin:6px 0 0"><button class="btn tblbtn primary" type="button" data-copy="${h(url)}">Copy link</button>
+              <a class="btn tblbtn" href="mailto:?subject=${encodeURIComponent("WMF event finances")}&body=${encodeURIComponent(`Hi ${l.label},\n\nHere's the link to add the finances of our WMF events (budget, costs and income). Open an event, fill in the figures and save. They show in the WMF management report straight away.\n\n${url}\n\nThank you!`)}">Email</a>
+              <a class="btn tblbtn" href="https://wa.me/?text=${encodeURIComponent(`WMF event finances: add the budget, costs and income for each event here: ${url}`)}" target="_blank" rel="noopener">WhatsApp</a></div>` : ""}</div>
+            <form method="post" action="/report/finance/links/${l.id}"><button class="btn tblbtn ${l.active ? "danger" : ""}" name="active" value="${l.active ? "0" : "1"}">${l.active ? "Switch off" : "Switch on"}</button></form></div>`; }).join("")}
+          <form class="inline-form" method="post" action="/report/finance/links" style="margin-top:10px"><input class="inp" name="label" required maxlength="60" placeholder="Who is it for? e.g. Finance" style="flex:1 1 200px"><button class="btn ${finLinks.length ? "" : "primary"}">Make a link</button></form></details></section>` : ""}
       ${onePage(M, `/report/management.pptx?${qs(per)}`)}`, { active: "/report/management" }));
   }));
   app.post("/report/management/links", STAFF, wrap(async (req, res) => {

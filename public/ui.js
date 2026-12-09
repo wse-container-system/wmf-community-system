@@ -32,3 +32,10 @@
     if (e.target.matches("[data-autosubmit]")) e.target.form.submit();
   });
 })();
+// event finances: "+ Add a line" adds another empty cost or income line to the form
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-fin-add]"); if (!b) return;
+  const r = b.parentNode.querySelector(".fin-row"); if (!r) return;
+  const n = r.cloneNode(true); n.querySelectorAll("input").forEach((i) => { i.value = ""; });
+  b.parentNode.insertBefore(n, b); n.querySelector("input").focus();
+});

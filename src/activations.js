@@ -271,7 +271,11 @@ module.exports = function routes(app, { need, page, setFlash, actor, user, wrap 
   app.get("/activations/:id", READ, wrap(async (req, res) => {
     const a = (await loadActivations("a.id = $1", [+req.params.id || 0]))[0];
     if (!a) return res.redirect("/activations");
-    res.send(page(req, a.title, await form(req, a), { active: "/activations", wide: false }));
+    const FN = require("./finance"), f = (await FN.loadFinance([a.id])).get(a.id), s = FN.summarise(f, a.participants);
+    const fin = `<section class="card" id="finance"><h2>Finance</h2><p class="lead">Budget, costs and income for this event, in AED. They show on the event in the management report.</p>
+      ${s ? FN.financeHtml(s) : ""}${canEdit(req) ? `<details class="fin-edit" ${s ? "" : "open"}><summary class="btn tblbtn">${s ? "Edit finance" : "Add finance"}</summary>${FN.formHtml(f, `/activations/${a.id}/finance`)}</details>` : s ? "" : '<p class="muted">No finance added yet.</p>'}
+      ${s && s.by ? `<p class="hint" style="margin-top:8px">Last updated by ${h(s.by)}</p>` : ""}</section>`;
+    res.send(page(req, a.title, (await form(req, a)) + (a.status === "Completed" || s ? fin : ""), { active: "/activations", wide: false }));
   }));
   app.post("/activations/:id", STAFF, wrap(async (req, res) => {
     const b = req.body, isNew = req.params.id === "new";
@@ -306,7 +310,7 @@ module.exports = function routes(app, { need, page, setFlash, actor, user, wrap 
       const id = +req.params.id || 0;
       const cur = (await c.query("SELECT activity_id FROM activations WHERE id = $1", [id])).rows[0];
       if (!cur) return null;
-      const targets = [["activations", "id = $1", [id]], ["activation_partners", "activation_id = $1", [id]], ["surveys", "activation_id = $1", [id]], ["marketing_actions", "activation_id = $1", [id]]];
+      const targets = [["activations", "id = $1", [id]], ["activation_partners", "activation_id = $1", [id]], ["surveys", "activation_id = $1", [id]], ["marketing_actions", "activation_id = $1", [id]], ["activation_finance", "activation_id = $1", [id]]];
       // an activation made from an app event would be made again the next time the list loads, so the event remembers it was deleted
       if (cur.activity_id) targets.unshift(["activities", "activity_id = $1", [cur.activity_id]]);
       const w = await U.watch(c, targets);
