@@ -519,6 +519,12 @@ CREATE TABLE IF NOT EXISTS report_links (
   id SERIAL PRIMARY KEY, token TEXT UNIQUE NOT NULL, label TEXT NOT NULL, active BOOLEAN NOT NULL DEFAULT TRUE,
   created_by TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), last_used TIMESTAMPTZ
 );
+-- what affected the numbers: a factor (weather, holiday, event…) behind a dip or rise, for a day or a few days, in one area
+CREATE TABLE IF NOT EXISTS perf_notes (
+  id SERIAL PRIMARY KEY, area TEXT NOT NULL, area_label TEXT, d_from DATE NOT NULL, d_to DATE NOT NULL, factor TEXT NOT NULL, effect TEXT, note TEXT,
+  created_by TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS perf_notes_dates ON perf_notes (d_from, d_to);
 -- where a ride took place; the default is the usual spot for that ride
 CREATE TABLE IF NOT EXISTS ride_venues (
   ride_date DATE NOT NULL, city TEXT NOT NULL, series TEXT NOT NULL, venue TEXT NOT NULL, updated_by TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),

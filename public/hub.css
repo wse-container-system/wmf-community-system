@@ -1439,3 +1439,55 @@ table.sizes .tot { background: var(--accent-wash, #eef0fd); color: var(--accent,
 .st-list li::before { content: ""; position: absolute; left: 0; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--s3); }
 .md-acd > .st-list { margin: 6px 0 4px; }
 @media (max-width: 560px) { .st-secs > div { grid-template-columns: 1fr; gap: 4px; } }
+/* ---- what affected the numbers (performance notes) ---- */
+.pn-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.pn-head h2 { margin: 0 0 6px; }
+.pn-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+.pn-list li { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.pn-ic { font-size: 18px; line-height: 1.3; }
+.pn-body { flex: 1; min-width: 0; font-size: 13.5px; }
+.pn-body p { margin: 2px 0 0; color: var(--ink-2); }
+.pn-eff { font-size: 12px; }
+.pn-del { margin: 0; }
+.pn-del .btn { padding: 2px 8px; }
+.pn-empty { margin: 0 0 10px; font-size: 13.5px; }
+.pn-add-box > summary { list-style: none; display: inline-block; cursor: pointer; }
+.pn-add-box > summary::-webkit-details-marker { display: none; }
+.pn-add-box[open] > summary { margin-bottom: 10px; }
+.pn-form { max-width: 620px; }
+.pn-chips label span { white-space: nowrap; }
+.pn-why { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 18px; vertical-align: middle;
+  background: var(--warn-wash); color: var(--warn-ink); text-decoration: none; cursor: help; }
+a.pn-why { cursor: pointer; }
+.pn-why.pn-add { background: transparent; color: var(--ink-3, var(--ink-2)); border: 1px dashed var(--line); font-weight: 500; }
+.pn-why.pn-add:hover { color: var(--accent); border-color: var(--accent); }
+.svgchart .pn-mark circle { fill: var(--warn); }
+.svgchart .pn-mark text { fill: #111; font-size: 10px; font-weight: 700; }
+.svgchart .pn-rule { stroke: var(--warn); stroke-dasharray: 3 3; opacity: .7; }
+@media print { .pn-add-box, .pn-del, .pn-why.pn-add { display: none !important; } }
+/* what affected the numbers, inside a card (Community rides per city) */
+.pnc { margin: 10px 0 0; padding-top: 10px; border-top: 1px dashed var(--line); display: grid; gap: 6px; }
+.pnc-h { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.pnc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.pnc-list li { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; line-height: 1.4; }
+.pnc-list .pn-ic { font-size: 15px; line-height: 1.3; }
+.pnc-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pnc-d { display: block; font-size: 12px; }
+.pnc-x { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 2px 4px; }
+.pnc-x:hover { color: var(--crit-ink); }
+.pnc-add > summary { list-style: none; display: inline-block; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--accent); }
+.pnc-add > summary::-webkit-details-marker { display: none; }
+.pnc-form { display: grid; gap: 8px; margin-top: 8px; }
+.pnc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pnc-chips label { position: relative; margin: 0; }
+.pnc-chips input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.pnc-chips span { display: inline-block; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12.5px; cursor: pointer; white-space: nowrap; background: var(--surface); }
+.pnc-chips input:checked + span { border-color: var(--accent); background: var(--accent-wash); color: var(--accent); font-weight: 600; }
+.pnc-chips input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pnc-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pnc-dates label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); margin: 0; }
+.pnc-form .btn { justify-self: start; }
+@media print { .pnc-add, .pnc-x { display: none !important; } }
+.sr-sp { min-width: 0; }
+.pnc, .pnc-form, .pnc-dates > label { min-width: 0; }
+.pnc-form .inp { width: 100%; min-width: 0; box-sizing: border-box; }

@@ -753,6 +753,7 @@ require("./marketing")(app, { need, page, setFlash, actor, user, wrap, limit });
 require("./finance")(app, { need, page, setFlash, actor, wrap, limit });
 require("./ridesperf")(app, { need, page, wrap, user, setFlash, actor });
 require("./ridecancel").routes(app, { need, page, wrap, setFlash, actor });
+require("./perfnotes").routes(app, { need, setFlash, actor, wrap });
 require("./leadrides")(app, { need, page, setFlash, actor, user, wrap, limit });
 require("./report")(app, { need, page, setFlash, actor, user, wrap });
 
