@@ -34,20 +34,31 @@ function summarise(f, participants) {
     incomeLines: income, vsBudget: budget ? (spent - budget) / budget : null, perHead: participants && spent ? spent / participants : null, notes: f.notes || "", by: f.updated_by, at: f.updated_at };
 }
 
-/** How the event's money shows in the management report (inside the event). */
+/** How the event's money shows in the management report (inside the event): a one-line verdict, four headline
+ *  figures, how far income covered the costs (and the budget, when one was set), where the money went, the note. */
+const SEG = ["var(--s1)", "var(--s2)", "var(--s3)", "#9b7be0", "#e0a33a", "var(--axis)"];
+const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 function financeHtml(s) {
   if (!s) return "";
-  const pctB = s.budget ? Math.min(100, Math.round((s.spent / s.budget) * 100)) : null;
-  const badge = s.vsBudget == null ? "" : s.vsBudget > 0.005 ? `<span class="badge bad">Over budget by ${Math.round(s.vsBudget * 100)}%</span>` : `<span class="badge good">Within budget${s.vsBudget < -0.005 ? ` · ${Math.round(-s.vsBudget * 100)}% under` : ""}</span>`;
-  const max = s.costs[0] ? s.costs[0].amount : 0;
-  return `<div class="fin"><div class="fin-h"><b>Finance</b>${badge}</div>
-    <div class="fin-stats"><div><span>Budget</span><strong>${money(s.budget)}</strong></div><div><span>Spent</span><strong>${money(s.spent)}</strong></div>
-      <div><span>Income</span><strong>${money(s.income)}</strong></div><div><span>${s.net >= 0 ? "Net" : "Net cost"}</span><strong class="${s.net >= 0 ? "fin-pos" : ""}">${money(Math.abs(s.net))}</strong></div></div>
-    ${pctB != null ? `<div class="fin-bar" title="${pctB}% of the budget spent"><i style="width:${pctB}%" class="${s.vsBudget > 0.005 ? "over" : ""}"></i></div><p class="hint fin-cap">${money(s.spent)} of ${money(s.budget)} budget${s.perHead ? ` · ${money(s.perHead)} per participant` : ""}</p>`
-      : s.perHead ? `<p class="hint fin-cap">${money(s.perHead)} per participant</p>` : ""}
-    ${s.costs.length ? `<div class="fin-lines">${s.costs.slice(0, 6).map((c) => `<div class="fin-l"><span>${h(c.item)}</span><em><i style="width:${max ? Math.max(3, Math.round((c.amount / max) * 100)) : 0}%"></i></em><b>${money(c.amount)}</b></div>`).join("")}</div>` : ""}
-    ${s.incomeLines.length ? `<p class="hint fin-cap" style="margin-top:6px">Income: ${s.incomeLines.map((c) => `${h(c.item)} ${money(c.amount)}`).join(" · ")}</p>` : ""}
-    ${s.notes ? `<p class="fin-note">${h(s.notes)}</p>` : ""}</div>`;
+  const cover = s.spent && s.income ? s.income / s.spent : null;
+  const verdict = cover == null ? "" : cover >= 0.995 ? `<span class="fin-v good">Self-funded${s.net >= 0.5 ? ` · ${money(s.net)} surplus` : ""}</span>`
+    : `<span class="fin-v ${cover >= 0.9 ? "near" : "warn"}">Income covered ${Math.min(99, Math.round(cover * 100))}% of costs</span>`;
+  const budgetV = s.vsBudget == null ? "" : s.vsBudget > 0.005 ? `<span class="fin-v bad">Over budget by ${Math.round(s.vsBudget * 100)}%</span>` : `<span class="fin-v good">Within budget${s.vsBudget < -0.005 ? ` · ${Math.round(-s.vsBudget * 100)}% under` : ""}</span>`;
+  const net = Math.round(s.net), netTxt = net === 0 ? "Break-even" : `${net > 0 ? "+" : "−"}${money(Math.abs(s.net))}`;
+  const kpis = [["Total cost", money(s.spent)], ["Income", s.income ? money(s.income) : "None"], ...(s.income ? [["Net result", netTxt, net > 0 ? "pos" : net < 0 ? "neg" : ""]] : []),
+    ...(s.perHead ? [["Cost per participant", money(s.perHead)]] : []), ...(s.budget != null ? [["Budget", money(s.budget)]] : [])].slice(0, 4);
+  const meter = (label, fill, cls, cap, foot = "") => `<div class="fin-m"><div class="fin-m-h"><span>${label}</span><b>${cap}</b></div><div class="fin-track"><i class="${cls}" style="width:${Math.max(1, Math.min(100, fill))}%"></i></div>${foot}</div>`;
+  const incSrc = s.incomeLines.length ? `<p class="fin-src">Source: ${s.incomeLines.map((c) => (s.incomeLines.length > 1 ? `${h(c.item)} ${money(c.amount)}` : h(c.item))).join(" · ")}</p>` : "";
+  const meters = [cover != null ? meter("Income vs cost", cover * 100, "inc", `${money(s.income)} of ${money(s.spent)}`, incSrc) : "",
+    s.budget ? meter("Spent vs budget", pct(s.spent, s.budget), s.vsBudget > 0.005 ? "over" : "bud", `${money(s.spent)} of ${money(s.budget)}`) : ""].join("");
+  const shown = s.costs.length > 6 ? [...s.costs.slice(0, 5), { item: "Other costs", amount: s.costs.slice(5).reduce((t, c) => t + c.amount, 0) }] : s.costs;
+  const split = shown.length ? `<div class="fin-split"><h4>Where the money went</h4>
+      <div class="fin-stack" role="img" aria-label="${h(shown.map((c) => `${c.item} ${pct(c.amount, s.spent)}%`).join(", "))}">${shown.map((c, i) => `<i style="flex-grow:${c.amount};background:${SEG[i]}" title="${h(c.item)}: ${money(c.amount)}"></i>`).join("")}</div>
+      <ul class="fin-legend">${shown.map((c, i) => `<li><span class="fin-dot" style="background:${SEG[i]}"></span><span class="fin-li">${h(c.item)}</span><span class="fin-pc">${pct(c.amount, s.spent) || "<1"}%</span><b>${money(c.amount)}</b></li>`).join("")}</ul></div>` : "";
+  return `<section class="fin"><header class="fin-h"><span class="fin-eye">Finance</span><span class="fin-vs">${verdict}${budgetV}</span></header>
+    <div class="fin-kpis">${kpis.map(([l, v, c]) => `<div><span>${l}</span><strong class="${c || ""}">${v}</strong></div>`).join("")}</div>
+    ${meters ? `<div class="fin-meters">${meters}</div>` : ""}${split}
+    ${s.notes ? `<p class="fin-note">${h(s.notes)}</p>` : ""}</section>`;
 }
 
 /** The short figure next to the event's name in the list. */
