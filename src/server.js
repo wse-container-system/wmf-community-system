@@ -207,7 +207,8 @@ app.get("/wmf", need(), wrap(async (req, res) => {
   const wkVals = wk.map((w) => weeks.filter((x) => x.d >= w && x.d < E.helpers.addDays(w, 7)).reduce((a, x) => a + x.n, 0));
   const riders = month.reduce((a, x) => a + x.n, 0);
   const tile = (href, label, val, note) => `<a class="tile big" href="${href}" style="text-decoration:none;color:inherit"><span class="lbl">${h(label)}</span><span class="val">${h(val)}</span><span class="note">${h(note)}</span></a>`;
-  const act = (href, icon, label) => `<a class="wh-act" href="${href}"><span aria-hidden="true">${icon}</span>${h(label)}</a>`;
+  const ICO = { "▣": "qr", "✓": "check", "+": "bike", "👤": "joiner", "▦": "cal", "↓": "down" };
+  const act = (href, icon, label) => `<a class="wh-act" href="${href}"><span aria-hidden="true">${ICO[icon] ? require("./theme").ico(ICO[icon]) : icon}</span>${h(label)}</a>`;
   const base = h(req.protocol + "://" + req.get("host"));
   res.send(page(req, "Home", `
     ${empty ? `<div class="alert warn"><span class="ic">!</span><span><b>The database is empty.</b> ${u.role === "admin" ? `<a href="/admin/import">Import the WMF workbook</a> to bring in members, their Member IDs and the history.` : "Ask an administrator to import the workbook."}</span></div>` : ""}

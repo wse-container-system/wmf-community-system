@@ -18,7 +18,6 @@
 body::before { height: 6px; background:
   repeating-linear-gradient(90deg, rgba(255, 255, 255, .9) 0 16px, transparent 16px 34px) center / 100% 2px no-repeat,
   var(--brand-grad); }
-.app { background: no-repeat right -60px top 64px / 520px auto url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 560 150'%3E%3Cpath d='M4 128 C70 128 86 40 156 46 S238 120 300 104 S372 18 436 30 S520 92 556 70' fill='none' stroke='%238299eb' stroke-opacity='.2' stroke-width='3' stroke-linecap='round' stroke-dasharray='1 9'/%3E%3Ccircle cx='556' cy='70' r='5' fill='%23d86a57' fill-opacity='.45'/%3E%3Ccircle cx='4' cy='128' r='4' fill='%236fd3b3' fill-opacity='.55'/%3E%3C/svg%3E"); }
 .foot { border-top: 2px dashed var(--line); align-items: center; }
 .foot > span:first-child::before { content: ""; display: inline-block; width: 22px; height: 14px; margin-right: 8px; vertical-align: -2px; opacity: .7;
   background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 26'%3E%3Cg fill='none' stroke='%235a5e76' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='18' r='6.5'/%3E%3Ccircle cx='32' cy='18' r='6.5'/%3E%3Cpath d='M8 18 15 6h10M15 6l5 12h12M27 3h5'/%3E%3C/g%3E%3C/svg%3E"); }
@@ -124,7 +123,44 @@ td.n .kmbar { justify-content: flex-end; }
   body::before, .app { background: none !important; }
   .tile::before, .hub-card::after { display: none; }
 }
-@media (max-width: 700px) { .app { background: none; } }
+
+/* ---------- type that fits: smaller numbers and labels on every tile, no words broken mid-way ---------- */
+.tile .lbl { font-size: 12px; line-height: 1.25; }
+.tile .val, .tile.big .val { font-size: 22px; }
+.tile .note, .tile .delta { font-size: 11.5px; }
+.tile, .tile * { overflow-wrap: normal; word-break: normal; hyphens: manual; }
+.tile.big .lbl { font-size: 12px; }
+.hub-card .stats b { font-size: 20px; }
+.hub-card h3 { font-size: 18px; }
+.hero-num { font-size: 40px; }
+.co-card h3 { font-size: 16px; }
+@media (max-width: 560px) { .tile .val, .tile.big .val { font-size: 20px; } .hero-num { font-size: 36px; } }
+
+/* ---------- tile icons (added by ui.js from the label) ---------- */
+.tile .lbl.has-ic, .tile .lbl:has(> .t-ic) { display: flex; align-items: center; gap: 6px; }
+.tile.dt .lbl.has-ic { justify-content: flex-start; }
+.tile .t-ic { width: 22px; height: 22px; padding: 4px; flex-shrink: 0; border-radius: 50%; color: var(--accent); background: var(--accent-wash); }
+.tiles > :nth-child(3n+2) .t-ic { color: #1b7259; background: color-mix(in srgb, #6fd3b3 22%, var(--surface)); }
+.tiles > :nth-child(3n) .t-ic { color: #a2402f; background: color-mix(in srgb, #d86a57 16%, var(--surface)); }
+
+/* ---------- every card title starts with a small wheel ---------- */
+.card > h2::before, .card > .card-head h2::before, .card > .si-top h2::before { content: ""; display: inline-block; width: 15px; height: 15px; margin-right: 8px; vertical-align: -2px;
+  background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cg fill='none' stroke='%238299eb' stroke-width='1.7'%3E%3Ccircle cx='10' cy='10' r='8.2'/%3E%3Cpath d='M10 1.8v16.4M1.8 10h16.4M4.2 4.2l11.6 11.6M15.8 4.2 4.2 15.8'/%3E%3C/g%3E%3Ccircle cx='10' cy='10' r='2.2' fill='%234a5bc4'/%3E%3C/svg%3E"); }
+
+/* ---------- hub cards: a programme sign in the corner ---------- */
+.hub-card .eyebrow { display: flex; align-items: center; gap: 8px; }
+.hub-card .eyebrow::before { content: ""; width: 26px; height: 26px; flex-shrink: 0; border-radius: 50%; background: var(--ink) no-repeat center / 15px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='5.5' cy='16' r='3.5'/%3E%3Ccircle cx='18.5' cy='16' r='3.5'/%3E%3Cpath d='M5.5 16 9.5 8.5h6M9.5 8.5l3.5 7.5h5.5M14 5.5h3'/%3E%3C/svg%3E"); }
+.hub-card.band-corp .eyebrow::before { background-color: #1f6fb5; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='7' width='17' height='13' rx='2'/%3E%3Cpath d='M8.5 7V4.5h7V7M3.5 12.5h17'/%3E%3C/svg%3E"); }
+.hub-card.band-rep .eyebrow::before { background-color: #7a52c7; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20V10M10 20V4M16 20v-7M21 20H3'/%3E%3C/svg%3E"); }
+.hub-card.band-dept .eyebrow::before { background-color: #c2552f; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8.5' cy='8' r='3'/%3E%3Ccircle cx='16.5' cy='9' r='2.4'/%3E%3Cpath d='M2.5 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15 14.4c3.3-.4 6.5 1.6 6.5 5.6'/%3E%3C/svg%3E"); }
+
+/* ---------- page titles sit on a small stage profile ---------- */
+.mk-head:not(.md-head) { padding-bottom: 30px; background: no-repeat left bottom 4px / min(100%, 520px) 22px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 520 22' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' x2='1'%3E%3Cstop offset='0' stop-color='%236fd3b3'/%3E%3Cstop offset='.5' stop-color='%238299eb'/%3E%3Cstop offset='1' stop-color='%23d86a57'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 20 L40 18 L80 19 L120 12 L150 14 L190 6 L220 10 L260 4 L300 9 L340 2 L380 8 L420 13 L470 16 L520 17 L520 22 L0 22Z' fill='url(%23g)' fill-opacity='.2'/%3E%3Cpath d='M0 20 L40 18 L80 19 L120 12 L150 14 L190 6 L220 10 L260 4 L300 9 L340 2 L380 8 L420 13 L470 16 L520 17' fill='none' stroke='url(%23g)' stroke-width='2' vector-effect='non-scaling-stroke'/%3E%3Ccircle cx='3' cy='19' r='3' fill='%236fd3b3'/%3E%3C/svg%3E"); }
+.wh-act span svg { width: 14px; height: 14px; }
+@media print { .mk-head:not(.md-head) { background: none; padding-bottom: 0; } }
+
+/* ---------- tables: the header sits on a dashed road line ---------- */
+thead th { border-bottom: 2px dashed var(--line); }
 
 /* ======================================================================
    Management report: a race-day look (stage profile, bike-computer tiles, stage cards for the city rides)
@@ -142,8 +178,13 @@ td.n .kmbar { justify-content: flex-end; }
   background: conic-gradient(#14193a 25%, #fff 0 50%, #14193a 0 75%, #fff 0) 0 0 / 6px 6px; border: 1px solid #14193a; }
 
 /* tiles read like a bike computer: icon chip, small caps label, big tabular number */
-.md-tiles .tile .lbl { display: flex; align-items: center; justify-content: flex-start; text-align: left; gap: 7px; font-size: 12px; font-weight: 600; color: var(--ink-2); line-height: 1.2; }
-.md-tiles .t-ic { width: 26px; height: 26px; padding: 5px; flex-shrink: 0; border-radius: 50%; color: var(--accent); background: var(--accent-wash); }
+.md-tiles .tile .lbl { display: flex; align-items: center; justify-content: flex-start; text-align: left; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--ink-2); line-height: 1.2;
+  overflow-wrap: normal; word-break: normal; hyphens: manual; }
+.md-tiles .tile.dt { padding-right: 24px; }
+.md-tiles .tile .val { font-size: 22px; }
+.md-tiles .tile .note { font-size: 11.5px; }
+.md-tiles .tile .note .pn-why { font-size: 11px; }
+.md-tiles .t-ic { width: 22px; height: 22px; padding: 4px; flex-shrink: 0; border-radius: 50%; color: var(--accent); background: var(--accent-wash); }
 .md-tiles .tile .lbl .dt-ic { margin-left: auto; }
 .md-tiles .tile .val { font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .md-tiles .tile:nth-child(3n+2) .t-ic { color: #1b7259; background: color-mix(in srgb, #6fd3b3 22%, var(--surface)); }
