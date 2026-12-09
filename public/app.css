@@ -385,3 +385,29 @@ body::before { content: ""; display: block; height: 4px; background: var(--brand
 .wc-card.wide { width: min(680px, 100%); max-height: 92vh; overflow: auto; }
 .wc-form { padding: 6px 22px 20px; } .wc-form > .card, .wc-form section { box-shadow: none; border: 0; padding: 0; margin: 0; background: transparent; }
 .wc-actions form { margin: 0; display: block !important; } .wc-actions form .btn { width: 100%; }
+
+/* ---------- WMF calendar: special-day designs (calendar_items.theme) ----------
+   The entry becomes a solid banner with a line icon; its day gets a soft wash, a thin top bar and the icon by the date. */
+.th-festive { --th: #4a5bc4; --th-bg: var(--brand-grad-deep); --th-ink: #fff; --th-ic: #f3d987; --th-bar: var(--brand-grad); }
+.th-christmas { --th: #8b2622; --th-bg: #8b2622; --th-ink: #fff; --th-ic: #6fd3b3; --th-bar: linear-gradient(90deg, #8b2622, #d86a57); }
+.th-halloween { --th: #d86a57; --th-bg: #14193a; --th-ink: #fff; --th-ic: #f09a7e; --th-bar: linear-gradient(90deg, #d86a57, #14193a); }
+.th-celebration { --th: #c9a227; --th-bg: #f3d987; --th-ink: #14193a; --th-ic: #8b2622; --th-bar: #f3d987; }
+.wc-ic { width: 1.15em; height: 1.15em; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; vertical-align: -.2em; }
+.wc-pill.th { background: var(--th-bg); color: var(--th-ink); border-left: 0; font-weight: 600; }
+.wc-pill.th .wc-ic { color: var(--th-ic); margin-right: 5px; }
+.wc-pill.th.tbc { background: var(--th-bg) !important; box-shadow: none; outline: 1.5px dashed color-mix(in srgb, var(--th-ink) 70%, transparent); outline-offset: -4px; }
+.wc-pill.th.cancel { background: var(--line); color: var(--muted); } .wc-pill.th.cancel .wc-ic { color: inherit; }
+.wc-cell.th-day, .wc-day.th-day { position: relative; background: color-mix(in srgb, var(--th) 9%, var(--surface)); }
+.wc-cell.th-day::before, .wc-day.th-day::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--th-bar); }
+.wc-day.th-day { overflow: hidden; border-color: color-mix(in srgb, var(--th) 35%, var(--line)); }
+.wc-cell.th-day.out { background: var(--bg); } .wc-cell.th-day.out::before { opacity: .4; }
+.wc-num .wc-ic { color: var(--th); margin-left: auto; margin-right: 2px; width: 15px; height: 15px; }
+.wc-cell.th-christmas::after { content: ""; position: absolute; inset: 3px 0 0; pointer-events: none; opacity: .5;
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--th) 22%, transparent) 1px, transparent 1.5px); background-size: 14px 14px; }
+.wc-cell.th-day > * { position: relative; z-index: 1; }
+.wc-head.th { background: var(--th-bg); color: var(--th-ink); }
+.wc-head.th .wc-eyebrow::after { content: " · Special day"; }
+@media (max-width: 760px) {
+  .wc-num .wc-ic { display: none; }
+  .wc-cell .wc-pill.th .wc-ic { display: none; }
+}

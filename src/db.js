@@ -606,6 +606,8 @@ CREATE TABLE IF NOT EXISTS newsletter_images (
 );
 -- an event whose activation was deleted: it must not be made into an activation again when the list loads
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS activation_hidden BOOLEAN NOT NULL DEFAULT FALSE;
+-- special-day design on a calendar entry (festive, christmas, halloween, celebration); blank = the usual look
+ALTER TABLE calendar_items ADD COLUMN IF NOT EXISTS theme TEXT;
 `;
 
 const DEFAULT_SETTINGS = {
