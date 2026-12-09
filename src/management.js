@@ -107,9 +107,9 @@ async function mgmtData(per) {
   const acts = [...D.done].filter((a) => !D.isBig(a)).sort((a, b) => (b.participants || 0) - (a.participants || 0))
     .map((a) => ({ id: a.id, name: a.title, date: a.event_date ? fmtDate(a.event_date) : monLabel(String(a.month).slice(0, 7), true),
       people: a.participants != null ? `${nf(a.participants)} participants${a.registrants ? ` · ${nf(a.registrants)} registered` : ""}` : "—",
-      note: String(a.impact || a.aim || "").replace(/\s+/g, " ").trim(), mk: D.mk.byEvent.find((g) => g.act_id === a.id) || null,
+      note: String(a.impact || a.aim || "").replace(/\s+/g, " ").trim(), noteRaw: String(a.impact || a.aim || ""), mk: D.mk.byEvent.find((g) => g.act_id === a.id) || null,
       raw: { participants: a.participants, registrants: a.registrants, new_contacts: a.new_contacts, impact: a.impact || "" }, strategy: D.mk.strategies.get("a:" + a.id) || "", fin: finOf(a), finRaw: finRows.get(a.id) || null }));
-  const collab = D.partners.map((p) => ({ name: p.name, event: p.items.join(", "), note: String(p.impact || "").replace(/\s+/g, " ").trim() || (p.people ? `${nf(p.people)} people reached` : "") }));
+  const collab = D.partners.map((p) => ({ name: p.name, event: p.items.join(", "), noteRaw: String(p.impact || ""), note: String(p.impact || "").replace(/\s+/g, " ").trim() || (p.people ? `${nf(p.people)} people reached` : "") }));
   const s = D.soc, sc = (ch, c) => (s && s[ch][c].now != null ? `${nf(s[ch][c].now)}${s[ch][c].pct != null ? ` (${fmtPct(s[ch][c].pct)})` : ""}` : "—");
   const ch = D.prev.rideAttendance ? Math.round(((D.k.rideAttendance - D.prev.rideAttendance) / D.prev.rideAttendance) * 100) : null;
   const kpi = { participation: D.k.rideAttendance, change: ch, rides: D.k.rideSessions, fresh: (A.fresh || 0) + (X.fresh || 0), acts: D.done.length, actPeople: D.evPeople,
@@ -327,6 +327,50 @@ function ridesSection(M) {
     <div class="md-socs" style="margin-top:12px">${soc("Strava", M.soc && M.soc.strava)}${soc("WhatsApp", M.soc && M.soc.whatsapp)}</div></section>`;
 }
 
+/** Feedback text as a tidy summary: known headings ("Highlights", "Improvements"…) become small labels with bullets
+ *  under them, "Overall" leads as a one-line takeaway, and "- a - b" lists become bullets. Works on text typed with
+ *  line breaks and on text whose line breaks were lost (it then splits at the headings and where a new point starts). */
+const STORY_HEADS = ["Participation", "Highlights", "Improvements", "Key Factors", "Key factors", "Challenges", "Learnings", "Results", "Outcomes", "Feedback", "Next Steps", "Next steps", "Summary", "Overall"];
+const STOP = new Set(["and", "or", "of", "the", "with", "by", "for", "to", "a", "an", "in", "at", "on", "from", "as", "&"]);
+function storyParts(raw) {
+  const text = String(raw || "").replace(/\r/g, "").trim();
+  if (!text) return null;
+  const clean = (x) => x.replace(/^[\s\-–•*·]+/, "").replace(/\s+/g, " ").trim();
+  let lines = text.split(/\n+/).map(clean).filter(Boolean);
+  const isHead = (l) => STORY_HEADS.some((hd) => l.toLowerCase() === hd.toLowerCase());
+  if (lines.length === 1) {
+    const one = lines[0], re = new RegExp(`(?:^|\\s)(${STORY_HEADS.map((x) => x.replace(/ /g, "\\s")).join("|")})(?=\\s+[A-Z0-9(])`, "g");
+    const hits = [...one.matchAll(re)];
+    if (hits.length >= 2) {
+      lines = [];
+      const pre = clean(one.slice(0, hits[0].index)); if (pre) lines.push(pre);
+      hits.forEach((m, i) => { const st = m.index + m[0].length, en = i + 1 < hits.length ? hits[i + 1].index : one.length;
+        lines.push(m[1]); const body = one.slice(st, en).trim();
+        // a new point starts where a lower-case word (or ")") is followed by a capital or a number
+        const words = body.split(" "), pts = []; let cur = [];
+        words.forEach((w, j) => { const prev = words[j - 1]; if (cur.length && prev && ((/^[a-z]/.test(prev) && /[a-z]$/.test(prev)) || /[)%]$/.test(prev)) && !STOP.has(prev.toLowerCase()) && /^[A-Z0-9]/.test(w) && m[1] !== "Overall") { pts.push(cur.join(" ")); cur = []; } cur.push(w); });
+        if (cur.length) pts.push(cur.join(" "));
+        lines.push(...pts.map(clean).filter(Boolean)); });
+    } else if (/(^|\s)-\s?\S/.test(one)) lines = one.split(/(?:^|\s)-\s?(?=\S)/).map(clean).filter(Boolean);
+  }
+  const intro = [], secs = []; let overall = "";
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (isHead(l) || (/^[A-Z][\w &]{1,24}:$/.test(l))) { secs.push({ head: l.replace(/:$/, ""), items: [] }); continue; }
+    if (secs.length) secs[secs.length - 1].items.push(l); else intro.push(l);
+  }
+  const ov = secs.findIndex((x) => /^overall$/i.test(x.head));
+  if (ov >= 0) { overall = secs[ov].items.join(" "); secs.splice(ov, 1); }
+  return { intro, secs: secs.filter((x) => x.items.length), overall };
+}
+function storyHtml(raw) {
+  const s = storyParts(raw);
+  if (!s) return "";
+  if (!s.secs.length && !s.overall) return s.intro.length > 1 ? `<ul class="st-list">${s.intro.map((x) => `<li>${h(x)}</li>`).join("")}</ul>` : `<p>${h(s.intro[0] || "")}</p>`;
+  return `<div class="st">${s.overall ? `<p class="st-lead">${h(s.overall)}</p>` : ""}${s.intro.length ? `<p class="st-intro">${h(s.intro.join(" "))}</p>` : ""}
+    <dl class="st-secs">${s.secs.map((x) => `<div><dt>${h(x.head)}</dt><dd><ul class="st-list">${x.items.map((i) => `<li>${h(i)}</li>`).join("")}</ul></dd></div>`).join("")}</dl></div>`;
+}
+
 /** Community activations and partners: totals, each activation (feedback, strategy, marketing), each partner. */
 function activationsSection(M, ed) {
   const D = M.D, acts = D.done, reg = acts.reduce((s, a) => s + (a.registrants || 0), 0), came = acts.filter((a) => a.registrants).reduce((s, a) => s + (a.participants || 0), 0);
@@ -334,11 +378,11 @@ function activationsSection(M, ed) {
   return `<section class="card c12" id="acts"><div class="si-top"><h2>Community activations &amp; partners</h2><span class="badge ${acls}">${as}</span></div>
     <p class="hint" style="margin:2px 0 10px">${nf(acts.length)} activation${acts.length === 1 ? "" : "s"} · ${nf(D.evPeople)} participants · ${nf(D.partners.length)} partner${D.partners.length === 1 ? "" : "s"}${reg ? ` · ${Math.round((came / reg) * 100)}% of those registered came` : ""}${D.prevEvPeople ? ` · ${chg(D.evPeople, D.prevEvPeople)}` : ""}${M.fin && M.fin.n ? ` · ${require("./finance").money(M.fin.spent)} spent on ${nf(M.fin.n)} event${M.fin.n === 1 ? "" : "s"}` : ""}</p>
     <div class="grid"><div class="c7"><h3 class="md-sub">Activations <span class="hint">· click for feedback, strategy and marketing</span></h3>
-      ${M.acts.length ? `<div class="md-acts md-fold-list">${M.acts.map((a) => `<details class="md-ac" id="act-${a.id}" ${ed && ed.openAct === a.id ? "open" : ""}><summary><b>${h(a.name)}</b><span class="md-n">${h(a.people)} · ${h(a.date)}${require("./finance").chip(a.fin)}</span></summary><div class="md-acd">${a.note ? `<p>${h(a.note)}</p>` : ""}
+      ${M.acts.length ? `<div class="md-acts md-fold-list">${M.acts.map((a) => `<details class="md-ac" id="act-${a.id}" ${ed && ed.openAct === a.id ? "open" : ""}><summary><b>${h(a.name)}</b><span class="md-n">${h(a.people)} · ${h(a.date)}${require("./finance").chip(a.fin)}</span></summary><div class="md-acd">${a.note ? storyHtml(a.noteRaw) : ""}
         ${a.strategy ? `<p class="md-strat"><b>Strategy</b> ${h(a.strategy)}</p>` : ""}
         ${a.mk ? `<p class="md-mk">Marketing: ${a.mk.actions.length} post${a.mk.actions.length === 1 ? "" : "s"} · ${nf(a.mk.reach)} reach · ${nf(a.mk.eng)} engagements</p>` : ""}${require("./finance").financeHtml(a.fin)}${ed ? `<div class="mk-ev-actions">${editForm(a, ed)}${ed.view === "/report/management" ? `<details class="mk-edit fin-edit noprint"><summary class="btn tblbtn">${a.fin ? "Edit finance" : "Add finance"}</summary>${require("./finance").formHtml(a.finRaw, `/activations/${a.id}/finance`, { back: `/report/management?${ed.qs({ act: a.id })}#act-${a.id}` })}</details>` : ""}</div>` : ""}${!a.note && !a.strategy && !a.mk && !a.fin && !ed ? '<p class="muted">No feedback or marketing added yet.</p>' : ""}</div></details>`).join("")}</div>` : '<p class="muted">No activations in this period.</p>'}</div>
     <div class="c5"><h3 class="md-sub">Partners <span class="hint">· click for details</span></h3>
-      ${M.collab.length ? `<div class="md-acts md-fold-list">${M.collab.map((c) => `<details class="md-ac"><summary><b>${h(c.name)}</b><span class="md-n">${h(cut(c.event, 60))}</span></summary><div class="md-acd"><p><b>Events:</b> ${h(c.event)}</p>${c.note ? `<p>${h(c.note)}</p>` : ""}</div></details>`).join("")}</div>` : '<p class="muted">No collaborations in this period.</p>'}</div></div></section>`;
+      ${M.collab.length ? `<div class="md-acts md-fold-list">${M.collab.map((c) => `<details class="md-ac"><summary><b>${h(c.name)}</b><span class="md-n">${h(cut(c.event, 60))}</span></summary><div class="md-acd"><p><b>Events:</b> ${h(c.event)}</p>${c.note ? (c.noteRaw.trim() ? storyHtml(c.noteRaw) : `<p>${h(c.note)}</p>`) : ""}</div></details>`).join("")}</div>` : '<p class="muted">No collaborations in this period.</p>'}</div></div></section>`;
 }
 
 function dashboard(M, { nav, pdf, pptxHref, edit: ed, corpHref }) {
@@ -562,3 +606,4 @@ module.exports = function management(app, { need, page, setFlash, actor, user, w
   }));
 };
 module.exports.mgmtData = mgmtData;
+module.exports.storyParts = storyParts;

@@ -1424,3 +1424,18 @@ table.sizes .tot { background: var(--accent-wash, #eef0fd); color: var(--accent,
 .sh-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: sh-pulse 2s ease-in-out infinite; }
 @keyframes sh-pulse { 50% { opacity: .35; } }
 @media (max-width: 600px) { .card:has(.sh-size) table, .card:has(.sh-size) tbody, .card:has(.sh-size) tr { display: block; } .card:has(.sh-size) thead { display: none; } .card:has(.sh-size) tr { padding: 8px 0; border-bottom: 1px solid var(--line); } .card:has(.sh-size) td { display: inline-block; border: 0; padding: 2px 8px 2px 0; } .card:has(.sh-size) td:last-child { display: block; } .sh-size .inp, .sh-size .sh-type { flex: 1 1 0; width: auto; min-width: 0; } }
+
+/* activation feedback as a tidy summary (management report) */
+.st { display: grid; gap: 10px; margin: 6px 0 4px; }
+.md-acd .st-lead { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--accent-wash); color: var(--ink); font-size: 14px; line-height: 1.5; font-weight: 500; }
+.md-acd .st-intro { margin: 0; color: var(--ink-2); }
+.st-secs { margin: 0; display: grid; gap: 10px; }
+.st-secs > div { display: grid; grid-template-columns: 120px 1fr; gap: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.st-secs > div:first-child { border-top: 0; padding-top: 0; }
+.st-secs dt { font: 700 11.5px/1.6 var(--f-display); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); padding-top: 1px; }
+.st-secs dd { margin: 0; }
+.st-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+.st-list li { position: relative; padding-left: 14px; }
+.st-list li::before { content: ""; position: absolute; left: 0; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--s3); }
+.md-acd > .st-list { margin: 6px 0 4px; }
+@media (max-width: 560px) { .st-secs > div { grid-template-columns: 1fr; gap: 4px; } }
