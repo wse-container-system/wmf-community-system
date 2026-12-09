@@ -134,7 +134,7 @@ function overviewTab({ co, se, D, today, named, up, extra = "", tagUp }) {
         <h3 class="lm-h3">How often people came</h3>${hbars(D.freq, { color })}</section>
       <section class="card ${st.key === "end" ? "c12" : "c7"}"><h2>People each month</h2><p class="lead">New faces and people coming back: the retention picture month by month.</p>${monthly}</section>
       ${st.key === "end" ? "" : `<section class="card c5"><h2>Coming up</h2>${upList(up, today, named, tagUp)}</section>`}
-      ${named ? `<section class="card c6"><h2>Most regular</h2><ul class="cd-names">${regular.map((p) => nameRow(p, `${nf(p.dates.length)} sessions`)).join("") || '<li class="muted">Nobody yet.</li>'}</ul></section>
+      ${named ? `<section class="card c6"><h2>Most regular</h2><ul class="cd-names">${regular.map((p, i) => nameRow(p, `${i === 0 && p.dates.length > 1 ? require("./theme").badge("yellow", { label: false, tip: "Yellow jersey: most sessions" }) + " " : ""}${nf(p.dates.length)} sessions`)).join("") || '<li class="muted">Nobody yet.</li>'}</ul></section>
       <section class="card c6"><h2>Follow up</h2><p class="lead">Came twice or more, nothing in the last 45 days.</p><ul class="cd-names">${lapsed.map((p) => nameRow(p, `last ${dd(p.dates[p.dates.length - 1])}`)).join("") || '<li class="muted">Nobody to follow up.</li>'}</ul></section>` : ""}
     </div>${extra}`;
 }
