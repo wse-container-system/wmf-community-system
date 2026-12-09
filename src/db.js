@@ -606,6 +606,12 @@ CREATE TABLE IF NOT EXISTS newsletter_images (
 );
 -- an event whose activation was deleted: it must not be made into an activation again when the list loads
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS activation_hidden BOOLEAN NOT NULL DEFAULT FALSE;
+-- an event's money: budget, cost lines and income lines ([{item, amount}] in AED), entered by the team or Finance's link
+CREATE TABLE IF NOT EXISTS activation_finance (
+  activation_id INTEGER PRIMARY KEY REFERENCES activations(id) ON DELETE CASCADE,
+  budget NUMERIC(12,2), costs JSONB NOT NULL DEFAULT '[]'::jsonb, income JSONB NOT NULL DEFAULT '[]'::jsonb, notes TEXT,
+  updated_by TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 `;
 
 const DEFAULT_SETTINGS = {
