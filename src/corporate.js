@@ -735,6 +735,20 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     setFlash(req, "ok", "Saved.");
     res.redirect(back);
   }));
+  // bike type and size from Sign-ups & bikes or a Who's coming card: saved on the person, so every later ride shows them
+  app.post("/corporate/participants/:pid/bike", S, wrap(async (req, res) => {
+    const L = await loadParticipant(req), b = req.body || {};
+    const back = /^\/corporate\/[^\s#]*$/.test(String(b.back || "")) && !String(b.back).startsWith("//") ? String(b.back) : "/corporate/coming";
+    if (!L) return res.redirect(303, back);
+    const upd = { bike_type: R.clean(b.bike_type).slice(0, 30) || null, bike_size: R.clean(b.bike_size).slice(0, 20) || null };
+    await tx(async (c) => {
+      await c.query("UPDATE corp_participants SET bike_type = $2, bike_size = $3, updated_at = now() WHERE id = $1", [L.p.id, upd.bike_type, upd.bike_size]);
+      await audit(c, actor(req), "corp.bikeSize", "corp_participant", L.p.pid, { bike_type: L.p.bike_type, bike_size: L.p.bike_size }, upd);
+    });
+    if (req.get("accept") === "application/json") return res.json({ ok: true, ...upd });
+    setFlash(req, "ok", `${L.p.full_name}: bike saved${upd.bike_type || upd.bike_size ? ` (${[upd.bike_type, upd.bike_size && "size " + upd.bike_size].filter(Boolean).join(", ")})` : ""}. It shows for her next rides too.`);
+    res.redirect(303, back);
+  }));
   app.post("/corporate/participants/:pid/delete", A, wrap(async (req, res) => {
     const L = await loadParticipant(req); if (!L) return res.redirect("/corporate/participants");
     const uid = await tx(async (c) => {

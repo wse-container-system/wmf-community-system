@@ -38,7 +38,7 @@ function phone(num) {
  * The people cards. list: rows from corpsignup.signups(). opts.slots: the ride's timings (groups the cards),
  * opts.removeBase: staff ride page address (adds a Remove button), opts.shop: the bike shop name.
  */
-function cards(list, { slots = [], removeBase = "", shop = "the shop", arrived = null, live = "", share = null, scan = null } = {}) {
+function cards(list, { slots = [], removeBase = "", shop = "the shop", arrived = null, live = "", share = null, scan = null, back = "" } = {}) {
   if (!list.length) return '<p class="muted wc-empty">Nobody has signed up yet.</p>';
   const track = !!arrived, at = (x) => (arrived && arrived[x.participant_id]) || "";
   const here = (l) => l.filter((x) => at(x)).length;
@@ -64,19 +64,23 @@ ${showC ? "" : '<p class="hint wc-noc">Phone numbers are hidden on this scanner 
           <dt class="wc-mo">ID</dt><dd class="wc-mo">${h(x.pid)}</dd>
           ${x.department ? `<dt class="wc-mo">Department</dt><dd class="wc-mo">${h(x.department)}</dd>` : ""}
           ${slots.length ? `<dt>Timing</dt><dd>${x.slot && slots.includes(x.slot) ? h(C.slotLabel(x.slot)) : "Not chosen"}</dd>` : ""}
-          <dt>Bike</dt><dd>${h(bike)}${x.height_cm ? ` · ${nf(x.height_cm)} cm` : ""}${x.bike_size ? ` · size ${h(x.bike_size)}` : ""}</dd>
+          <dt>Bike</dt><dd>${h(bike)}${x.height_cm ? ` · ${nf(x.height_cm)} cm` : ""}${x.bike_type ? ` · ${h(x.bike_type)}` : ""}${x.bike_size ? ` · size ${h(x.bike_size)}` : ""}</dd>
           ${x.cycling_answer ? `<dt>Cycling level</dt><dd>${h(x.cycling_answer)}</dd>` : ""}
           ${x.cycling_level != null ? `<dt>Level</dt><dd>${h(LEVELS[x.cycling_level] || x.cycling_level)}</dd>` : ""}
         </dl>
+        ${share ? "" : `<form class="wc-bike" method="post" action="/corporate/participants/${encodeURIComponent(x.pid)}/bike"><input type="hidden" name="back" value="${h(back || "/corporate/coming")}">
+          <span class="wc-eh">Bike type and size</span><span class="wc-bk"><input class="inp" name="bike_type" value="${h(x.bike_type || "")}" maxlength="30" placeholder="Type" list="bike-types" aria-label="Bike type for ${h(x.full_name)}"><input class="inp" name="bike_size" value="${h(x.bike_size || "")}" maxlength="20" placeholder="Size" list="bike-sizes" aria-label="Bike size for ${h(x.full_name)}"><button class="btn tblbtn">Save</button></span>
+          <span class="hint">Kept for her next rides.</span></form>`}
         ${scan ? (() => { const b = [track && !at(x) ? `<button type="button" class="btn tblbtn primary" data-checkin="${h(x.pid)}">Check in by hand</button>` : "", share ? "" : `<a class="btn tblbtn" href="/corporate/participants/${encodeURIComponent(x.pid)}">Full profile</a>`].join(""); return b ? `<div class="toolbar wc-ci" style="margin:10px 0 0">${b}</div>` : ""; })() : ""}
         ${share || scan ? "" : `<div class="toolbar" style="margin:10px 0 0"><a class="btn tblbtn" href="/corporate/participants/${encodeURIComponent(x.pid)}">Full profile</a>${removeBase ? `<form method="post" action="${removeBase}/remove" style="display:inline"><input type="hidden" name="id" value="${x.id}"><button class="btn tblbtn" data-confirm="Remove ${h(x.full_name)} from this ride?">Remove from ride</button></form>` : ""}</div>`}
       </div></details>`;
   };
   const top = scan ? "" : track ? `<div class="wc-arr" data-live="${h(live)}" aria-live="polite"><span class="wc-ok" aria-hidden="true"></span><span><b class="wc-an">${nf(here(list))}</b> of ${nf(list.length)} arrived</span><span class="muted wc-upd">Ticks appear as people scan their QR</span></div>` : "";
   const gcount = (l) => (track ? `<span class="wc-gc"><b class="wc-an">${nf(here(l))}</b>/${nf(l.length)} here</span>` : `<span class="muted">${nf(l.length)}</span>`);
-  if (!slots.length) return `${top}<div class="wc-group"><div class="wc-list">${list.map(one).join("")}</div></div>`;
+  const dl = share ? "" : `<datalist id="bike-types">${["Road", "Hybrid", "Mountain", "Gravel", "City", "E-bike"].map((t) => `<option value="${t}">`).join("")}</datalist><datalist id="bike-sizes">${["XS", "S", "M", "L", "XL"].map((t) => `<option value="${t}">`).join("")}</datalist>`;
+  if (!slots.length) return `${dl}${top}<div class="wc-group"><div class="wc-list">${list.map(one).join("")}</div></div>`;
   const groups = [...slots.map((sl) => [C.slotLabel(sl), list.filter((x) => x.slot === sl)]), ["Timing not chosen", list.filter((x) => !slots.includes(x.slot))]].filter(([, l], i) => i < slots.length || l.length);
-  return top + groups.map(([lb, l]) => `<div class="wc-group"><div class="wc-gh"><span>${h(lb)}</span>${gcount(l)}</div>${l.length ? `<div class="wc-list">${l.map(one).join("")}</div>` : '<p class="muted wc-empty">Nobody yet</p>'}</div>`).join("");
+  return dl + top + groups.map(([lb, l]) => `<div class="wc-group"><div class="wc-gh"><span>${h(lb)}</span>${gcount(l)}</div>${l.length ? `<div class="wc-list">${l.map(one).join("")}</div>` : '<p class="muted wc-empty">Nobody yet</p>'}</div>`).join("");
 }
 
 /** The next ride (today or later, not cancelled) of each company this user may see, with how many are coming. */
@@ -124,7 +128,7 @@ async function view(list, q, { base, share = null }) {
         ${ride.slots.length ? `<div class="wc-sum" aria-label="Coming per timing">${ride.slots.map((sl) => `<span class="wc-chip"><b>${h(C.slotLabel(sl))}</b> (${nf(who.filter((x) => x.slot === sl).length)})</span>`).join("")}${who.some((x) => !ride.slots.includes(x.slot)) ? `<span class="wc-chip muted">Timing not chosen (${nf(who.filter((x) => !ride.slots.includes(x.slot)).length)})</span>` : ""}</div>` : ""}
         ${ride.cancelled ? '<div class="alert warn"><span class="ic">!</span><span>This ride is marked cancelled.</span></div>' : ""}
         ${who.length && contacts ? `<p class="hint wc-hint" style="margin:0 0 10px">Tap a name for her mobile, email and emergency contact.${noEm && !share ? ` ${nf(noEm)} ${noEm === 1 ? "has" : "have"} no emergency contact on file.` : ""}</p>` : ""}
-        ${cards(who, { slots: ride.slots, share, ...tr })}
+        ${cards(who, { slots: ride.slots, share, back: `/corporate/coming?${new URLSearchParams({ company: co.code, ride: ride.key })}`, ...tr })}
         ${share ? "" : `<div class="toolbar" style="margin:14px 0 0"><a class="btn" href="/corporate/signups/${encodeURIComponent(co.code)}/${encodeURIComponent(ride.key)}">Rental bikes &amp; manage</a><a class="btn ghost" href="/corporate/signups?company=${encodeURIComponent(co.code)}">Share the sign-up link</a></div>`}</section>`
     : `<section class="card"><p class="muted" style="margin:0">No ${h(co.name)} rides in the next 8 weeks.${share ? "" : ` Add them on <a href="/corporate/schedule">Schedule</a>.`}</p></section>`;
   return { co, ride, who, html: coTabs + rideTabs + body };
@@ -175,7 +179,7 @@ async function scanBlock(list, q, { base, live, contacts = false, staff = false 
     : `<div class="sc-arr"><span class="sc-big"><b>${nf(who.length)}</b><span>coming${isToday ? "" : " · ticks start on the ride day"}</span></span>${per}</div>`;
   const filt = tr.live && who.length ? `<div class="sc-filt" role="group" aria-label="Show"><button type="button" data-f="" aria-pressed="true">All</button><button type="button" data-f="in" aria-pressed="false">Arrived</button><button type="button" data-f="out" aria-pressed="false">Not yet</button></div>` : "";
   const hint = who.length ? `<p class="hint sc-tap">${contacts ? "Tap a name for timing, mobile and emergency contact." : "Tap a name for timing and arrival time."}${tr.live ? " No QR code? Tap the name, then Check in by hand." : ""}</p>` : "";
-  return { co, ride, who, html: head + chips + sum + filt + hint + `<div class="wc sc-list">${cards(who, { slots, share: staff ? null : { contacts }, scan: true, ...tr })}</div>` };
+  return { co, ride, who, html: head + chips + sum + filt + hint + `<div class="wc sc-list">${cards(who, { slots, share: staff ? null : { contacts }, scan: true, back: "/corporate/scan", ...tr })}</div>` };
 }
 
 function routes(app, { need, page, wrap, actor, user, setFlash, limit }) {
