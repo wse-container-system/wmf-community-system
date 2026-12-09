@@ -83,7 +83,10 @@ module.exports = function social(app, { need, page, setFlash, actor, wrap }) {
     const prevOf = (x) => S.months[S.months.indexOf(x) - 1];
     const cell = (x, ch, c) => { const v = S.get(x, ch, c), p = prevOf(x) ? pct(v, S.get(prevOf(x), ch, c)) : null; return `<td class="n">${nf(v)}${p != null ? `<br><span class="${p > 0 ? "up" : p < 0 ? "down" : "muted"}" style="font-size:12px">${fmtPct(p)}</span>` : ""}</td>`; };
     const last12 = S.months.slice(-12);
-    const chart = (ch, name) => last12.length ? `<h3 style="margin:6px 0">${name}</h3>${columns({ categories: last12, series: CITIES.map((c) => ({ name: c, color: COLORS[c], values: last12.map((x) => S.get(x, ch, c) || 0) })), label: `${name} members by month`, short: (x) => monLabel(x) })}` : "";
+    // what affected the numbers (a month with a big rise or dip): notes for social media, or for everything
+    const PNm = require("./perfnotes");
+    const PN = await PNm.forPage(req, { areas: [["social", "Social media"], ["all", "Everything"]], start: (S.months[0] || thisM) + "-01", end: R.todayLocal(), canEdit: true, label: "these months" });
+    const chart = (ch, name) => last12.length ? `<h3 style="margin:6px 0">${name}</h3>${columns({ categories: last12, marks: PN.marks(last12), series: CITIES.map((c) => ({ name: c, color: COLORS[c], values: last12.map((x) => S.get(x, ch, c) || 0) })), label: `${name} members by month`, short: (x) => monLabel(x) })}` : "";
     res.send(page(req, "Social growth", `<div class="grid">
       <section class="card c5"><h2>Enter a month's numbers</h2><p class="lead">Once a month, copy the member counts from the WhatsApp communities and the Strava clubs. Growth is worked out for you and goes into the report. Any month can be filled in or corrected, including past months.</p>
         <form method="get" class="toolbar" style="margin:0 0 10px;flex-wrap:wrap;gap:8px"><a class="btn" href="/social?m=${shift(m, -1)}" aria-label="Previous month">‹ ${h(monLabel(shift(m, -1)))}</a><input class="inp" type="month" name="m" value="${h(m)}" aria-label="Month" style="width:auto" data-autosubmit><button class="btn">Open month</button>${m < thisM ? `<a class="btn" href="/social?m=${shift(m, 1)}" aria-label="Next month">${h(monLabel(shift(m, 1)))} ›</a>` : ""}</form>
@@ -99,8 +102,9 @@ module.exports = function social(app, { need, page, setFlash, actor, wrap }) {
           <button class="btn">Upload and update</button></form></section>
       <section class="card c7"><h2>Growth</h2>
         ${S.months.length ? `${chart("whatsapp", "WhatsApp")}${chart("strava", "Strava")}` : `<p class="muted">Nothing entered yet. Start with this month's counts.</p>`}</section>
+      ${PN.panel}
       <section class="card c12"><h2>Month by month</h2><div class="tw"><table><thead><tr><th>Month</th>${CH.map(([, n]) => CITIES.map((c) => `<th class="n">${n} ${c === "Abu Dhabi" ? "AUH" : "DXB"}</th>`).join("") + `<th class="n">${n} total</th>`).join("")}<th></th></tr></thead><tbody>
-        ${rows.map((x) => `<tr><td>${monLabel(x, true)}</td>${CH.map(([k]) => CITIES.map((c) => cell(x, k, c)).join("") + cell(x, k)).join("")}<td><a href="/social?m=${x}">Edit</a></td></tr>`).join("") || `<tr><td colspan="8" class="muted">No months yet.</td></tr>`}
+        ${rows.map((x) => `<tr><td>${monLabel(x, true)}${PN.on(x).length ? PNm.why(PN.on(x)) : ""}</td>${CH.map(([k]) => CITIES.map((c) => cell(x, k, c)).join("") + cell(x, k)).join("")}<td><a href="/social?m=${x}">Edit</a></td></tr>`).join("") || `<tr><td colspan="8" class="muted">No months yet.</td></tr>`}
         </tbody></table></div></section></div>`, { active: "/social" }));
   }));
   const upload = require("multer")({ storage: require("multer").memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });

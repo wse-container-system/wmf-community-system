@@ -115,7 +115,8 @@ async function mgmtData(per) {
   const kpi = { participation: D.k.rideAttendance, change: ch, rides: D.k.rideSessions, fresh: (A.fresh || 0) + (X.fresh || 0), acts: D.done.length, actPeople: D.evPeople,
     members: D.db.total, newMembers: D.k.newMembers, active: D.k.activeMembers, prevActive: D.prev.activeMembers, auh: A.att, dxb: X.att, partners: D.partners.length };
   const soc = s ? { strava: ["Abu Dhabi", "Dubai"].map((c) => s.strava[c]), whatsapp: ["Abu Dhabi", "Dubai"].map((c) => s.whatsapp[c]) } : null;
-  return { D, per, W, T, draft, saved, rides, acts, fin, collab, kpi, soc, social: { strava: [sc("strava", "Abu Dhabi"), sc("strava", "Dubai")], whatsapp: [sc("whatsapp", "Abu Dhabi"), sc("whatsapp", "Dubai")] },
+  const notes = await require("./perfnotes").load(null, D.start, D.end); // what affected the numbers
+  return { notes, D, per, W, T, draft, saved, rides, acts, fin, collab, kpi, soc, social: { strava: [sc("strava", "Abu Dhabi"), sc("strava", "Dubai")], whatsapp: [sc("whatsapp", "Abu Dhabi"), sc("whatsapp", "Dubai")] },
     community: [...D.done].sort((a, b) => String(a.event_date || a.month).localeCompare(String(b.event_date || b.month))).map((a) => String(a.title || "").trim()).filter(Boolean).join("\n"),
     survey: D.season, voices: D.voices || [], surveyLine: D.season ? require("./seasonsurvey").surveyLine(D.season) : voiceLine((D.voices || [])[0]), sp, si, fromSI: [...(siLines ? ["social", "marketing"].filter((f) => siLines[f]) : []), ...(sp.sponsors.length ? ["sponsor"] : [])] };
 }
@@ -193,8 +194,12 @@ async function pptx(M) {
 
 
 // ---------------------------------------------------------------- the details behind each number (no names: management sees these too)
+const PNm = require("./perfnotes");
+/** Notes for one part of the report: rides, community, social or corporate (notes for everything count everywhere). */
+const notesFor = (M, part) => (M.notes || []).filter((n) => n.area === "all" || (part === "rides" ? /^rides/.test(n.area) : part === "corporate" ? /^corp/.test(n.area) : n.area === part));
 function tilesOf(M) {
   const k = M.kpi, D = M.D, A = D.city["Abu Dhabi"], X = D.city.Dubai;
+  const flag = (part) => PNm.why(notesFor(M, part), { inButton: true });
   const ch = (a, b) => (!b ? "—" : a === b ? '<span class="muted">no change</span>' : `<span class="${a > b ? "rp-up" : "rp-down"}">${a > b ? "▲" : "▼"} ${Math.abs(Math.round(((a - b) / b) * 100))}%</span>`);
   const byCity = mini(["City", "Participation", "Rides", "Avg. per ride", "Period before", "Change"], [["Abu Dhabi", A], ["Dubai", X]].map(([n, c]) =>
     [h(n), nf(c.att), nf(c.sess), c.avg ? nf(Math.round(c.avg)) : "—", nf(c.prevAtt), ch(c.att, c.prevAtt)]), { num: [1, 2, 3, 4] });
@@ -213,14 +218,14 @@ function tilesOf(M) {
     <div class="c6">${mini(["", "Members"], [["Women", nf(db.gender.women)], ["Men", nf(db.gender.men)], ["Not recorded", nf(db.gender.unknown)]], { num: [1] })}</div></div>
     <p class="hint">City is the home city given at registration, otherwise where the person rides most.</p>`;
   const tiles = [
-    { label: "Ride participation", value: nf(k.participation), note: `${k.change != null ? `<span class="${k.change >= 0 ? "rp-up" : "rp-down"}">${k.change >= 0 ? "▲" : "▼"} ${Math.abs(k.change)}%</span> vs before · ` : ""}AUH ${nf(k.auh)} · DXB ${nf(k.dxb)}`,
+    { label: "Ride participation", value: nf(k.participation), note: `${k.change != null ? `<span class="${k.change >= 0 ? "rp-up" : "rp-down"}">${k.change >= 0 ? "▲" : "▼"} ${Math.abs(k.change)}%</span> vs before${flag("rides")} · ` : flag("rides")}AUH ${nf(k.auh)} · DXB ${nf(k.dxb)}`,
       detail: { title: `Ride participation · ${M.per.label}`, html: `<h3>By city</h3>${byCity}<h3>By session</h3>${bySeries}<h3>${M.per.type === "month" ? "Last six months" : "By month"}</h3>${byMonth}` } },
     { label: "Rides held", value: nf(k.rides), note: `AUH ${nf(A.sess)} · DXB ${nf(X.sess)}${k.rides ? ` · ${Math.round(k.participation / k.rides)} riders per ride` : ""}${canc.length ? `<br><span class="rc-note">${nf(canc.length)} cancelled</span>` : ""}`, detail: { title: `Every ride · ${M.per.label}`, html: rideList } },
     { label: "New joiners", value: nf(k.newMembers), note: `new members joined · ${nf(k.fresh)} first rides with WMF`,
       detail: { title: `New joiners · ${M.per.label}`, html: `${joinDetail(D, M.per)}<h3>By city</h3>${mini(["City", "First ride with WMF", "New members joined"], [["Abu Dhabi", nf(A.fresh), nf(j.city.auh)], ["Dubai", nf(X.fresh), nf(j.city.dxb)]], { num: [1, 2] })}
         ${D.newManual ? `<p class="hint"><b>New members: ${nf(k.newMembers)}</b>, set by the team for ${D.newManual.months.map((m) => monLabel(m, true)).join(", ")} (the records show ${nf(D.newManual.app)}). The city split above is from the records.</p>` : ""}
         <p class="hint">A new rider is someone whose first WMF ride was in this period. Dubai rides counted by headcount don't record names, so their new riders aren't counted.</p>` } },
-    { label: "Active members", value: nf(k.active), note: `${k.prevActive != null ? `${ch(k.active, k.prevActive)} vs before · ` : ""}${k.members ? Math.round((k.active / k.members) * 100) + "% of the community" : ""}`,
+    { label: "Active members", value: nf(k.active), note: `${k.prevActive != null ? `${ch(k.active, k.prevActive)} vs before${flag("community")} · ` : flag("community")}${k.members ? Math.round((k.active / k.members) * 100) + "% of the community" : ""}`,
       detail: { title: "Active members", html: `${mini(["", "Active members"], [[h(M.per.label), `<b>${nf(k.active)}</b>`], ["Period before", nf(k.prevActive)], ["Whole community", nf(k.members)]], { num: [1] })}
         <p class="hint">Active means the member took part at least twice in the 90 days up to the end of the period (or had their first ride in that time).</p>` } },
     { label: "Community activations", value: nf(k.acts), note: `${nf(k.actPeople)} participants · ${k.partners} partner${k.partners === 1 ? "" : "s"}`, detail: { title: `Community activations · ${M.per.label}`, html: actList } },
@@ -233,11 +238,11 @@ function tilesOf(M) {
         + '<p class="hint">Open an event under Community activations to see its costs line by line.</p>' } }); }
   if (M.sp && M.sp.sponsors.length) {
     const T = M.sp.T, d = T.prevAttendance ? Math.round(((T.attendance - T.prevAttendance) / T.prevAttendance) * 100) : null;
-    tiles.push({ label: "Corporate participations", value: nf(T.attendance), note: `${d == null ? "" : d === 0 ? "no change vs before · " : `${d > 0 ? "▲" : "▼"} ${Math.abs(d)}% vs before · `}${nf(T.held)} sessions${spark(M.sp.monthly.map((m) => m.attendance), "#9b7be0")}`,
+    tiles.push({ label: "Corporate participations", value: nf(T.attendance), note: `${d == null ? "" : d === 0 ? "no change vs before · " : `${d > 0 ? "▲" : "▼"} ${Math.abs(d)}% vs before · `}${nf(T.held)} sessions${flag("corporate")}${spark(M.sp.monthly.map((m) => m.attendance), "#9b7be0")}`,
       detail: { title: "Corporate programme", html: require("./sponsorreport").sponsorSummaryHtml(M.sp, null).replace(/^<section class="card c12"><h2>Corporate programme<\/h2>/, "<div>").replace(/<\/section>$/, "</div>") } });
   }
   if (M.si && M.si.T.followers) { const I = M.si, T = I.T;
-    tiles.push({ label: "Social followers", value: nf(T.followers), note: `${T.net != null ? `${T.net >= 0 ? "▲" : "▼"} ${nf(Math.abs(T.net))}${T.growth != null ? ` (${T.growth >= 0 ? "+" : ""}${(T.growth * 100).toFixed(1)}%)` : ""} · ` : ""}${h(I.platforms.join(" and "))}`,
+    tiles.push({ label: "Social followers", value: nf(T.followers), note: `${T.net != null ? `${T.net >= 0 ? "▲" : "▼"} ${nf(Math.abs(T.net))}${T.growth != null ? ` (${T.growth >= 0 ? "+" : ""}${(T.growth * 100).toFixed(1)}%)` : ""}${flag("social")} · ` : ""}${h(I.platforms.join(" and "))}`,
       detail: { title: "Followers by platform", html: mini(["Platform", "At the start", "At the end", "Net new"], I.platforms.map((p) => [h(p), nf(I.byP[p].start), nf(I.byP[p].followers), I.byP[p].net == null ? "—" : (I.byP[p].net >= 0 ? "+" : "") + nf(I.byP[p].net)]), { num: [1, 2, 3] }) + '<p class="hint"><a href="#social">More in Social media</a></p>' } }); }
   // a small trend line under the numbers that have one (the months shown in the graphs)
   const mo = D.monthly || [], SP = { "Ride participation": ["ride", "#5b7cf0"], "Rides held": ["sessions", "#5b7cf0"], "New joiners": ["joiners", "#1baf7a"], "Community activations": ["events", "#e8833a"] };
@@ -319,12 +324,13 @@ const chg = (a, b) => { const d = Math.round(((a - b) / b) * 100); return d === 
 const STATUS = (cur, prev) => { if (!cur && !prev) return ["No activity", ""]; if (!prev) return ["New", "good"]; const c = (cur - prev) / prev; return c >= 0.1 ? ["Growing", "good"] : c <= -0.25 ? ["Needs attention", "bad"] : c <= -0.1 ? ["Watch", "warn"] : ["On track", "good"]; };
 
 /** Community rides: a card per city (rides, riders, average, new riders, most attended) and the Strava / WhatsApp members. */
-function ridesSection(M) {
+function ridesSection(M, pn) {
   const D = M.D;
   const city = (c, key, label) => { const x = D.city[c], r = M.rides.find((y) => y.city === key) || {}; const [s, cls] = STATUS(x.att, x.prevAtt);
     return `<article class="sr-sp md-stage md-${key}"><div class="sr-h"><b>${label}</b><span class="badge ${cls}">${s}</span></div><dl class="sr-dl"><dt>Rides</dt><dd>${nf(r.n || 0)}</dd><dt>Participation</dt><dd>${nf(x.att)}</dd>
       <dt>Avg per ride</dt><dd>${r.avg ? r.avg.toFixed(1) : "—"}</dd><dt>New riders</dt><dd>${nf(r.fresh || 0)}</dd></dl>
-      ${r.comment ? `<p class="hint" style="margin:6px 0 0">${/^Most attended:/.test(r.comment) ? require("./theme").badge("yellow", { label: false, tip: "Yellow jersey: most attended ride" }) + " " : ""}${h(r.comment)}</p>` : ""}${x.prevAtt ? `<p class="hint md-trend ${x.att >= x.prevAtt ? "up" : "down"}" style="margin:2px 0 0">${chg(x.att, x.prevAtt)}</p>` : ""}</article>`; };
+      ${r.comment ? `<p class="hint" style="margin:6px 0 0">${/^Most attended:/.test(r.comment) ? require("./theme").badge("yellow", { label: false, tip: "Yellow jersey: most attended ride" }) + " " : ""}${h(r.comment)}</p>` : ""}${x.prevAtt ? `<p class="hint md-trend ${x.att >= x.prevAtt ? "up" : "down"}" style="margin:2px 0 0">${chg(x.att, x.prevAtt)}</p>` : ""}
+      ${PNm.inCard(notesFor(M, "rides").filter((n) => n.area !== (key === "auh" ? "rides-dxb" : "rides-auh")), { area: `rides-${key}`, start: D.start, end: D.end, back: pn ? pn.back + "#rides" : "", canEdit: !!(pn && pn.canEdit) })}</article>`; };
   const soc = (name, list) => `<div class="md-soc"><b>${name} members</b>${["AUH", "DXB"].map((c, i) => { const r = list && list[i]; return `<div><span>${c}</span><strong>${r && r.now != null ? nf(r.now) : "—"}</strong>${r && r.pct != null ? `<em class="${r.pct >= 0 ? "rp-up" : "rp-down"}">${fmtPct(r.pct)}</em>` : ""}</div>`; }).join("")}</div>`;
   return `<section class="card c12" id="rides"><h2>Community rides</h2><p class="hint" style="margin:2px 0 10px">How the Abu Dhabi and Dubai rides went in ${h(M.per.label)}</p>
     <div class="sr-sc">${city("Abu Dhabi", "auh", "Abu Dhabi rides")}${city("Dubai", "dxb", "Dubai rides")}</div>
@@ -390,7 +396,7 @@ function activationsSection(M, ed) {
       ${M.collab.length ? `<div class="md-acts md-fold-list">${M.collab.map((c) => `<details class="md-ac"><summary><b>${h(c.name)}</b><span class="md-n">${h(cut(c.event, 60))}</span></summary><div class="md-acd"><p><b>Events:</b> ${h(c.event)}</p>${c.note ? (c.noteRaw.trim() ? storyHtml(c.noteRaw) : `<p>${h(c.note)}</p>`) : ""}</div></details>`).join("")}</div>` : '<p class="muted">No collaborations in this period.</p>'}</div></div></section>`;
 }
 
-function dashboard(M, { nav, pdf, pptxHref, edit: ed, corpHref }) {
+function dashboard(M, { nav, pdf, pptxHref, edit: ed, corpHref, notes: pn }) {
   const unit = M.W.unit === "month" ? "Month" : M.W.unit === "quarter" ? "Quarter" : "Year";
   const li = (t, n = 200, box) => { const l = lines(t); return l.length ? `<ul class="md-list">${l.map((x) => { const d = detailFor(x, M, box);
     return d ? `<li><details class="md-pt"><summary>${h(cut(x, n))}</summary><div class="md-ptd">${d}</div></details></li>` : `<li>${h(cut(x, n))}</li>`; }).join("")}</ul>` : '<p class="muted">—</p>'; };
@@ -408,8 +414,10 @@ function dashboard(M, { nav, pdf, pptxHref, edit: ed, corpHref }) {
       <section class="card md-k win"><h2>Key execution wins</h2>${li(M.T.wins)}</section>
       <section class="card md-k miss"><h2>Key execution misses</h2>${li(M.T.misses)}</section>
     </div>
+    ${(M.notes || []).length || (pn && pn.canEdit) ? `<div class="grid">${PNm.panel({ notes: M.notes || [], areas: [["all", "Everything"], ["rides", "WMF rides"], ["rides-auh", "Abu Dhabi rides"], ["rides-dxb", "Dubai rides"], ["community", "Members & activations"], ["social", "Social media"], ["corporate", "Corporate programme"]],
+      start: M.D.start, end: M.D.end, back: pn ? pn.back : "", canEdit: !!(pn && pn.canEdit), label: M.per.label })}</div>` : ""}
     <div class="grid">
-      ${ridesSection(M)}
+      ${ridesSection(M, pn)}
       ${activationsSection(M, ed)}
       ${corp}
       ${require("./socialinsights").insightsHtml(M.si)}
@@ -468,7 +476,8 @@ module.exports = function management(app, { need, page, setFlash, actor, user, w
     }).join("");
     res.send(page(req, "Management report", `
       ${dashboard(M, { nav: periodNav(per, "/report/management"), pdf: `<button class="btn" data-print>One-page PDF</button>`, pptxHref: `/report/management.pptx?${qs(per)}`,
-        edit: canEdit ? await editOf(req, per, { view: "/report/management", post: "/report/marketing", excelHref: `/report/marketing.xlsx?${qs(per)}` }) : null, corpHref: `/corporate/management?${qs(per)}` })}
+        edit: canEdit ? await editOf(req, per, { view: "/report/management", post: "/report/marketing", excelHref: `/report/marketing.xlsx?${qs(per)}` }) : null, corpHref: `/corporate/management?${qs(per)}`,
+        notes: { canEdit, back: `/report/management?${qs(per)}` } })}
       ${canEdit ? `<section class="card noprint"><h2>For the team</h2>
         ${wordsEditor(M, per, { action: "/report/management/notes", back: `/report/management?${qs(per)}`, open: req.query.edit })}
         <details ${links.length ? "" : "open"} style="margin-top:10px"><summary><b>Share with management</b> <span class="muted">(a view-only link to this dashboard, always up to date)</span></summary>
