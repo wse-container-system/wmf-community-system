@@ -1618,6 +1618,31 @@ test("cycling development hub", async (t) => {
     assert.equal(K.mobile, "0504445555"); assert.equal(K.emergency_contact_name, "Kin Two"); assert.equal(K.height_cm, 160);
     await pool.query("UPDATE corp_companies SET email_domain = NULL WHERE code = 'AURORA'");
   });
+  await t.test("Bike shop link: full rental list with timing, totals per size and type, kept live", async () => {
+    const C = require("../src/corpdata"), today = R.todayLocal();
+    const nmdc = (await pool.query("SELECT * FROM corp_companies WHERE code = 'NMDC'")).rows[0];
+    const ride = (await require("../src/corpsignup").ridesFor(nmdc, today, E.helpers.addDays(today, 56))).find((x) => !x.cancelled && x.slots.length === 2);
+    const ppl = await tx(async (c) => Promise.all([["Shop Alpha", "Hybrid", "S", 158, ride.slots[0]], ["Shop Beta", "Hybrid", "s", 160, ride.slots[1]], ["Shop Gamma", "Road", "M", 170, ride.slots[1]], ["Shop Delta", null, null, 165, ride.slots[0]]].map(async ([n, t, z, cm, sl], i) => {
+      const p = await C.createParticipant(c, { company: "NMDC", full_name: n, email: `shop${i}@nmdc.example` }, "test", "test");
+      await c.query("UPDATE corp_participants SET bike_type = $2, bike_size = $3, height_cm = $4 WHERE id = $1", [p.id, t, z, cm]);
+      await c.query("INSERT INTO corp_signups (company, ride_key, ride_date, participant_id, rent, status, slot) VALUES ('NMDC', $1, $2, $3, true, 'Coming', $4) ON CONFLICT (ride_key, participant_id) DO UPDATE SET rent = true, status = 'Coming', slot = $4", [ride.key, ride.date, p.id, sl]);
+      return p;
+    })));
+    const staff = ok200(await admin(`/corporate/signups/NMDC/${encodeURIComponent(ride.key)}`), "ride page").text;
+    const shopUrl = /href="(\/shop\/[^"]+)"[^>]*>[^<]*live link/.exec(staff)[1];
+    const anon = client(), sp = ok200(await anon(shopUrl), "shop link, no sign-in").text;
+    assert.match(sp, /data-live="\/shop\//); assert.match(sp, /\/shoplive\.js/, "refreshes itself");
+    const card = sp.slice(sp.indexOf(`NMDC · `));
+    assert.match(card, /Shop Alpha<\/td><td[^>]*>NMDC-\d+<\/td><td[^>]*>6–7 PM<\/td>/, "timing per rider");
+    assert.match(card, /<span class="bk-chip"><b>S<\/b> 2<\/span>/, "sizes counted case-insensitively"); assert.match(card, /<span class="bk-chip"><b>Hybrid<\/b> 2<\/span>/);
+    assert.match(card, /2 × Hybrid <b>S<\/b>/); assert.match(card, /<b>Not set<\/b> 1/);
+    // a new rental sign-up shows on the next load (the page polls it)
+    const p5 = await tx((c) => C.createParticipant(c, { company: "NMDC", full_name: "Shop Late", email: "shop.late@nmdc.example" }, "test", "test"));
+    await pool.query("INSERT INTO corp_signups (company, ride_key, ride_date, participant_id, rent, status, slot) VALUES ('NMDC', $1, $2, $3, true, 'Coming', $4)", [ride.key, ride.date, p5.id, ride.slots[1]]);
+    assert.match(ok200(await anon(shopUrl), "again").text, /Shop Late/);
+    assert.equal((await anon("/shop/wrong-token")).status, 404);
+    await pool.query("DELETE FROM corp_participants WHERE id = ANY($1)", [[...ppl, p5].map((p) => p.id)]);
+  });
   await t.test("Participant list and profile show the mobile and emergency contact; staff can edit them by hand", async () => {
     const F = (await pool.query("SELECT * FROM corp_participants WHERE email = 'form.one@aurora.example'")).rows[0];
     const list = ok200(await admin("/corporate/participants?company=AURORA&q=Form%20One"), "list").text;
