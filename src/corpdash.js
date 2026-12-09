@@ -101,7 +101,7 @@ const upList = (up, today, named, tag = () => "") => up.length ? `<ul class="lm-
   ${x.cancelled ? '<span class="status-chip st-Cancelled">Cancelled</span>' : tag(x)}</li>`).join("")}</ul>` : '<p class="muted">Nothing planned in the next three weeks.</p>';
 
 // ------------------------------------------------------------------ sections
-function overviewTab({ co, se, D, today, named, up, extra = "", tagUp }) {
+function overviewTab({ co, se, D, today, named, up, extra = "", tagUp, PN }) {
   const k = D.k, st = seasonState(se, today);
   const tiles = `<div class="tiles lm-tiles cd-tiles">
     <div class="tile big"><span class="lbl">On the season list</span><span class="val">${nf(k.list)}</span><span class="note">${k.list ? `${nf(k.came)} came at least once` : "Nobody yet"}</span></div>
@@ -119,8 +119,8 @@ function overviewTab({ co, se, D, today, named, up, extra = "", tagUp }) {
   const perSession = D.held.length <= 18;
   const color = co.color || "var(--s1)";
   const trend = perSession
-    ? columns({ categories: D.held.map((s) => s.d), short: (c) => dd(c), label: "Attendance at each session", series: [{ name: "Attendance", color, values: D.held.map((s) => s.attendance) }] })
-    : columns({ categories: D.monthly.map((m) => m.m), short: (m) => MON[+m.slice(5) - 1], label: "Attendance by month", series: [{ name: "Attendance", color, values: D.monthly.map((m) => m.attendance) }] });
+    ? columns({ categories: D.held.map((s) => s.d), marks: PN && PN.marks(D.held.map((s) => s.d)), short: (c) => dd(c), label: "Attendance at each session", series: [{ name: "Attendance", color, values: D.held.map((s) => s.attendance) }] })
+    : columns({ categories: D.monthly.map((m) => m.m), marks: PN && PN.marks(D.monthly.map((m) => m.m)), short: (m) => MON[+m.slice(5) - 1], label: "Attendance by month", series: [{ name: "Attendance", color, values: D.monthly.map((m) => m.attendance) }] });
   const monthly = D.monthly.length ? columns({ categories: D.monthly.map((m) => m.m), short: (m) => MON[+m.slice(5) - 1] + " ’" + m.slice(2, 4), label: "People each month",
     series: [{ name: "First time this season", color: `color-mix(in srgb, ${color} 38%, var(--surface))`, values: D.monthly.map((m) => m.fresh) }, { name: "Came again", color, values: D.monthly.map((m) => m.again) }] }) : "";
   const regular = named ? D.came.slice().sort((a, b) => b.dates.length - a.dates.length || a.full_name.localeCompare(b.full_name)).slice(0, 6) : [];
@@ -128,7 +128,7 @@ function overviewTab({ co, se, D, today, named, up, extra = "", tagUp }) {
   const nameRow = (p, right) => `<li><a href="/corporate/participants/${encodeURIComponent(p.pid)}">${h(p.full_name)}</a><span>${right}</span></li>`;
   return `${tiles}
     <div class="grid" style="margin-top:14px">
-      <section class="card c8"><h2>${perSession ? "Attendance at each session" : "Attendance by month"}</h2><p class="lead">${h(se ? se.name : "Whole programme")}${D.to < D.end ? ", so far" : ""}.</p>${trend}</section>
+      <section class="card c8"><h2>${perSession ? "Attendance at each session" : "Attendance by month"}${PN ? PN.why() : ""}</h2><p class="lead">${h(se ? se.name : "Whole programme")}${D.to < D.end ? ", so far" : ""}.</p>${trend}</section>
       <section class="card c4 cd-ringcard"><h2>Participation</h2><p class="lead">Share of the season list who came to at least one session.</p>
         <div class="cd-ringrow">${ring(D.k.participation, { label: "Participation", color })}<div><b>${nf(k.came)}</b> of ${nf(k.list)}<br><span class="muted">came at least once</span></div></div>
         <h3 class="lm-h3">How often people came</h3>${hbars(D.freq, { color })}</section>
@@ -136,6 +136,7 @@ function overviewTab({ co, se, D, today, named, up, extra = "", tagUp }) {
       ${st.key === "end" ? "" : `<section class="card c5"><h2>Coming up</h2>${upList(up, today, named, tagUp)}</section>`}
       ${named ? `<section class="card c6"><h2>Most regular</h2><ul class="cd-names">${regular.map((p, i) => nameRow(p, `${i === 0 && p.dates.length > 1 ? require("./theme").badge("yellow", { label: false, tip: "Yellow jersey: most sessions" }) + " " : ""}${nf(p.dates.length)} sessions`)).join("") || '<li class="muted">Nobody yet.</li>'}</ul></section>
       <section class="card c6"><h2>Follow up</h2><p class="lead">Came twice or more, nothing in the last 45 days.</p><ul class="cd-names">${lapsed.map((p) => nameRow(p, `last ${dd(p.dates[p.dates.length - 1])}`)).join("") || '<li class="muted">Nobody to follow up.</li>'}</ul></section>` : ""}
+      ${PN && (PN.notes.length || named) ? PN.panel : ""}
     </div>${extra}`;
 }
 
@@ -221,7 +222,9 @@ async function companyDashboard(req, { co, list, u, query, extraTabs = [], extra
     // extras (L'imad levels and ride groups) belong to the season people sign up for now
     const open = await C.openSeason(pool, co.code, today);
     const showExtra = extraOverview && (!se || !open || open.id === se.id);
-    body = overviewTab({ ...ctx, up: st.key === "end" ? [] : await upcoming(co, from, 21, 5, se ? se.end : null), extra: showExtra ? await extraOverview(ctx) : "", tagUp });
+    // what affected the numbers: notes for this partner, the corporate programme, or everything
+    const PN = D.held.length ? await require("./perfnotes").forPage(req, { areas: [[`corp-${co.code}`, co.name], ["corporate", "Corporate programme"], ["all", "Everything"]], start: D.start, end: D.to, canEdit: named, label: se ? se.name : "the programme" }) : null;
+    body = overviewTab({ ...ctx, PN, up: st.key === "end" ? [] : await upcoming(co, from, 21, 5, se ? se.end : null), extra: showExtra ? await extraOverview(ctx) : "", tagUp });
   }
   else if (tab === "attendance") {
     let todayBox = "";

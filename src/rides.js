@@ -101,18 +101,28 @@ module.exports = function rides(app, { need, page, setFlash, actor, wrap, checkI
     }
     // cancelled rides with nobody checked in get a line of their own
     for (const c of canc.values()) if (!c.used && c.d >= from && c.d <= today && c.city === "Abu Dhabi") sessions.set("c|" + c.d + c.series, { date: c.d, key: c.activity_id || "S:" + c.series, ride: c.series, people: new Set(), recs: [], cancel: c, missing: 0 });
-    const list = [...sessions.values()].sort((a, b) => b.date.localeCompare(a.date) || a.ride.localeCompare(b.ride));
+    // rides added with the number of riders only (by the team, or sent by a ride lead): no names, just the count
+    const counted = (await pool.query(`SELECT id, ride_date::text AS d, ride_type, title, city, participants FROM lead_rides WHERE ride_date BETWEEN $1 AND $2`, [from, today])).rows
+      .map((l) => ({ date: l.d, ride: l.title || l.ride_type + (l.ride_type === "Special ride" ? "" : " Ride"), city: l.city, n: l.participants, lid: l.id, manual: l.ride_type === "Manual" }));
+    const slotName = (slot) => (coreAll.find((x) => x.activity_id === slot) || {}).name;
+    for (let i = empty.length - 1; i >= 0; i--) {
+      const e = empty[i], names = [e.title, slotName(e.slot), R.weekdayOf(e.date) + " Ride"].filter(Boolean).map((x) => x.toLowerCase());
+      if (counted.some((c) => c.date === e.date && names.includes(c.ride.toLowerCase()))) empty.splice(i, 1);
+    }
+    const list = [...sessions.values(), ...counted].sort((a, b) => b.date.localeCompare(a.date) || a.ride.localeCompare(b.ride));
     res.send(page(req, "Attendance per ride", `
       <section class="card"><div class="card-head"><div><h2>Attendance per ride</h2>
-        <p class="lead">Every ride with the people checked in. “Usual riders not checked in” counts people who came to the same ride at least twice in the ${REGULAR_WEEKS} weeks before but have no check-in that day. Open the ride to check whether you missed scanning them.</p></div>
+        <p class="lead">Every ride with the people checked in, and rides added with the number of riders only. “Usual riders not checked in” counts people who came to the same ride at least twice in the ${REGULAR_WEEKS} weeks before but have no check-in that day. Open the ride to check whether you missed scanning them.</p></div>
         <form method="get" class="toolbar"><a class="btn primary" href="/wmf/rides/new?back=${encodeURIComponent("/rides?days=" + days)}">+ Add a ride</a><a class="btn" href="${RC.cancelHref({ back: "/rides?days=" + days })}">Ride cancelled</a><select class="inp" name="days" style="width:auto">${[30, 60, 90, 180].map((d) => `<option value="${d}" ${d === days ? "selected" : ""}>Last ${d} days</option>`).join("")}</select><button class="btn">Show</button></form></div>
       ${empty.length ? `<div class="alert warn" style="margin-bottom:12px"><span class="ic">!</span><span><b>${empty.length} ride${empty.length > 1 ? "s" : ""} on the calendar with no check-ins.</b> Was the ride cancelled, or were people not scanned?</span></div>
         <ul class="log rc-empty">${empty.slice(0, 8).map((e) => `<li><span><b>${fmtDate(e.date)}</b> ${h(e.title)}</span><span class="toolbar" style="margin:0"><a class="btn tblbtn" href="/rides/${e.date}/${encodeURIComponent(e.slot)}">Check people in</a><a class="btn tblbtn" href="${RC.cancelHref({ d: e.date, activity: e.slot, back: "/rides?days=" + days })}">It was cancelled</a></span></li>`).join("")}</ul>` : ""}
-      <div class="tw"><table><thead><tr><th>Date</th><th>Ride</th><th class="n">Checked in</th><th class="n">Usual riders not checked in</th><th></th></tr></thead><tbody>
-      ${list.map((s) => s.cancel && !s.people.size ? `<tr class="rc-row"><td>${fmtDate(s.date)} <span class="muted">${R.weekdayOf(s.date).slice(0, 3)}</span></td><td>${h(s.ride)}</td><td colspan="2">${RC.chip(s.cancel)}</td>
+      <div class="tw"><table><thead><tr><th>Date</th><th>Ride</th><th class="n">Riders</th><th class="n">Usual riders not checked in</th><th></th></tr></thead><tbody>
+      ${list.map((s) => s.lid ? `<tr><td>${fmtDate(s.date)} <span class="muted">${R.weekdayOf(s.date).slice(0, 3)}</span></td><td>${h(s.ride)}${s.city === "Dubai" ? ' <span class="muted">· Dubai</span>' : ""} <span class="badge" title="Added with the number of riders only, so there are no names to check">${s.manual ? "Number of riders" : "Sent by the ride lead"}</span></td>
+        <td class="n"><b>${s.n}</b></td><td class="n"><span class="muted">—</span></td><td style="white-space:nowrap"><a class="btn tblbtn" href="/wmf/rides/ride?${h(new URLSearchParams({ src: "l", id: s.lid, series: s.ride, city: s.city, back: `/rides?days=${days}` }).toString())}">Edit / delete</a></td></tr>`
+        : s.cancel && !s.people.size ? `<tr class="rc-row"><td>${fmtDate(s.date)} <span class="muted">${R.weekdayOf(s.date).slice(0, 3)}</span></td><td>${h(s.ride)}</td><td colspan="2">${RC.chip(s.cancel)}</td>
         <td style="white-space:nowrap">${RC.uncancelBtn(s.cancel, "/rides?days=" + days)}</td></tr>` : `<tr${s.cancel ? ' class="rc-row"' : ""}><td>${fmtDate(s.date)} <span class="muted">${R.weekdayOf(s.date).slice(0, 3)}</span></td><td>${h(s.ride)}${s.cancel ? ` ${RC.chip(s.cancel)}` : ""}</td><td class="n"><b>${s.people.size}</b>${s.cancel ? ' <span class="muted">not counted</span>' : ""}</td>
         <td class="n">${s.cancel ? '<span class="muted">—</span>' : s.missing ? `<span class="badge warn">${s.missing}</span>` : `<span class="muted">0</span>`}</td><td style="white-space:nowrap"><a class="btn tblbtn" href="/rides/${s.date}/${encodeURIComponent(s.key)}">Open</a>
-          <a class="btn tblbtn" href="/wmf/rides/ride?${h(new URLSearchParams({ src: "q", d: s.date, recs: s.recs.join(","), series: seriesOf(s), city: "Abu Dhabi", back: `/rides?days=${days}` }).toString())}">Edit / delete</a></td></tr>`).join("") || `<tr><td colspan="5" class="muted">No ride check-ins in this period.</td></tr>`}
+          <a class="btn tblbtn" href="/wmf/rides/ride?${h(new URLSearchParams({ src: "q", d: s.date, recs: s.recs.join(","), series: seriesOf(s), city: "Abu Dhabi", back: `/rides?days=${days}` }).toString())}">Edit / delete</a></td></tr>`).join("") || `<tr><td colspan="5" class="muted">No rides in this period.</td></tr>`}
       </tbody></table></div></section>`, { active: "/wmf/rides" }));
   }));
 
