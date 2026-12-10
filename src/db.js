@@ -365,6 +365,8 @@ CREATE TABLE IF NOT EXISTS corp_schedules (
 ALTER TABLE corp_schedules ADD COLUMN IF NOT EXISTS slots TEXT;
 ALTER TABLE corp_schedules ADD COLUMN IF NOT EXISTS map_url TEXT;
 ALTER TABLE corp_schedules ADD COLUMN IF NOT EXISTS rent_bikes BOOLEAN NOT NULL DEFAULT true;
+-- sign-up closes at this time on the ride day (Rona: 2 PM cut-off); '' = open until the ride
+ALTER TABLE corp_schedules ADD COLUMN IF NOT EXISTS signup_close TEXT; -- null = company default (NMDC 2 PM, others open)
 ALTER TABLE corp_ride_rental ADD COLUMN IF NOT EXISTS rent_on BOOLEAN;
 ALTER TABLE corp_participants ADD COLUMN IF NOT EXISTS saddle_cm NUMERIC(4,1);
 CREATE TABLE IF NOT EXISTS corp_attendance (

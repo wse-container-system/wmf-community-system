@@ -26,24 +26,27 @@ const whenTxt = (x) => (x.slots && x.slots.length ? x.slots.map(SL).join(" or ")
 const t12 = (t) => { if (!t) return ""; const [hh, mm] = String(t).split(":").map(Number); return `${hh % 12 || 12}${mm ? ":" + String(mm).padStart(2, "0") : ""} ${hh >= 12 ? "PM" : "AM"}`; };
 
 /** The company's rides (and other sessions) between two dates, each with a stable key. */
+// sign-up cut-off: NMDC closes at 2 PM on the ride day (Rona), others stay open; a regular session can set its own time
+const closeDefault = (code) => (code === "NMDC" ? "14:00" : "");
 async function ridesFor(co, from, to) {
   const out = [];
   for (const o of await C.occurrences(pool, [co.code], from, to)) {
     const s = o.session;
     out.push({ key: `${o.date}_sc${o.sc.id}`, date: o.date, title: C.schedName(o.sc, co), time: (s && s.start_time) || o.sc.start_time || "", where: (s && s.location) || o.sc.location || "",
       mapUrl: !(s && s.location) || s.location === o.sc.location ? o.sc.map_url || "" : "",
-      cancelled: !!(s && s.status === "Cancelled"), reason: (s && s.status === "Cancelled" && s.remarks) || "", kind: o.sc.kind, slots: C.parseSlots(o.sc.slots), bikesDefault: o.sc.rent_bikes !== false });
+      cancelled: !!(s && s.status === "Cancelled"), reason: (s && s.status === "Cancelled" && s.remarks) || "", kind: o.sc.kind, slots: C.parseSlots(o.sc.slots), bikesDefault: o.sc.rent_bikes !== false, close: o.sc.signup_close == null ? closeDefault(co.code) : o.sc.signup_close });
   }
   const seen = new Set(out.map((x) => x.date + "|" + x.title));
   const extra = (await pool.query("SELECT * FROM corp_sessions WHERE company = $1 AND session_date BETWEEN $2 AND $3 ORDER BY session_date, start_time NULLS LAST", [co.code, from, to])).rows;
   for (const s of extra) {
     const title = C.sessionName(s, co);
     if (seen.has(s.session_date + "|" + title) || out.some((x) => x.date === s.session_date && x.kind === s.kind)) continue;
-    out.push({ key: `${s.session_date}_s${s.id}`, date: s.session_date, title, time: s.start_time || "", where: s.location || "", cancelled: s.status === "Cancelled", reason: (s.status === "Cancelled" && s.remarks) || "", kind: s.kind, slots: [], mapUrl: "" });
+    out.push({ key: `${s.session_date}_s${s.id}`, date: s.session_date, title, time: s.start_time || "", where: s.location || "", cancelled: s.status === "Cancelled", reason: (s.status === "Cancelled" && s.remarks) || "", kind: s.kind, slots: [], mapUrl: "", close: closeDefault(co.code) });
   }
   // rental bikes on/off: the regular session's setting, unless that one date was switched (corp_ride_rental.rent_on)
   const ov = new Map((await pool.query("SELECT ride_key, rent_on FROM corp_ride_rental WHERE company = $1 AND ride_date BETWEEN $2 AND $3 AND rent_on IS NOT NULL", [co.code, from, to])).rows.map((r) => [r.ride_key, r.rent_on]));
-  for (const x of out) x.bikes = ov.has(x.key) ? ov.get(x.key) : x.bikesDefault !== false;
+  const now = R.nowLocal().slice(0, 16);
+  for (const x of out) { x.bikes = ov.has(x.key) ? ov.get(x.key) : x.bikesDefault !== false; x.closesAt = /^\d{2}:\d{2}$/.test(x.close || "") ? `${x.date}T${x.close}` : null; x.closed = !!(x.closesAt && now >= x.closesAt); }
   return out.sort((a, b) => a.date.localeCompare(b.date) || String(a.time).localeCompare(String(b.time)));
 }
 async function rideByKey(co, key) {
@@ -125,7 +128,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     const sunday = addDays(today, (7 - new Date(today + "T12:00:00Z").getUTCDay()) % 7);
     let week = rides.filter((x) => x.date >= today && x.date <= sunday); if (!week.length) week = rides.filter((x) => x.date >= today && !x.cancelled).slice(0, 1);
     const list = week.map((x) => { const c = cnt[x.key] || {};
-      return `<a class="rs-ride${sel && sel.key === x.key ? " sel" : ""}${x.cancelled ? " off" : ""}" href="${base}?k=${encodeURIComponent(x.key)}#signup"><b>${h(dayLabel(x.date))}${whenTxt(x) ? " · " + h(whenTxt(x)) : ""}</b><span>${h(x.title)}${x.where ? " · " + h(x.where) : ""}</span><span class="${x.cancelled ? "rs-no" : "muted"}">${x.cancelled ? `No ride${x.reason ? " · " + h(x.reason) : ""}` : x.slots.length ? x.slots.map((sl) => `${nf((c.bySlot || {})[sl] || 0)} at ${h(SL(sl))}`).join(" · ") : `${nf(c.n || 0)} coming`}</span></a>`; }).join("")
+      return `<a class="rs-ride${sel && sel.key === x.key ? " sel" : ""}${x.cancelled ? " off" : ""}" href="${base}?k=${encodeURIComponent(x.key)}#signup"><b>${h(dayLabel(x.date))}${whenTxt(x) ? " · " + h(whenTxt(x)) : ""}</b><span>${h(x.title)}${x.where ? " · " + h(x.where) : ""}</span><span class="${x.cancelled || x.closed ? "rs-no" : "muted"}">${x.cancelled ? `No ride${x.reason ? " · " + h(x.reason) : ""}` : x.closed ? "Sign-up closed" : x.slots.length ? x.slots.map((sl) => `${nf((c.bySlot || {})[sl] || 0)} at ${h(SL(sl))}`).join(" · ") : `${nf(c.n || 0)} coming`}</span></a>`; }).join("")
       || '<p class="muted">No rides planned yet.</p>';
     // the chosen ride: sign-up form, or "you're in"
     let panel = "";
@@ -151,8 +154,8 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
         panel = `<div class="rs-noride"><span class="rs-nr-tag">No ride</span><h2>${h(dayLabel(sel.date))}</h2><p class="lead">There's no ride on this day${sel.reason ? `: ${h(sel.reason)}` : ""}. Sign-up is closed.</p>
           ${nx ? `<a class="btn primary" href="${base}?k=${encodeURIComponent(nx.key)}#signup">Next ride: ${h(dayLabel(nx.date))} →</a>` : ""}</div>`; }
       else if (mine) {
-        panel = `${err ? `<div class="flash err" role="alert">${h(err)}</div>` : ""}<h2>You're in, ${h(String(mine.full_name).split(" ")[0])}!</h2><p class="lead">${h(dayLabel(sel.date))}${sel.slots.length ? (mine.slot && sel.slots.includes(mine.slot) ? " · <b>" + h(SL(mine.slot)) + "</b>" : "") : sel.time ? " · " + h(t12(sel.time)) : ""}</p>${meetBox(sel)}${slotSwitch}
-          ${!sel.bikes ? "" : mine.rent && viaLink ? `${bookBox}<form method="post" action="${base}/signup" style="margin:8px 0 10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}">${keepSlot}<input type="hidden" name="rent" value="0"><button class="btn tblbtn">I'll bring my own bike instead</button></form>`
+        panel = `${err ? `<div class="flash err" role="alert">${h(err)}</div>` : ""}<h2>You're in, ${h(String(mine.full_name).split(" ")[0])}!</h2><p class="lead">${h(dayLabel(sel.date))}${sel.slots.length ? (mine.slot && sel.slots.includes(mine.slot) ? " · <b>" + h(SL(mine.slot)) + "</b>" : "") : sel.time ? " · " + h(t12(sel.time)) : ""}</p>${meetBox(sel)}${sel.closed ? "" : slotSwitch}
+          ${!sel.bikes ? "" : sel.closed ? (mine.rent ? `<p class="rs-ref">Rental bike booked${mine.ref ? ` · ref <b>${h(mine.ref)}</b>` : ""}</p>` : "<p>Riding your own bike.</p>") : mine.rent && viaLink ? `${bookBox}<form method="post" action="${base}/signup" style="margin:8px 0 10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}">${keepSlot}<input type="hidden" name="rent" value="0"><button class="btn tblbtn">I'll bring my own bike instead</button></form>`
           : !mine.rent && viaLink ? `<p>Riding your own bike.</p><form method="post" action="${base}/signup" style="margin:0 0 10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}">${keepSlot}<input type="hidden" name="rent" value="1"><button class="btn">I need a rental bike</button></form>`
           : mine.rent ? `<p class="rs-ref">Rental bike booked · ref <b>${h(mine.ref)}</b></p>
             <form method="post" action="${base}/signup" style="margin:0 0 10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}">${keepSlot}<input type="hidden" name="rent" value="0"><button class="btn tblbtn">Switch to my own bike</button></form>`
@@ -165,6 +168,9 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
           ${C.needsHeight(me) ? `<form class="form ht-once" method="post" action="${base}/height"><input type="hidden" name="k" value="${h(sel.key)}">${C.heightField({ h, url: "", show: true })}<button class="btn">Save my height</button></form>` : ""}
           <p class="hint">Bring your personal QR code: <a href="${h(C.cqPath(me.pid))}">open my QR code</a>.</p>
           <form class="rs-cancel" method="post" action="${base}/cancel"><input type="hidden" name="k" value="${h(sel.key)}"><button class="btn" data-confirm="Cancel your place${mine.rent ? " and your rental bike" : ""}?">Can't make it? Cancel my place</button></form>${whoList}`;
+      } else if (sel.closed) { const nx = rides.find((x) => x.date > sel.date && !x.cancelled && !x.closed);
+        panel = `${err ? `<div class="flash err" role="alert">${h(err)}</div>` : ""}<div class="rs-noride rs-closed"><span class="rs-nr-tag">Sign-up closed</span><h2>${h(dayLabel(sel.date))}</h2><p class="lead">Sign-up for this ride closed at ${h(t12(sel.close))}.</p>
+          ${nx ? `<a class="btn primary" href="${base}?k=${encodeURIComponent(nx.key)}#signup">Next ride: ${h(dayLabel(nx.date))} →</a>` : ""}</div>${whoList}`;
       } else {
         panel = `<h2>Sign up · ${h(dayLabel(sel.date))}</h2><p class="lead">${h(sel.title)}${whenTxt(sel) ? " · " + h(whenTxt(sel)) : ""}</p>${meetBox(sel)}
           ${err ? `<div class="flash err" role="alert">${h(err)}</div>` : ""}
@@ -184,7 +190,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
               <label class="check"><input type="radio" name="rent" value="0" ${v.rent === "1" ? "" : "checked"}> <span>I'll bring my own bike</span></label>
               <label class="check"><input type="radio" name="rent" value="1" ${v.rent === "1" ? "checked" : ""}> <span>Rent a bike${rt && rt.price ? ` (AED ${nf(+rt.price)})` : ""}</span></label>${rentLine}</fieldset>`
               : `<p class="hint">Booking for rental bikes has closed.</p>`}
-            <button class="btn primary big">I'm coming</button></form>${whoList}`;
+            <button class="btn primary big">I'm coming</button>${sel.closesAt ? `<p class="hint rs-cut">Sign-up closes at ${h(t12(sel.close))} on the ride day.</p>` : ""}</form>${whoList}`;
       }
     }
     const shareMsg = `${co.name} cycling: sign up for our rides here ${req.protocol}://${req.get("host")}${base}`;
@@ -201,7 +207,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     const co = await companyByToken(req.params.token);
     if (!co) return res.status(404).send(page(req, "Ride sign-up", `<section class="card"><h2>This link doesn't work</h2><p class="lead">Ask the programme team for the new link.</p></section>`, { wide: false }));
     let key = R.clean(req.query.k);
-    if (!key) { const t = R.todayLocal(), next = (await ridesFor(co, t, addDays(t, AHEAD))).find((x) => !x.cancelled); if (next && !req.query.m) key = next.key; }
+    if (!key) { const t = R.todayLocal(), next = (await ridesFor(co, t, addDays(t, AHEAD))).find((x) => !x.cancelled && !x.closed); if (next && !req.query.m) key = next.key; }
     await publicPage(req, res, co, { key, done: req.query.done === "1" ? `You're signed up. See you on the ride!${req.query.mail === "1" ? " A confirmation is on its way to your email." : ""}` : req.query.done === "0" ? "Your place is cancelled." : req.query.sd === "1" ? "Saddle height saved. It's kept for your next rides." : "" });
   }));
   app.get("/ride/:token/forget", wrap(async (req, res) => {
@@ -214,6 +220,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     const co = await companyByToken(req.params.token); if (!co) return res.status(404).send("Not found");
     const b = req.body || {}, key = R.clean(b.k), ride = await rideByKey(co, key), today = R.todayLocal();
     if (!ride || ride.cancelled || ride.date < today || ride.date > addDays(today, AHEAD)) return publicPage(req, res, co, { key, err: "That ride isn't open for sign-up." });
+    if (ride.closed) return publicPage(req, res, co, { key, err: `Sign-up for this ride closed at ${t12(ride.close)}.` });
     const again = (err, askName, askHeight) => publicPage(req, res, co, { key, err, v: b, askName, askHeight });
     // who: remembered on this phone, an ID, or a work email; new people join with name and mobile
     const whoTxt = R.clean(b.who), pid = C.pidFromScan(whoTxt), mail = R.normEmail(whoTxt);
