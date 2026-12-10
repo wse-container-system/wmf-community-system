@@ -32,14 +32,14 @@ async function ridesFor(co, from, to) {
     const s = o.session;
     out.push({ key: `${o.date}_sc${o.sc.id}`, date: o.date, title: C.schedName(o.sc, co), time: (s && s.start_time) || o.sc.start_time || "", where: (s && s.location) || o.sc.location || "",
       mapUrl: !(s && s.location) || s.location === o.sc.location ? o.sc.map_url || "" : "",
-      cancelled: !!(s && s.status === "Cancelled"), kind: o.sc.kind, slots: C.parseSlots(o.sc.slots) });
+      cancelled: !!(s && s.status === "Cancelled"), reason: (s && s.status === "Cancelled" && s.remarks) || "", kind: o.sc.kind, slots: C.parseSlots(o.sc.slots) });
   }
   const seen = new Set(out.map((x) => x.date + "|" + x.title));
   const extra = (await pool.query("SELECT * FROM corp_sessions WHERE company = $1 AND session_date BETWEEN $2 AND $3 ORDER BY session_date, start_time NULLS LAST", [co.code, from, to])).rows;
   for (const s of extra) {
     const title = C.sessionName(s, co);
     if (seen.has(s.session_date + "|" + title) || out.some((x) => x.date === s.session_date && x.kind === s.kind)) continue;
-    out.push({ key: `${s.session_date}_s${s.id}`, date: s.session_date, title, time: s.start_time || "", where: s.location || "", cancelled: s.status === "Cancelled", kind: s.kind, slots: [], mapUrl: "" });
+    out.push({ key: `${s.session_date}_s${s.id}`, date: s.session_date, title, time: s.start_time || "", where: s.location || "", cancelled: s.status === "Cancelled", reason: (s.status === "Cancelled" && s.remarks) || "", kind: s.kind, slots: [], mapUrl: "" });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date) || String(a.time).localeCompare(String(b.time)));
 }
@@ -113,7 +113,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     let cells = ""; for (let i = 0; i < 42; i++) {
       const d = addDays(startG, i); if (i >= 35 && d.slice(0, 7) !== m) break;
       const list = byDay.get(d) || [], out = d.slice(0, 7) !== m;
-      cells += list.length && !out ? `<a class="rs-d on${sel && sel.date === d ? " sel" : ""}${list.every((x) => x.cancelled) ? " off" : ""}" href="${base}?k=${encodeURIComponent(list[0].key)}#signup">${+d.slice(8)}</a>`
+      cells += list.length && !out ? `<a class="rs-d on${sel && sel.date === d ? " sel" : ""}${list.every((x) => x.cancelled) ? " off" : ""}" href="${base}?k=${encodeURIComponent(list[0].key)}#signup"${list.every((x) => x.cancelled) ? ' title="No ride"' : ""}>${+d.slice(8)}</a>`
         : `<span class="rs-d${out ? " out" : ""}${d < today ? " past" : ""}">${+d.slice(8)}</span>`;
     }
     const minM = today.slice(0, 7), maxM = addDays(today, AHEAD).slice(0, 7);
@@ -122,7 +122,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     const sunday = addDays(today, (7 - new Date(today + "T12:00:00Z").getUTCDay()) % 7);
     let week = rides.filter((x) => x.date >= today && x.date <= sunday); if (!week.length) week = rides.filter((x) => x.date >= today && !x.cancelled).slice(0, 1);
     const list = week.map((x) => { const c = cnt[x.key] || {};
-      return `<a class="rs-ride${sel && sel.key === x.key ? " sel" : ""}${x.cancelled ? " off" : ""}" href="${base}?k=${encodeURIComponent(x.key)}#signup"><b>${h(dayLabel(x.date))}${whenTxt(x) ? " · " + h(whenTxt(x)) : ""}</b><span>${h(x.title)}${x.where ? " · " + h(x.where) : ""}</span><span class="muted">${x.cancelled ? "Cancelled" : x.slots.length ? x.slots.map((sl) => `${nf((c.bySlot || {})[sl] || 0)} at ${h(SL(sl))}`).join(" · ") : `${nf(c.n || 0)} coming`}</span></a>`; }).join("")
+      return `<a class="rs-ride${sel && sel.key === x.key ? " sel" : ""}${x.cancelled ? " off" : ""}" href="${base}?k=${encodeURIComponent(x.key)}#signup"><b>${h(dayLabel(x.date))}${whenTxt(x) ? " · " + h(whenTxt(x)) : ""}</b><span>${h(x.title)}${x.where ? " · " + h(x.where) : ""}</span><span class="${x.cancelled ? "rs-no" : "muted"}">${x.cancelled ? `No ride${x.reason ? " · " + h(x.reason) : ""}` : x.slots.length ? x.slots.map((sl) => `${nf((c.bySlot || {})[sl] || 0)} at ${h(SL(sl))}`).join(" · ") : `${nf(c.n || 0)} coming`}</span></a>`; }).join("")
       || '<p class="muted">No rides planned yet.</p>';
     // the chosen ride: sign-up form, or "you're in"
     let panel = "";
@@ -144,7 +144,9 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
       const slotPick = sel.slots.length ? `<fieldset class="rs-bike rs-pick"><legend>Which timing?</legend>${sel.slots.map((sl, i) => { const n = who.filter((x) => x.slot === sl).length;
         return `<label class="check"><input type="radio" name="slot" value="${h(sl)}" required ${v.slot === sl || (!v.slot && sel.slots.length === 1 && i === 0) ? "checked" : ""}> <span>${h(SL(sl))}</span><span class="muted">${n ? `${n} coming` : ""}</span></label>`; }).join("")}</fieldset>` : "";
       const rentLine = rt && (rt.price || rt.closes_at) ? `<p class="hint" style="margin:0">${[rt.price ? `AED ${nf(+rt.price)}` : "", rt.closes_at ? `book by ${h(dayLabel(rt.closes_at.slice(0, 10)))} ${h(t12(rt.closes_at.slice(11, 16)))}` : ""].filter(Boolean).join(" · ")}</p>` : "";
-      if (sel.cancelled) panel = `<h2>${h(dayLabel(sel.date))}</h2><p class="lead">This session is cancelled.</p>`;
+      if (sel.cancelled) { const nx = rides.find((x) => x.date > sel.date && !x.cancelled);
+        panel = `<div class="rs-noride"><span class="rs-nr-tag">No ride</span><h2>${h(dayLabel(sel.date))}</h2><p class="lead">There's no ride on this day${sel.reason ? `: ${h(sel.reason)}` : ""}. Sign-up is closed.</p>
+          ${nx ? `<a class="btn primary" href="${base}?k=${encodeURIComponent(nx.key)}#signup">Next ride: ${h(dayLabel(nx.date))} →</a>` : ""}</div>`; }
       else if (mine) {
         panel = `<h2>You're in, ${h(String(mine.full_name).split(" ")[0])}!</h2><p class="lead">${h(dayLabel(sel.date))}${sel.slots.length ? (mine.slot && sel.slots.includes(mine.slot) ? " · <b>" + h(SL(mine.slot)) + "</b>" : "") : sel.time ? " · " + h(t12(sel.time)) : ""}</p>${meetBox(sel)}${slotSwitch}
           ${mine.rent && viaLink ? `${bookBox}<form method="post" action="${base}/signup" style="margin:8px 0 10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}">${keepSlot}<input type="hidden" name="rent" value="0"><button class="btn tblbtn">I'll bring my own bike instead</button></form>`
@@ -182,7 +184,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     res.set("Cache-Control", "no-store").send(page(req, `${co.name} rides`, `<section class="card rs-top"><div class="wc-eyebrow">${h(co.name)} cycling programme</div><h2 style="margin:4px 0 0">Ride sign-up</h2>
         <p class="lead" style="margin:4px 0 0">Pick a ride, tell us you're coming, and book a rental bike if you need one.</p></section>
       ${done ? `<div class="flash ok" role="status">${h(done)}</div>` : ""}
-      <div class="rs-grid"><section class="card"><div class="rs-cal">${nav}<div class="rs-dow">${["M", "T", "W", "T", "F", "S", "S"].map((x) => `<span>${x}</span>`).join("")}</div><div class="rs-days">${cells}</div></div>
+      <div class="rs-grid"><section class="card"><div class="rs-cal">${nav}<div class="rs-dow">${["M", "T", "W", "T", "F", "S", "S"].map((x) => `<span>${x}</span>`).join("")}</div><div class="rs-days">${cells}</div>${rides.some((x) => x.cancelled && x.date.startsWith(m)) ? '<p class="rs-leg"><span class="rs-d on off">8</span> No ride</p>' : ""}</div>
         <p class="hint" style="margin:12px 0 0">${week.length && week[0].date <= sunday ? "This week" : "Next ride"} · tap a date above for other rides</p><div class="rs-list" style="margin-top:6px">${list}</div></section>
       <section class="card" id="signup">${panel || '<p class="muted" style="margin:0">Tap a ride in the calendar to sign up.</p>'}</section></div>
       <p class="muted" style="text-align:center;font-size:12px">Cycling Development · <a href="https://wa.me/?text=${encodeURIComponent(shareMsg)}" target="_blank" rel="noopener">Share this page</a></p>`,

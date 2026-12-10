@@ -1070,19 +1070,37 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     const all = await C.schedules(pool, codes, { all: true });
     const occ = await C.occurrences(pool, codes, addDays(today, -21), addDays(today, 56));
     const counts = new Map((await pool.query("SELECT session_id, count(*)::int n FROM corp_attendance WHERE session_id = ANY($1) GROUP BY session_id", [occ.filter((o) => o.session).map((o) => o.session.id)])).rows.map((r) => [r.session_id, r.n]));
+    const blockedAll = (await pool.query("SELECT company, session_date AS d, remarks FROM corp_sessions WHERE company = ANY($1) AND status = 'Cancelled' AND session_date >= $2 ORDER BY session_date", [codes, today])).rows;
+    const DOW3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], dow = (d) => DOW3[new Date(d + "T12:00:00Z").getUTCDay()];
     const dateRow = (o, co) => {
       const s = o.session, past = o.date < today, n = s ? counts.get(s.id) || 0 : 0;
-      const status = s ? (s.status === "Cancelled" ? `Cancelled${s.remarks ? ": " + s.remarks : ""}` : `${s.status} · ${n || s.headcount || 0} attended`) : past ? "Nothing recorded" : o.date === today ? "Today · opens at the first scan" : "Planned";
+      const status = s ? (s.status === "Cancelled" ? `No ride${s.remarks ? ": " + s.remarks : ""}` : `${s.status} · ${n || s.headcount || 0} attended`) : past ? "Nothing recorded" : o.date === today ? "Today · opens at the first scan" : "Planned";
       const act = s && s.status === "Cancelled"
-        ? (n ? "" : `<form method="post" action="/corporate/schedule/${o.sc.id}/date" class="inline-form"><input type="hidden" name="date" value="${o.date}"><button class="btn tblbtn" name="action" value="restore">Undo cancel</button></form>`)
+        ? (n || past ? "" : `<form method="post" action="/corporate/schedule/${o.sc.id}/date" class="inline-form"><input type="hidden" name="date" value="${o.date}"><button class="btn tblbtn" name="action" value="restore">Unblock</button></form>`)
         : `${s ? `<a class="btn tblbtn" href="/corporate/session/${s.id}">Open</a>` : past || o.date === today ? `<form method="post" action="/corporate/sessions" class="inline-form"><input type="hidden" name="company" value="${h(co.code)}"><input type="hidden" name="session_date" value="${o.date}"><input type="hidden" name="kind" value="${h(o.sc.kind)}"><input type="hidden" name="title" value="${h(o.sc.title)}"><input type="hidden" name="status" value="Held"><button class="btn tblbtn">Record attendance</button></form>` : ""}
-           ${!s || !n ? `<form method="post" action="/corporate/schedule/${o.sc.id}/date" class="inline-form"><input type="hidden" name="date" value="${o.date}"><input class="inp" name="reason" placeholder="Reason (holiday, weather…)" maxlength="120" style="width:180px" aria-label="Reason"><button class="btn tblbtn danger" name="action" value="cancel">Cancel this date</button></form>` : ""}`;
-      return [fmtDate(o.date) + " " + ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(o.date + "T12:00:00Z").getUTCDay()], C.schedName(o.sc, co) + (o.sc.start_time ? " · " + o.sc.start_time : ""), raw(`<span class="status-chip st-${s ? s.status : past ? "Absent" : "Scheduled"}">${h(status)}</span>`), raw(act)];
+           ${(!s || !n) && !past ? `<form method="post" action="/corporate/schedule/${o.sc.id}/date" class="inline-form"><input type="hidden" name="date" value="${o.date}"><button class="btn tblbtn" name="action" value="cancel">Block</button></form>` : ""}`;
+      return [fmtDate(o.date) + " " + dow(o.date), C.schedName(o.sc, co) + (o.sc.start_time ? " · " + o.sc.start_time : ""), raw(`<span class="status-chip st-${s ? s.status : past ? "Absent" : "Scheduled"}">${h(status)}</span>`), raw(act)];
+    };
+    // "No-ride dates": block a date in one step (date + reason), and the dates already blocked as chips with Unblock
+    const blockBox = (co, dates) => {
+      const next = dates.filter((o) => o.date >= today && !(o.session && o.session.status === "Cancelled")).map((o) => o.date);
+      const blocked = [...new Map(blockedAll.filter((x) => x.company === co.code).map((x) => [x.d, x.remarks])).entries()];
+      const id = "nr-" + co.code;
+      return `<div class="nr-box"><h3>No-ride dates</h3>
+        <form class="nr-form" method="post" action="/corporate/noride"><input type="hidden" name="company" value="${h(co.code)}">
+          <label><span>Date</span><input class="inp" type="date" name="date" required min="${today}" list="${id}-d"></label>
+          <datalist id="${id}-d">${[...new Set(next)].slice(0, 12).map((d) => `<option value="${d}">${dow(d)} ${h(fmtDate(d))}</option>`).join("")}</datalist>
+          <label class="nr-why"><span>Reason <i class="muted">(optional, riders see it)</i></span><input class="inp" name="reason" maxlength="120" placeholder="e.g. Public holiday" list="nr-why"></label>
+          <button class="btn primary tblbtn">Block date</button></form>
+        ${blocked.length ? `<ul class="nr-list">${blocked.map(([d, why]) => `<li><span><b>${dow(d)} ${h(fmtDate(d))}</b>${why ? `<span class="muted"> · ${h(why)}</span>` : ""}</span>
+          <form method="post" action="/corporate/noride"><input type="hidden" name="company" value="${h(co.code)}"><input type="hidden" name="date" value="${d}"><button class="btn tblbtn" name="action" value="unblock">Unblock</button></form></li>`).join("")}</ul>`
+          : '<p class="muted nr-none">No dates blocked. Riders can sign up for every planned ride.</p>'}</div>`;
     };
     const cards = list.map((co) => {
       const mine = all.filter((x) => x.company === co.code), dates = occ.filter((o) => o.sc.company === co.code);
       return `<section class="card" id="${h(co.code)}"><h2>${coChip(co)}</h2>
         <p class="lead">${mine.filter((x) => x.active).map((x) => `<b>${h(C.schedName(x, co))}</b>: ${h(C.scheduleText(x))}`).join(" · ") || "No regular sessions yet."}</p>
+        ${mine.some((x) => x.active) ? blockBox(co, dates) : ""}
         ${mine.map((x) => schedRow(x, co, `/corporate/schedule/${x.id}`)).join("")}
         <details style="margin-top:8px"><summary><b>Add a regular session</b></summary>${schedRow({ kind: C.RIDE, title: "", week: 0, weekday: 4, start_time: "", location: co.location || "", starts: today, ends: "", active: true }, co, `/corporate/schedule?company=${encodeURIComponent(co.code)}`)}</details>
         <h3 style="font-size:15px;margin-top:14px">Dates (last 3 weeks and next 8 weeks)</h3>
@@ -1090,8 +1108,9 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     });
     res.send(page(req, "Corporate schedule", `
       <section class="card"><h2>Regular sessions</h2><p class="lead">Set each company's regular sessions once: which day, which week of the month (every week, or e.g. the 1st Thursday), time and place.
-        On the day, the session appears on the scanner and the company link by itself, and opens at the first scan. Holiday or bad weather? <b>Cancel this date</b> below; the rest of the schedule stays the same.
+        On the day, the session appears on the scanner and the company link by itself, and opens at the first scan. Holiday or no ride that day? Use <b>No-ride dates</b> to block the date: the sign-up shows "No ride" and nobody can sign up; the rest of the schedule stays the same.
         "1st Thursday" means the first Thursday of the month (days 1–7), "2nd" days 8–14, and so on.</p></section>
+      <datalist id="nr-why">${["Public holiday", "Weather", "Event on the island", "Ramadan / Eid", "Venue closed"].map((x) => `<option value="${x}">`).join("")}</datalist>
       ${cards.join("")}`, { active: "/corporate/schedule" }));
   }));
   async function schedAllowed(req, id) {
@@ -1121,22 +1140,48 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     }
     res.redirect("/corporate/schedule#" + x.company);
   }));
+  /**
+   * Block a date (no ride) or put it back on, for every regular session of the company on that day. A blocked date is a
+   * cancelled session with the reason; sign-ups on it are kept (they come back if the date is unblocked). Undo-able.
+   */
+  async function setBlocked(req, co, d, block, reason) {
+    const occ = (await C.occurrences(pool, [co.code], d, d)).filter((o) => o.sc.active !== false);
+    if (!occ.length) return { err: `Nothing is planned for ${co.name} on ${fmtDate(d)}.` };
+    let busy = 0, coming = 0;
+    const undo = await tx(async (c) => {
+      const ops = await U.watch(c, [["corp_sessions", "company = $1 AND session_date = $2", [co.code, d]]]);
+      for (const o of occ) {
+        const s = (await c.query("SELECT * FROM corp_sessions WHERE company = $1 AND session_date = $2 AND kind = $3 AND title = $4", [co.code, d, o.sc.kind, o.sc.title || ""])).rows[0];
+        const n = s ? Number((await c.query("SELECT count(*) n FROM corp_attendance WHERE session_id = $1", [s.id])).rows[0].n) : 0;
+        if (n) { busy++; continue; } // people already checked in: leave it alone
+        if (block) {
+          const x = s || await C.ensureSession(c, { company: co.code, date: d, kind: o.sc.kind, title: o.sc.title, status: "Cancelled", by: actor(req) });
+          await c.query("UPDATE corp_sessions SET status = 'Cancelled', remarks = $2 WHERE id = $1", [x.id, R.clean(reason).slice(0, 120) || null]);
+        } else if (s && s.status === "Cancelled") await c.query("DELETE FROM corp_sessions WHERE id = $1", [s.id]);
+      }
+      coming = Number((await c.query("SELECT count(*) n FROM corp_signups WHERE company = $1 AND ride_key LIKE $2 AND status = 'Coming'", [co.code, d + "\\_%"])).rows[0].n);
+      await audit(c, actor(req), block ? "corp.schedule.block" : "corp.schedule.unblock", "corp_company", co.code, null, { date: d, reason: R.clean(reason) || null });
+      return U.save(c, actor(req), `${block ? "Blocked" : "Unblocked"} ${co.name} ${fmtDate(d)}`, ops);
+    });
+    if (busy && busy === occ.length) return { err: `${fmtDate(d)} already has check-ins, so it can't be blocked.` };
+    const day = `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(d + "T12:00:00Z").getUTCDay()]} ${fmtDate(d)}`;
+    return { undo, msg: block ? `${day} blocked: no ride. The sign-up shows "No ride" and nobody can sign up.${coming ? ` ${coming} ${coming === 1 ? "person had" : "people had"} already signed up; they'll see "No ride" on the link.` : ""}`
+      : `${day} is back on. Sign-up is open again${coming ? ` and the ${coming} earlier ${coming === 1 ? "sign-up is" : "sign-ups are"} back` : ""}.` };
+  }
+  app.post("/corporate/noride", S, wrap(async (req, res) => {
+    const b = req.body || {}, co = (await C.companiesFor(user(req))).find((x) => x.code === b.company), d = b.date;
+    if (!co) return res.redirect("/corporate/schedule");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d || "") || d < R.todayLocal()) { setFlash(req, "err", "Pick today or a date ahead."); return res.redirect("/corporate/schedule#" + co.code); }
+    const r = await setBlocked(req, co, d, b.action !== "unblock", b.reason);
+    setFlash(req, r.err ? "err" : "ok", r.err || r.msg, r.undo);
+    res.redirect("/corporate/schedule#" + co.code);
+  }));
   app.post("/corporate/schedule/:id/date", S, wrap(async (req, res) => {
     const x = await schedAllowed(req, req.params.id), d = req.body.date;
     if (!x || !/^\d{4}-\d{2}-\d{2}$/.test(d || "")) return res.redirect("/corporate/schedule");
-    await tx(async (c) => {
-      if (req.body.action === "restore") {
-        const s = (await c.query("SELECT * FROM corp_sessions WHERE company = $1 AND session_date = $2 AND kind = $3 AND title = $4", [x.company, d, x.kind, x.title || ""])).rows[0];
-        const n = s ? Number((await c.query("SELECT count(*) n FROM corp_attendance WHERE session_id = $1", [s.id])).rows[0].n) : 0;
-        if (s && s.status === "Cancelled" && !n) await c.query("DELETE FROM corp_sessions WHERE id = $1", [s.id]);
-        await audit(c, actor(req), "corp.schedule.restore", "corp_schedule", String(x.id), null, { date: d });
-      } else {
-        const s = await C.ensureSession(c, { company: x.company, date: d, kind: x.kind, title: x.title, status: "Cancelled", by: actor(req) });
-        await c.query("UPDATE corp_sessions SET status = 'Cancelled', remarks = coalesce($2, remarks) WHERE id = $1", [s.id, R.clean(req.body.reason) || null]);
-        await audit(c, actor(req), "corp.schedule.cancel", "corp_schedule", String(x.id), null, { date: d, reason: R.clean(req.body.reason) });
-      }
-    });
-    setFlash(req, "ok", req.body.action === "restore" ? `${fmtDate(d)} is back on.` : `${fmtDate(d)} cancelled. It won't appear on the scanner, and reports count it as cancelled.`);
+    const co = (await C.companiesFor(user(req))).find((c) => c.code === x.company);
+    const r = await setBlocked(req, co, d, req.body.action !== "restore", req.body.reason);
+    setFlash(req, r.err ? "err" : "ok", r.err || r.msg, r.undo);
     res.redirect("/corporate/schedule#" + x.company);
   }));
 

@@ -117,7 +117,7 @@ async function view(list, q, { base, share = null }) {
   const who = ride ? await S().signups(co, ride.key) : [];
   const qs = (o) => base + "?" + new URLSearchParams(o);
   const coTabs = list.length > 1 ? `<nav class="wc-tabs" aria-label="Company">${list.map((x) => `<a href="${h(qs({ company: x.code }))}" ${x.code === co.code ? 'aria-current="page"' : ""}>${h(x.name)}</a>`).join("")}</nav>` : "";
-  const rideTabs = rides.length ? `<nav class="wc-rides" aria-label="Rides">${rides.slice(0, 12).map((x) => `<a href="${h(qs({ company: co.code, ride: x.key }))}" ${ride && x.key === ride.key ? 'aria-current="page"' : ""}><b>${h(DOW[new Date(x.date + "T12:00:00Z").getUTCDay()])} ${h(fmtDate(x.date).replace(/ \d{4}$/, ""))}</b><span>${x.cancelled ? "Cancelled" : `${nf((cnt[x.key] || {}).n || 0)} coming`}</span></a>`).join("")}</nav>` : "";
+  const rideTabs = rides.length ? `<nav class="wc-rides" aria-label="Rides">${rides.slice(0, 12).map((x) => `<a href="${h(qs({ company: co.code, ride: x.key }))}" ${ride && x.key === ride.key ? 'aria-current="page"' : ""}><b>${h(DOW[new Date(x.date + "T12:00:00Z").getUTCDay()])} ${h(fmtDate(x.date).replace(/ \d{4}$/, ""))}</b><span>${x.cancelled ? "No ride" : `${nf((cnt[x.key] || {}).n || 0)} coming`}</span></a>`).join("")}</nav>` : "";
   const noEm = who.filter((x) => !x.emergency_contact_name && !x.emergency_contact_phone).length;
   const tr = await tracking(co, ride);
   if (tr.live && share) tr.live = base + "/arrived?" + new URLSearchParams({ company: co.code, ride: ride.key });
@@ -126,7 +126,7 @@ async function view(list, q, { base, share = null }) {
         <p class="muted" style="margin:2px 0 0">${h(ride.title)}${whenTxt(ride) ? " · " + h(whenTxt(ride)) : ""}${ride.where ? " · " + h(ride.where) : ""}</p></div>
         <span class="wc-big"><b>${nf(who.length)}</b> coming</span></div>
         ${ride.slots.length ? `<div class="wc-sum" aria-label="Coming per timing">${ride.slots.map((sl) => `<span class="wc-chip"><b>${h(C.slotLabel(sl))}</b> (${nf(who.filter((x) => x.slot === sl).length)})</span>`).join("")}${who.some((x) => !ride.slots.includes(x.slot)) ? `<span class="wc-chip muted">Timing not chosen (${nf(who.filter((x) => !ride.slots.includes(x.slot)).length)})</span>` : ""}</div>` : ""}
-        ${ride.cancelled ? '<div class="alert warn"><span class="ic">!</span><span>This ride is marked cancelled.</span></div>' : ""}
+        ${ride.cancelled ? '<div class="alert warn"><span class="ic">!</span><span>No ride on this date (blocked on Corporate → Schedule).</span></div>' : ""}
         ${who.length && contacts ? `<p class="hint wc-hint" style="margin:0 0 10px">Tap a name for her mobile, email and emergency contact.${noEm && !share ? ` ${nf(noEm)} ${noEm === 1 ? "has" : "have"} no emergency contact on file.` : ""}</p>` : ""}
         ${cards(who, { slots: ride.slots, share, back: `/corporate/coming?${new URLSearchParams({ company: co.code, ride: ride.key })}`, ...tr })}
         ${share ? "" : `<div class="toolbar" style="margin:14px 0 0"><a class="btn" href="/corporate/signups/${encodeURIComponent(co.code)}/${encodeURIComponent(ride.key)}">Rental bikes &amp; manage</a><a class="btn ghost" href="/corporate/signups?company=${encodeURIComponent(co.code)}">Share the sign-up link</a></div>`}</section>`
