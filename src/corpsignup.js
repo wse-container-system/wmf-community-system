@@ -151,13 +151,17 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
         panel = `<div class="rs-noride"><span class="rs-nr-tag">No ride</span><h2>${h(dayLabel(sel.date))}</h2><p class="lead">There's no ride on this day${sel.reason ? `: ${h(sel.reason)}` : ""}. Sign-up is closed.</p>
           ${nx ? `<a class="btn primary" href="${base}?k=${encodeURIComponent(nx.key)}#signup">Next ride: ${h(dayLabel(nx.date))} →</a>` : ""}</div>`; }
       else if (mine) {
-        panel = `<h2>You're in, ${h(String(mine.full_name).split(" ")[0])}!</h2><p class="lead">${h(dayLabel(sel.date))}${sel.slots.length ? (mine.slot && sel.slots.includes(mine.slot) ? " · <b>" + h(SL(mine.slot)) + "</b>" : "") : sel.time ? " · " + h(t12(sel.time)) : ""}</p>${meetBox(sel)}${slotSwitch}
+        panel = `${err ? `<div class="flash err" role="alert">${h(err)}</div>` : ""}<h2>You're in, ${h(String(mine.full_name).split(" ")[0])}!</h2><p class="lead">${h(dayLabel(sel.date))}${sel.slots.length ? (mine.slot && sel.slots.includes(mine.slot) ? " · <b>" + h(SL(mine.slot)) + "</b>" : "") : sel.time ? " · " + h(t12(sel.time)) : ""}</p>${meetBox(sel)}${slotSwitch}
           ${!sel.bikes ? "" : mine.rent && viaLink ? `${bookBox}<form method="post" action="${base}/signup" style="margin:8px 0 10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}">${keepSlot}<input type="hidden" name="rent" value="0"><button class="btn tblbtn">I'll bring my own bike instead</button></form>`
           : !mine.rent && viaLink ? `<p>Riding your own bike.</p><form method="post" action="${base}/signup" style="margin:0 0 10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}">${keepSlot}<input type="hidden" name="rent" value="1"><button class="btn">I need a rental bike</button></form>`
           : mine.rent ? `<p class="rs-ref">Rental bike booked · ref <b>${h(mine.ref)}</b></p>
             <form method="post" action="${base}/signup" style="margin:0 0 10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}">${keepSlot}<input type="hidden" name="rent" value="0"><button class="btn tblbtn">Switch to my own bike</button></form>`
           : `<p>Riding your own bike.</p>${rentalOpen(rt, taken) ? `<form class="rs-bike" method="post" action="${base}/signup" style="margin-bottom:10px"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}">${keepSlot}<input type="hidden" name="rent" value="1">
               <b>Need a bike? Rent one${rt && rt.price ? ` (AED ${nf(+rt.price)})` : ""}</b>${rentLine}<button class="btn primary">Book a rental bike</button></form>` : ""}`}
+          ${me.saddle_cm == null ? `<form class="form sd-once" method="post" action="${base}/saddle"><input type="hidden" name="k" value="${h(sel.key)}">
+            <b>Your saddle height</b><span class="hint" style="margin:0">Add it once after the ride team sets your bike. It's kept for your next rides.</span>
+            <span class="sd-row"><input class="inp" type="number" name="saddle_cm" required min="40" max="110" step="0.5" inputmode="decimal" placeholder="e.g. 72.5" aria-label="Saddle height in cm"><span class="muted">cm</span><button class="btn primary">Save</button></span></form>`
+            : `<p class="hint sd-have">Saddle height on file: <b>${h(+me.saddle_cm)} cm</b>. Need it changed? Ask the ride team.</p>`}
           ${C.needsHeight(me) ? `<form class="form ht-once" method="post" action="${base}/height"><input type="hidden" name="k" value="${h(sel.key)}">${C.heightField({ h, url: "", show: true })}<button class="btn">Save my height</button></form>` : ""}
           <p class="hint">Bring your personal QR code: <a href="${h(C.cqPath(me.pid))}">open my QR code</a>.</p>
           <form method="post" action="${base}/cancel"><input type="hidden" name="k" value="${h(sel.key)}"><button class="btn" data-confirm="Cancel your place${mine.rent ? " and your rental bike" : ""}?">Can't make it? Cancel my place</button></form>${whoList}`;
@@ -185,7 +189,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     }
     const shareMsg = `${co.name} cycling: sign up for our rides here ${req.protocol}://${req.get("host")}${base}`;
     res.set("Cache-Control", "no-store").send(page(req, `${co.name} rides`, `<section class="card rs-top"><div class="wc-eyebrow">${h(co.name)} cycling programme</div><h2 style="margin:4px 0 0">Ride sign-up</h2>
-        <p class="lead" style="margin:4px 0 0">Pick a ride and tell us you're coming${rides.some((x) => x.bikes && !x.cancelled) ? ", and book a rental bike if you need one" : ""}.</p></section>
+        <p class="lead" style="margin:4px 0 0">${rides.some((x) => x.bikes && !x.cancelled) ? "Pick a ride, tell us you're coming, and book a rental bike if you need one." : "Pick a ride and tell us you're coming."}</p></section>
       ${done ? `<div class="flash ok" role="status">${h(done)}</div>` : ""}
       <div class="rs-grid"><section class="card"><div class="rs-cal">${nav}<div class="rs-dow">${["M", "T", "W", "T", "F", "S", "S"].map((x) => `<span>${x}</span>`).join("")}</div><div class="rs-days">${cells}</div>${rides.some((x) => x.cancelled && x.date.startsWith(m)) ? '<p class="rs-leg"><span class="rs-d on off">8</span> No ride</p>' : ""}</div>
         <p class="hint" style="margin:12px 0 0">${week.length && week[0].date <= sunday ? "This week" : "Next ride"} · tap a date above for other rides</p><div class="rs-list" style="margin-top:6px">${list}</div></section>
@@ -198,7 +202,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     if (!co) return res.status(404).send(page(req, "Ride sign-up", `<section class="card"><h2>This link doesn't work</h2><p class="lead">Ask the programme team for the new link.</p></section>`, { wide: false }));
     let key = R.clean(req.query.k);
     if (!key) { const t = R.todayLocal(), next = (await ridesFor(co, t, addDays(t, AHEAD))).find((x) => !x.cancelled); if (next && !req.query.m) key = next.key; }
-    await publicPage(req, res, co, { key, done: req.query.done === "1" ? `You're signed up. See you on the ride!${req.query.mail === "1" ? " A confirmation is on its way to your email." : ""}` : req.query.done === "0" ? "Your place is cancelled." : "" });
+    await publicPage(req, res, co, { key, done: req.query.done === "1" ? `You're signed up. See you on the ride!${req.query.mail === "1" ? " A confirmation is on its way to your email." : ""}` : req.query.done === "0" ? "Your place is cancelled." : req.query.sd === "1" ? "Saddle height saved. It's kept for your next rides." : "" });
   }));
   app.get("/ride/:token/forget", wrap(async (req, res) => {
     const co = await companyByToken(req.params.token); if (!co) return res.redirect("/");
@@ -275,6 +279,18 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     else if (R.EMAIL_RE.test(mail || "")) p = await C.findParticipant(pool, co.code, { email: mail });
     else return res.json({ ask: false });
     res.set("Cache-Control", "no-store").json({ ask: C.needsHeight(p) });
+  }));
+  // saddle height: the rider adds it herself, once (a value already on file is never replaced from this public page)
+  app.post("/ride/:token/saddle", rl, wrap(async (req, res) => {
+    const co = await companyByToken(req.params.token); if (!co) return res.status(404).send("Not found");
+    const b = req.body || {}, key = R.clean(b.k), me = await whoFromCookie(req, co);
+    const n = Math.round(parseFloat(String(b.saddle_cm || "").replace(",", ".")) * 2) / 2, v = n >= 40 && n <= 110 ? n : null;
+    if (me && v == null) return publicPage(req, res, co, { key, err: "Enter your saddle height in cm, for example 72.5." });
+    if (me) {
+      const r = await pool.query("UPDATE corp_participants SET saddle_cm = $2, updated_at = now() WHERE id = $1 AND saddle_cm IS NULL", [me.id, v]);
+      if (r.rowCount) await audit(pool, "Ride sign-up", "corp.saddle", "corp_participant", me.pid, { saddle_cm: null }, { saddle_cm: v, by: "rider" });
+    }
+    res.redirect(303, `/ride/${encodeURIComponent(co.signup_token)}?k=${encodeURIComponent(key)}&sd=1#signup`);
   }));
   app.post("/ride/:token/height", rl, wrap(async (req, res) => {
     const co = await companyByToken(req.params.token); if (!co) return res.status(404).send("Not found");

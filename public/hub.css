@@ -1537,3 +1537,10 @@ a.pn-why { cursor: pointer; }
 .wc-tag.sd { background: #eef6ff; color: #1e3a8a; }
 .wc-sad .wc-bk .inp { flex: 0 1 110px; }
 .wc-sad .hint.err { color: #b42318; }
+/* rider adds her own saddle height once on the sign-up link */
+.sd-once { display: grid; gap: 4px; margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #f5f9ff; }
+.sd-once b { font-size: 14px; }
+.sd-once .hint { font-size: 12px; }
+.sd-row { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.sd-row .inp { flex: 0 1 130px; min-width: 0; }
+#signup p.hint.sd-have { font-size: 12.5px; margin: 0 0 10px; color: var(--muted); }
