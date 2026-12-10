@@ -1556,3 +1556,9 @@ a.pn-why { cursor: pointer; }
 .sh-tabs { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .sh-tab { font: inherit; font-size: 12.5px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
 .sh-tab.on { background: var(--accent, #4a5bc4); border-color: var(--accent, #4a5bc4); color: #fff; font-weight: 600; }
+/* "Can't make it? Cancel my place": easy to spot, so places get freed up */
+.rs-cancel { margin: 12px 0 4px; }
+.rs-cancel .btn { width: 100%; justify-content: center; font-weight: 700; color: var(--crit-ink, #a12727); background: color-mix(in srgb, var(--crit, #d03b3b) 12%, var(--surface)); border: 1.5px solid color-mix(in srgb, var(--crit, #d03b3b) 55%, var(--surface)); }
+.rs-cancel .btn:hover { background: color-mix(in srgb, var(--crit, #d03b3b) 20%, var(--surface)); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .rs-cancel .btn { color: #ff9b9b; } }
+:root[data-theme="dark"] .rs-cancel .btn { color: #ff9b9b; }
