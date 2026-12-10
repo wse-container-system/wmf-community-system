@@ -1572,3 +1572,8 @@ a.pn-why { cursor: pointer; }
 .bk-chip.nx-chip { background: var(--warn-wash); color: var(--warn-ink); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
 /* sign-up cut-off (2 PM on the ride day) */
 .rs-cut { margin: 6px 0 0; text-align: center; }
+/* management report: factors inside each sponsor card */
+.sr-pn:empty { display: none; }
+.sr-pn .pnc { margin-top: 10px; padding-top: 8px; }
+.sr-pn .pnc-chips { flex-wrap: wrap; }
+.sr-pn .pnc-dates { flex-wrap: wrap; }
