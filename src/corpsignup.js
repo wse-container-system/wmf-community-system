@@ -387,7 +387,9 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     const shop = await shopOf(), shopLink = `${(process.env.PUBLIC_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "")}/shop/${await shopToken()}`;
     const msg = `Hi ladies! Sign up for the ${co.name} rides here and book a rental bike if you need one: ${link}`;
     res.send(page(req, "Ride sign-ups", `<div class="card-head"><div><h2 style="font-size:22px">Ride sign-ups</h2><p class="muted" style="margin:2px 0 0">Participants sign up for rides, book rental bikes and see who's coming.</p></div>${coSelect(sc)}</div>
-      <div class="grid"><section class="card c8"><div class="card-head"><h2>${h(co.name)}: upcoming rides</h2><a class="btn tblbtn" href="/corporate/signups/rentals-log.xlsx?company=${encodeURIComponent(co.code)}" title="Every rental bike booking so far, with who arrived: for cross-checking with ${h(shop.name || "the shop")}">⬇ Rental bike log (Excel)</a></div>
+      <div class="grid"><section class="card c8"><div class="card-head"><h2>${h(co.name)}: upcoming rides</h2><form class="rl-form" method="get" action="/corporate/signups/rentals-log.xlsx" title="Rental bike bookings with who arrived, for cross-checking with ${h(shop.name || "the shop")}"><input type="hidden" name="company" value="${h(co.code)}">
+          <select class="inp" name="month" aria-label="Month to export">${(() => { const o = []; for (let m = addMonths(today.slice(0, 7), 1); o.length < 13; m = addMonths(m, -1)) o.push(m); return o; })().map((m) => `<option value="${m}" ${m === today.slice(0, 7) ? "selected" : ""}>${h(monLabel(m, true))}</option>`).join("")}<option value="">All months</option></select>
+          <button class="btn tblbtn">⬇ Rental bike log (Excel)</button></form></div>
         ${table(["Date", "Session", "Coming", "Rental bikes", ""], rides.map((x) => { const c = cnt[x.key] || {}, rt = rts[x.key];
           return [dayLabel(x.date) + (whenTxt(x) ? " · " + whenTxt(x) : ""), raw(`${h(x.title)}${x.cancelled ? ' <span class="badge">No ride</span>' : ""}`), x.slots.length && c.n ? `${nf(c.n)} (${x.slots.map((sl) => `${nf((c.bySlot || {})[sl] || 0)} at ${SL(sl)}`).join(", ")})` : nf(c.n || 0), !x.bikes ? "Off" : c.bikes ? nf(c.bikes) : "—",
             raw(`<a class="btn tblbtn primary" href="/corporate/coming?${h(new URLSearchParams({ company: co.code, ride: x.key }))}">Who's coming</a> <a class="btn tblbtn" href="/corporate/signups/${encodeURIComponent(co.code)}/${encodeURIComponent(x.key)}">Bikes</a>`)]; }), { num: [2], empty: "No rides in the next 8 weeks. Add them on Corporate → Schedule." })}</section>
@@ -501,7 +503,8 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
   app.get("/corporate/signups/rentals-log.xlsx", S, wrap(async (req, res) => {
     const sc = await scope(req); if (!sc.co) return res.status(404).send("Not found");
     const co = sc.co, ok = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "");
-    const from = ok(req.query.from) ? req.query.from : "2000-01-01", to = ok(req.query.to) ? req.query.to : addDays(R.todayLocal(), AHEAD);
+    const mo = /^\d{4}-\d{2}$/.test(req.query.month || "") ? req.query.month : null; // one month, or everything
+    const from = mo ? mo + "-01" : ok(req.query.from) ? req.query.from : "2000-01-01", to = mo ? addDays(addMonths(mo, 1) + "-01", -1) : ok(req.query.to) ? req.query.to : addDays(R.todayLocal(), AHEAD);
     const rows = (await pool.query(`SELECT su.ride_key, su.ride_date::text AS d, su.slot, su.ref, su.created_at, p.pid, p.full_name, p.department, coalesce(p.height_cm, su.height_cm) AS height_cm, p.saddle_cm, p.bike_type, p.bike_size,
         (SELECT to_char(min(a.at), 'HH24:MI') FROM corp_attendance a JOIN corp_sessions s ON s.id = a.session_id WHERE s.company = su.company AND s.session_date = su.ride_date AND a.participant_id = su.participant_id) AS arrived
       FROM corp_signups su JOIN corp_participants p ON p.id = su.participant_id
@@ -515,7 +518,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     s2.columns = [{ width: 12 }, { width: 11 }, { width: 16 }, { width: 26 }, { width: 13 }, { width: 16 }, { width: 12 }, { width: 12 }, { width: 12 }, { width: 10 }, { width: 9 }, { width: 12 }, { width: 12 }];
     s2.views = [{ state: "frozen", ySplit: 1 }]; s2.autoFilter = { from: "A1", to: "M1" };
     await audit(pool, actor(req), "corp.rental.log", "corp_company", co.code, null, { from, to, rows: rows.length });
-    res.set({ "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${co.code}-rental-bike-log-${today}.xlsx"` });
+    res.set({ "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${co.code}-rental-bike-log-${mo || today}.xlsx"` });
     res.send(Buffer.from(await wb.xlsx.writeBuffer()));
   }));
   app.get("/corporate/signups/:code/:key/rentals.xlsx", S, wrap(async (req, res) => {

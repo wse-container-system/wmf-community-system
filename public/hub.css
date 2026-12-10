@@ -1562,3 +1562,5 @@ a.pn-why { cursor: pointer; }
 .rs-cancel .btn:hover { background: color-mix(in srgb, var(--crit, #d03b3b) 20%, var(--surface)); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .rs-cancel .btn { color: #ff9b9b; } }
 :root[data-theme="dark"] .rs-cancel .btn { color: #ff9b9b; }
+.rl-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0; }
+.rl-form .inp { font-size: 13px; min-height: 34px; padding: 4px 8px; width: auto; }
