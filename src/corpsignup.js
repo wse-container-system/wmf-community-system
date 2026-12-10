@@ -406,44 +406,28 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
           <button class="btn">Save</button></form></section></div>`, { active: "/corporate/signups" }));
   }));
   // ---------- the bike shop's own page (no sign-in): upcoming rental bookings with height; they set the bike size
-  // bikes to prepare per type + size (sizes counted case-insensitively, XS→XL order); riders with no size yet counted apart
-  const SIZE_ORDER = ["XXS", "XS", "S", "M", "L", "XL", "XXL"], sizeRank = (z) => { const i = SIZE_ORDER.indexOf(z); return i < 0 ? 99 : i; };
-  function bikeSummary(list) {
-    const by = new Map(), bySize = new Map(), byType = new Map(); let open = 0;
-    for (const x of list) {
-      const t = R.clean(x.bike_type), z = R.clean(x.bike_size).toUpperCase();
-      if (t) byType.set(t, (byType.get(t) || 0) + 1);
-      if (!z) { open++; continue; }
-      bySize.set(z, (bySize.get(z) || 0) + 1); const k = `${t}|${z}`; by.set(k, (by.get(k) || 0) + 1);
-    }
-    const ord = (a, b) => sizeRank(a) - sizeRank(b) || a.localeCompare(b);
-    return { open, bySize: [...bySize].sort((a, b) => ord(a[0], b[0])), byType: [...byType].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
-      combos: [...by].map(([k, n]) => { const [t, z] = k.split("|"); return { t, z, n }; }).sort((a, b) => ord(a.z, b.z) || a.t.localeCompare(b.t)) };
-  }
-  const summaryHtml = (list) => { const sm = bikeSummary(list), chip = (a, n, cls = "") => `<span class="bk-chip${cls}"><b>${h(a)}</b> ${nf(n)}</span>`;
-    return `<div class="bk-sum"><div class="bk-row"><span class="bk-l">Size</span>${sm.bySize.map(([z, n]) => chip(z, n)).join("")}${sm.open ? chip("Not set", sm.open, " muted") : ""}</div>
-      ${sm.byType.length ? `<div class="bk-row"><span class="bk-l">Type</span>${sm.byType.map(([t, n]) => chip(t, n)).join("")}${list.length - sm.byType.reduce((a, [, n]) => a + n, 0) ? chip("Not set", list.length - sm.byType.reduce((a, [, n]) => a + n, 0), " muted") : ""}</div>` : ""}
-      ${sm.combos.length ? `<div class="bk-row"><span class="bk-l">Prepare</span>${sm.combos.map((c) => `<span class="bk-chip bk-pre">${nf(c.n)} × ${c.t ? h(c.t) + " " : ""}<b>${h(c.z)}</b></span>`).join("")}</div>` : ""}</div>`; };
   async function shopByToken(t) { const sh = await shopOf(); return sh.token && String(t || "") === sh.token ? sh : null; }
   app.get("/shop/:token", wrap(async (req, res) => {
     const sh = await shopByToken(req.params.token);
     if (!sh) return res.status(404).send(page(req, "Bike rentals", `<section class="card"><h2>This link doesn't work</h2><p class="lead">Ask the Cycling Development team for the new link.</p></section>`, { wide: false }));
     const today = R.todayLocal(), cos = await C.companies(pool), base = `/shop/${encodeURIComponent(req.params.token)}`;
-    const rows = (await pool.query(`SELECT su.ride_key, su.ride_date::text AS d, su.company, su.ref, su.slot, p.pid, p.full_name, p.bike_size, p.bike_type, coalesce(p.height_cm, su.height_cm) AS height_cm
+    const rows = (await pool.query(`SELECT su.ride_key, su.ride_date::text AS d, su.company, su.ref, su.slot, su.participant_id, p.pid, p.full_name, p.bike_size, p.bike_type, p.saddle_cm, coalesce(p.height_cm, su.height_cm) AS height_cm
       FROM corp_signups su JOIN corp_participants p ON p.id = su.participant_id WHERE su.rent AND su.status = 'Coming' AND su.ride_date >= $1 ORDER BY su.ride_date, su.company, su.slot NULLS LAST, p.full_name`, [today])).rows;
     const groups = new Map(); for (const r of rows) { const k = r.company + "|" + r.ride_key; (groups.get(k) || groups.set(k, []).get(k)).push(r); }
     let html = "";
     for (const [k, list] of groups) {
       const co = cos.find((x) => x.code === list[0].company) || { code: list[0].company, name: list[0].company }, ride = await rideByKey(co, list[0].ride_key);
+      // on the day: who has arrived (QR scanned or ticked at check-in), so the shop sees which booked bikes were used
+      const onDay = !!(ride && !ride.cancelled && ride.date <= today), arr = onDay ? await require("./whoscoming").arrivals(co, ride) : {}, here = list.filter((x) => arr[x.participant_id]).length;
+      const arrCell = (x) => raw(arr[x.participant_id] ? `<span class="sh-in"><span class="wc-ok" aria-hidden="true"></span>Arrived ${h(arr[x.participant_id])}</span>` : '<span class="sh-notyet">Not yet</span>');
       const slots = ride && ride.slots && ride.slots.length ? ride.slots : [], tm = (x) => (x.slot && slots.includes(x.slot) ? SL(x.slot) : slots.length ? "Not chosen" : ride && ride.time ? t12(ride.time) : "—");
       html += `<section class="card sh-ride"><h2>${h(co.name)} · ${h(dayLabel(list[0].d))}${ride && whenTxt(ride) ? " · " + h(whenTxt(ride)) : ""}</h2><p class="lead">${ride ? h(ride.title) + (ride.where ? " · " + h(ride.where) : "") + " · " : ""}booking description "${h(co.name)} Corporate Ride"</p>
-        <div class="bk-top"><span class="bk-total"><b>${nf(list.length)}</b> rental bike${list.length === 1 ? "" : "s"}</span>${slots.map((sl) => `<span class="wc-chip"><b>${h(SL(sl))}</b> ${nf(list.filter((x) => x.slot === sl).length)}</span>`).join("")}</div>
-        ${summaryHtml(list)}
-        ${table(["Name", "ID", "Timing", "Height", "Bike type and size"], list.map((x) => [x.full_name, x.pid, tm(x), x.height_cm ? `${x.height_cm} cm` : "—",
+        <div class="bk-top"><span class="bk-total"><b>${nf(list.length)}</b> rental bike${list.length === 1 ? "" : "s"}</span>${slots.map((sl) => `<span class="wc-chip"><b>${h(SL(sl))}</b> ${nf(list.filter((x) => x.slot === sl).length)}</span>`).join("")}${onDay ? `<span class="sh-arr"><span class="wc-ok" aria-hidden="true"></span><b>${nf(here)}</b> of ${nf(list.length)} arrived</span>` : ""}</div>
+        ${table([...(onDay ? ["Arrived"] : []), "Name", "ID", "Timing", "Height", "Saddle", "Bike type and size"], list.map((x) => [...(onDay ? [arrCell(x)] : []), x.full_name, x.pid, tm(x), raw(`<span class="sh-lb">Height </span>${x.height_cm ? `${h(x.height_cm)} cm` : "—"}`), raw(`<span class="sh-lb">Saddle </span>${x.saddle_cm != null ? `<b>${h(+x.saddle_cm)} cm</b>` : "—"}`),
           raw(`<form class="sh-size" method="post" action="${base}/size"><input type="hidden" name="pid" value="${h(x.pid)}"><input class="inp sh-type" name="bike_type" value="${h(x.bike_type || "")}" maxlength="30" placeholder="Type" list="types" aria-label="Bike type for ${h(x.full_name)}"><input class="inp" name="bike_size" value="${h(x.bike_size || "")}" maxlength="20" placeholder="Size" list="sizes" aria-label="Bike size for ${h(x.full_name)}"><button class="btn tblbtn">Save</button></form>`)]))}</section>`;
     }
     res.set("Cache-Control", "no-store").send(page(req, "Bike rentals", `<section class="card"><div class="wc-eyebrow">Corporate cycling · Cycling Development</div><h2 style="margin:4px 0 0">${h(sh.name || "Bike")} rentals</h2>
-        <p class="lead" style="margin:4px 0 0"><span class="sh-live" data-live="${h(base)}"><span class="sh-dot" aria-hidden="true"></span>Live</span> New sign-ups appear here on their own. Everyone who booked a rental bike for the coming rides, with their timing and height. Add or update the bike type and size for each rider: they're kept for her next rides.</p></section>
+        <p class="lead" style="margin:4px 0 0"><span class="sh-live" data-live="${h(base)}"><span class="sh-dot" aria-hidden="true"></span>Live</span> New sign-ups appear here on their own. Everyone who booked a rental bike for the coming rides, with their timing, height and saddle height. On the ride day, a green tick shows when she arrives and checks in. Add or update the bike type and size for each rider: they're kept for her next rides.</p></section>
       ${req.query.saved ? `<div class="flash ok" role="status">Saved.</div>` : ""}
       <div class="sh-rides">${html || '<section class="card"><p class="muted" style="margin:0">No rental bikes booked for the coming rides yet.</p></section>'}</div>
       <datalist id="types">${["Road", "Hybrid", "Mountain", "Gravel", "City", "E-bike"].map((x) => `<option value="${x}">`).join("")}</datalist><datalist id="sizes">${["XS", "S", "M", "L", "XL"].map((x) => `<option value="${x}">`).join("")}</datalist>`, { wide: true, scripts: '<script src="/shoplive.js" defer></script>' }));

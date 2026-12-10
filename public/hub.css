@@ -1544,3 +1544,11 @@ a.pn-why { cursor: pointer; }
 .sd-row { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
 .sd-row .inp { flex: 0 1 130px; min-width: 0; }
 #signup p.hint.sd-have { font-size: 12.5px; margin: 0 0 10px; color: var(--muted); }
+/* bike shop live link: arrivals on the ride day */
+.sh-arr { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; margin-left: auto; }
+.sh-in { display: inline-flex; align-items: center; gap: 6px; color: #15803d; font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+.sh-notyet { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.sh-ride .wc-ok { display: inline-block; width: 18px; height: 18px; flex: 0 0 18px; } .sh-ride .wc-ok::after { left: 6px; top: 3px; width: 4px; height: 8px; border-width: 0 2px 2px 0; }
+@media (max-width: 600px) { .sh-arr { margin-left: 0; width: 100%; } .card:has(.sh-size) td:first-child:has(.sh-in, .sh-notyet) { display: block; } }
+.sh-lb { display: none; }
+@media (max-width: 600px) { .sh-lb { display: inline; color: var(--muted); font-size: 12px; } }

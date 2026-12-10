@@ -1,5 +1,5 @@
 "use strict";
-// Bike shop link: keeps the rental list live. Every 30 s it fetches the page again and swaps the ride cards in,
+// Bike shop link: keeps the rental list live. Every 15 s it fetches the page again and swaps the ride cards in,
 // unless a Type/Size box is focused or has unsaved changes (so nobody loses what they are typing).
 (function () {
   var live = document.querySelector("[data-live]"); if (!live) return;
@@ -14,5 +14,5 @@
   setInterval(function () {
     if (busy() || document.hidden) return;
     fetch(live.getAttribute("data-live"), { cache: "no-store", credentials: "same-origin" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (t) { if (t) swap(t); }).catch(function () {});
-  }, 30000);
+  }, 15000);
 })();
