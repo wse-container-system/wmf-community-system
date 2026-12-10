@@ -78,14 +78,14 @@ function panel({ notes, areas, start, end, back, canEdit, label = "this period" 
  * under the numbers, a quiet ✕ for staff, and a small "+ Add a factor" that files the note under this card's area
  * for the whole period (dates can be narrowed).
  */
-function inCard(notes, { area, start, end, back, canEdit = false, id = area }) {
-  if (!notes.length && !canEdit) return "";
+function inCard(notes, { area, start, end, back, canEdit = false, id = area, add = true }) {
+  if (!notes.length && !(canEdit && add)) return "";
   const today = R.todayLocal(), to = end < today ? end : today < start ? start : today;
   const list = notes.map((n) => { const f = FX.get(n.factor) || FX.get("other"); return `<li><span class="pn-ic" aria-hidden="true">${f.ic}</span>
     <span class="pnc-t"><b>${h(f.l)}</b>${n.effect === "dip" ? ' <span class="rp-down">▼</span>' : n.effect === "rise" ? ' <span class="rp-up">▲</span>' : ""}${n.note ? ` ${h(n.note)}` : ""}
       <span class="muted pnc-d">${range(n)}${n.area !== area ? ` · ${h(n.area_label || AREAS[n.area] || n.area)}` : ""}</span></span>
     ${canEdit ? `<form method="post" action="/perf-notes/${n.id}/delete" class="pn-del"><input type="hidden" name="back" value="${h(back)}"><button class="pnc-x" aria-label="Remove this factor" title="Remove">✕</button></form>` : ""}</li>`; }).join("");
-  const form = canEdit ? `<details class="pnc-add" id="add-${h(id)}"><summary>+ Add a factor</summary>
+  const form = canEdit && add ? `<details class="pnc-add" id="add-${h(id)}"><summary>+ Add a factor</summary>
     <form class="form pnc-form" method="post" action="/perf-notes"><input type="hidden" name="back" value="${h(back)}"><input type="hidden" name="area" value="${h(area)}">
       <div class="pnc-chips">${FACTORS.map(([k, ic, l], i) => `<label><input type="radio" name="factor" value="${k}" ${i ? "" : "checked"}><span>${ic} ${l}</span></label>`).join("")}</div>
       <div class="pnc-chips">${[["dip", "▼ Lowered the numbers"], ["rise", "▲ Lifted the numbers"], ["", "Not sure"]].map(([k, l], i) => `<label><input type="radio" name="effect" value="${k}" ${i ? "" : "checked"}><span>${l}</span></label>`).join("")}</div>

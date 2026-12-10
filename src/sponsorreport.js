@@ -150,11 +150,11 @@ function sponsorHtml(S, { nav = "", pdf = "", edit = null, back = "" } = {}) {
 }
 
 /** The short version inside the WMF management report. */
-function sponsorSummaryHtml(S, fullHref) {
+function sponsorSummaryHtml(S, fullHref, { cardExtra } = {}) {
   const T = S.T;
   if (!S.sponsors.length) return "";
   return `<section class="card c12"><h2>Corporate programme</h2><p class="hint" style="margin:2px 0 10px">Sponsor performance at a glance${fullHref ? ` · <a href="${h(fullHref)}">Open the full corporate report</a>` : ""}</p>
-    <div class="sr-sc">${S.sponsors.map(card).join("")}</div>${S.sponsors.length > 1 ? J.legend(["yellow", "green"]).replace("most riders", "highest average per session") : ""}
+    <div class="sr-sc">${S.sponsors.map((s, i, a) => (cardExtra ? card(s, i, a).replace(/<\/article>$/, cardExtra(s) + "</article>") : card(s, i, a))).join("")}</div>${S.sponsors.length > 1 ? J.legend(["yellow", "green"]).replace("most riders", "highest average per session") : ""}
     <p class="hint" style="margin:8px 0 0">${nf(T.held)} of ${nf(T.planned)} sessions delivered${T.planned ? ` (${pct(T.held, T.planned)}%)` : ""} · ${nf(T.attendance)} participations · ${T.avg != null ? T.avg.toFixed(1) : "—"} per session${T.people ? ` · ${nf(T.people)} staff reached` : ""}</p></section>`;
 }
 
