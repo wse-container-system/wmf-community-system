@@ -440,7 +440,7 @@ test("cycling development hub", async (t) => {
     assert.match(ok200(await admin("/corporate/schedule"), "schedule").text, /Every Thursday · 6–7 PM or 7–8 PM/);
     ok200(await admin("/corporate/signups?company=NMDC"), "NMDC sign-ups (makes the link)");
     const tokN = (await pool.query("SELECT signup_token FROM corp_companies WHERE code = 'NMDC'")).rows[0].signup_token;
-    const thuR = (await require("../src/corpsignup").ridesFor(nmdc, today, E.helpers.addDays(today, 56))).find((x) => !x.cancelled && x.slots.length === 2);
+    const thuR = (await require("../src/corpsignup").ridesFor(nmdc, today, E.helpers.addDays(today, 56))).find((x) => !x.cancelled && !x.closed && x.slots.length === 2); // not today's after the 2 PM cut-off
     assert.ok(thuR, "an NMDC Thursday ride with two timings");
     const nA = client(), nf0 = ok200(await nA(`/ride/${tokN}?k=${thuR.key}`), "NMDC form").text;
     assert.match(nf0, /Which timing\?/); assert.match(nf0, /6–7 PM/); assert.match(nf0, /7–8 PM/);
@@ -1633,9 +1633,8 @@ test("cycling development hub", async (t) => {
     const anon = client(), sp = ok200(await anon(shopUrl), "shop link, no sign-in").text;
     assert.match(sp, /data-live="\/shop\//); assert.match(sp, /\/shoplive\.js/, "refreshes itself");
     const card = sp.slice(sp.indexOf(`NMDC · `));
-    assert.match(card, /Shop Alpha<\/td><td[^>]*>NMDC-\d+<\/td><td[^>]*>6–7 PM<\/td>/, "timing per rider");
-    assert.match(card, /<span class="bk-chip"><b>S<\/b> 2<\/span>/, "sizes counted case-insensitively"); assert.match(card, /<span class="bk-chip"><b>Hybrid<\/b> 2<\/span>/);
-    assert.match(card, /2 × Hybrid <b>S<\/b>/); assert.match(card, /<b>Not set<\/b> 1/);
+    assert.match(card, /Shop Alpha<\/span><\/td><td[^>]*>6–7 PM<\/td>/, "timing per rider (no ID column: Rona asked for less info)");
+    assert.match(card, /<b>2<\/b> × Hybrid <b>S<\/b>/, "Prepare counts sizes case-insensitively"); assert.match(card, /1 not set yet/);
     // a new rental sign-up shows on the next load (the page polls it)
     const p5 = await tx((c) => C.createParticipant(c, { company: "NMDC", full_name: "Shop Late", email: "shop.late@nmdc.example" }, "test", "test"));
     await pool.query("INSERT INTO corp_signups (company, ride_key, ride_date, participant_id, rent, status, slot) VALUES ('NMDC', $1, $2, $3, true, 'Coming', $4)", [ride.key, ride.date, p5.id, ride.slots[1]]);
@@ -1646,7 +1645,7 @@ test("cycling development hub", async (t) => {
   await t.test("Participant list and profile show the mobile and emergency contact; staff can edit them by hand", async () => {
     const F = (await pool.query("SELECT * FROM corp_participants WHERE email = 'form.one@aurora.example'")).rows[0];
     const list = ok200(await admin("/corporate/participants?company=AURORA&q=Form%20One"), "list").text;
-    assert.match(list, /<th[^>]*>Mobile<\/th>/); assert.match(list, /href="tel:\+971501112222">0501112222<\/a>/, "mobile in the list");
+    assert.match(list, /<th[^>]*><a class="th-sort[^"]*" href="[^"]*sort=mobile[^"]*"[^>]*>Mobile<span/, "Mobile column, sortable"); assert.match(list, /href="tel:\+971501112222">0501112222<\/a>/, "mobile in the list");
     assert.match(ok200(await admin("/corporate/participants?company=AURORA&q=050%20111%202222"), "search by mobile").text, /Form One/, "search by mobile");
     const prof = ok200(await admin("/corporate/participants/" + F.pid), "profile").text;
     assert.match(prof, /class="cp-contact"[\s\S]*0501112222[\s\S]*wa\.me\/971501112222[\s\S]*Kin Form · 0502223333[\s\S]*tel:\+971502223333/, "contact strip with call/WhatsApp");
