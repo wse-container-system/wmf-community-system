@@ -408,6 +408,14 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
           <button class="btn">Save</button></form></section></div>`, { active: "/corporate/signups" }));
   }));
   // ---------- the bike shop's own page (no sign-in): upcoming rental bookings with height; they set the bike size
+  // "Prepare": how many bikes of each type + size the shop needs (from the type/size on each rider), riders with none set counted apart
+  const SIZE_ORDER = ["XXS", "XS", "S", "M", "L", "XL", "XXL"], sizeRank = (z) => { const i = SIZE_ORDER.indexOf(z); return i < 0 ? 99 : i; };
+  const prepareRow = (list, slot) => {
+    const by = new Map(); let open = 0;
+    for (const x of list) { const t = R.clean(x.bike_type), z = R.clean(x.bike_size).toUpperCase(); if (!z && !t) { open++; continue; } const k = `${t}|${z}`; by.set(k, (by.get(k) || 0) + 1); }
+    const combos = [...by].map(([k, n]) => { const [t, z] = k.split("|"); return { t, z, n }; }).sort((a, b) => sizeRank(a.z) - sizeRank(b.z) || a.z.localeCompare(b.z) || a.t.localeCompare(b.t));
+    return `<div class="bk-row sh-prep" data-slot="${h(slot)}"${slot ? " hidden" : ""}><span class="bk-l">Prepare</span>${combos.map((c) => `<span class="bk-chip bk-pre"><b>${nf(c.n)}</b> × ${c.t ? h(c.t) : "Any type"}${c.z ? ` <b>${h(c.z)}</b>` : ""}</span>`).join("")}${open ? `<span class="bk-chip muted">${nf(open)} not set yet</span>` : ""}${!combos.length && !open ? '<span class="muted">Nobody</span>' : ""}</div>`;
+  };
   async function shopByToken(t) { const sh = await shopOf(); return sh.token && String(t || "") === sh.token ? sh : null; }
   app.get("/shop/:token", wrap(async (req, res) => {
     const sh = await shopByToken(req.params.token);
@@ -425,6 +433,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
       const slots = ride && ride.slots && ride.slots.length ? ride.slots : [], tm = (x) => (x.slot && slots.includes(x.slot) ? SL(x.slot) : slots.length ? "Not chosen" : ride && ride.time ? t12(ride.time) : "—");
       html += `<section class="card sh-ride"><h2>${h(co.name)} · ${h(dayLabel(list[0].d))}${ride && whenTxt(ride) ? " · " + h(whenTxt(ride)) : ""}</h2>
         <div class="bk-top"><span class="bk-total"><b>${nf(list.length)}</b> bike${list.length === 1 ? "" : "s"}</span>${slots.length > 1 ? `<span class="sh-tabs" role="tablist" aria-label="Timing"><button type="button" class="sh-tab on" data-slot="">All ${nf(list.length)}</button>${slots.map((sl) => `<button type="button" class="sh-tab" data-slot="${h(sl)}">${h(SL(sl))} ${nf(list.filter((x) => x.slot === sl).length)}</button>`).join("")}</span>` : ""}${onDay ? `<span class="sh-arr"><span class="wc-ok" aria-hidden="true"></span>${nf(here)}/${nf(list.length)} arrived</span>` : ""}</div>
+        ${prepareRow(list, "")}${slots.length > 1 ? slots.map((sl) => prepareRow(list.filter((x) => x.slot === sl), sl)).join("") : ""}
         ${table([...(onDay ? ["Arrived"] : []), "Name", ...(slots.length ? ["Timing"] : []), "Height", "Saddle", "Bike"], list.map((x) => [...(onDay ? [arrCell(x)] : []), raw(`<span class="sh-nm" data-slot="${h(x.slot && slots.includes(x.slot) ? x.slot : "-")}">${h(x.full_name)}</span>`), ...(slots.length ? [tm(x)] : []), raw(`<span class="sh-lb">Height </span>${x.height_cm ? `${h(x.height_cm)} cm` : "—"}`), raw(`<span class="sh-lb">Saddle </span>${x.saddle_cm != null ? `<b>${h(+x.saddle_cm)} cm</b>` : "—"}`),
           raw(`<form class="sh-size" method="post" action="${base}/size"><input type="hidden" name="pid" value="${h(x.pid)}"><input class="inp sh-type" name="bike_type" value="${h(x.bike_type || "")}" maxlength="30" placeholder="Type" list="types" aria-label="Bike type for ${h(x.full_name)}"><input class="inp" name="bike_size" value="${h(x.bike_size || "")}" maxlength="20" placeholder="Size" list="sizes" aria-label="Bike size for ${h(x.full_name)}"><button class="btn tblbtn">Save</button></form>`)]))}</section>`;
     }

@@ -8,6 +8,7 @@
     document.querySelectorAll(".sh-ride").forEach(function (card, i) {
       var want = pick[i] || "";
       card.querySelectorAll(".sh-tab").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-slot") === want); });
+      card.querySelectorAll(".sh-prep").forEach(function (r) { r.hidden = r.getAttribute("data-slot") !== want; });
       card.querySelectorAll(".sh-nm").forEach(function (n) { var tr = n.closest("tr"); if (tr) tr.style.display = !want || n.getAttribute("data-slot") === want ? "" : "none"; });
     });
   }

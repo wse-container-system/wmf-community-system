@@ -1564,3 +1564,4 @@ a.pn-why { cursor: pointer; }
 :root[data-theme="dark"] .rs-cancel .btn { color: #ff9b9b; }
 .rl-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0; }
 .rl-form .inp { font-size: 13px; min-height: 34px; padding: 4px 8px; width: auto; }
+.sh-prep { margin: 0 0 10px; } .sh-prep[hidden] { display: none; }
