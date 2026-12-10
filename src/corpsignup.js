@@ -164,7 +164,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
             : `<p class="hint sd-have">Saddle height on file: <b>${h(+me.saddle_cm)} cm</b>. Need it changed? Ask the ride team.</p>`}
           ${C.needsHeight(me) ? `<form class="form ht-once" method="post" action="${base}/height"><input type="hidden" name="k" value="${h(sel.key)}">${C.heightField({ h, url: "", show: true })}<button class="btn">Save my height</button></form>` : ""}
           <p class="hint">Bring your personal QR code: <a href="${h(C.cqPath(me.pid))}">open my QR code</a>.</p>
-          <form method="post" action="${base}/cancel"><input type="hidden" name="k" value="${h(sel.key)}"><button class="btn" data-confirm="Cancel your place${mine.rent ? " and your rental bike" : ""}?">Can't make it? Cancel my place</button></form>${whoList}`;
+          <form class="rs-cancel" method="post" action="${base}/cancel"><input type="hidden" name="k" value="${h(sel.key)}"><button class="btn" data-confirm="Cancel your place${mine.rent ? " and your rental bike" : ""}?">Can't make it? Cancel my place</button></form>${whoList}`;
       } else {
         panel = `<h2>Sign up · ${h(dayLabel(sel.date))}</h2><p class="lead">${h(sel.title)}${whenTxt(sel) ? " · " + h(whenTxt(sel)) : ""}</p>${meetBox(sel)}
           ${err ? `<div class="flash err" role="alert">${h(err)}</div>` : ""}
@@ -387,9 +387,11 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     const shop = await shopOf(), shopLink = `${(process.env.PUBLIC_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "")}/shop/${await shopToken()}`;
     const msg = `Hi ladies! Sign up for the ${co.name} rides here and book a rental bike if you need one: ${link}`;
     res.send(page(req, "Ride sign-ups", `<div class="card-head"><div><h2 style="font-size:22px">Ride sign-ups</h2><p class="muted" style="margin:2px 0 0">Participants sign up for rides, book rental bikes and see who's coming.</p></div>${coSelect(sc)}</div>
-      <div class="grid"><section class="card c8"><h2>${h(co.name)}: upcoming rides</h2>
+      <div class="grid"><section class="card c8"><div class="card-head"><h2>${h(co.name)}: upcoming rides</h2><form class="rl-form" method="get" action="/corporate/signups/rentals-log.xlsx" title="Rental bike bookings with who arrived, for cross-checking with ${h(shop.name || "the shop")}"><input type="hidden" name="company" value="${h(co.code)}">
+          <select class="inp" name="month" aria-label="Month to export">${(() => { const o = []; for (let m = addMonths(today.slice(0, 7), 1); o.length < 13; m = addMonths(m, -1)) o.push(m); return o; })().map((m) => `<option value="${m}" ${m === today.slice(0, 7) ? "selected" : ""}>${h(monLabel(m, true))}</option>`).join("")}<option value="">All months</option></select>
+          <button class="btn tblbtn">⬇ Rental bike log (Excel)</button></form></div>
         ${table(["Date", "Session", "Coming", "Rental bikes", ""], rides.map((x) => { const c = cnt[x.key] || {}, rt = rts[x.key];
-          return [dayLabel(x.date) + (whenTxt(x) ? " · " + whenTxt(x) : ""), raw(`${h(x.title)}${x.cancelled ? ' <span class="badge">Cancelled</span>' : ""}`), x.slots.length && c.n ? `${nf(c.n)} (${x.slots.map((sl) => `${nf((c.bySlot || {})[sl] || 0)} at ${SL(sl)}`).join(", ")})` : nf(c.n || 0), !x.bikes ? "Off" : c.bikes ? nf(c.bikes) : "—",
+          return [dayLabel(x.date) + (whenTxt(x) ? " · " + whenTxt(x) : ""), raw(`${h(x.title)}${x.cancelled ? ' <span class="badge">No ride</span>' : ""}`), x.slots.length && c.n ? `${nf(c.n)} (${x.slots.map((sl) => `${nf((c.bySlot || {})[sl] || 0)} at ${SL(sl)}`).join(", ")})` : nf(c.n || 0), !x.bikes ? "Off" : c.bikes ? nf(c.bikes) : "—",
             raw(`<a class="btn tblbtn primary" href="/corporate/coming?${h(new URLSearchParams({ company: co.code, ride: x.key }))}">Who's coming</a> <a class="btn tblbtn" href="/corporate/signups/${encodeURIComponent(co.code)}/${encodeURIComponent(x.key)}">Bikes</a>`)]; }), { num: [2], empty: "No rides in the next 8 weeks. Add them on Corporate → Schedule." })}</section>
       <section class="card c4"><h2>Share with ${h(co.name)}</h2><p class="lead">One link for everyone at ${h(co.name)}. No sign-in: they use their work email or ID.</p>
         <div class="sc-row"><input class="inp" value="${h(link)}" readonly aria-label="Sign-up link"><button class="btn" type="button" data-copy="${h(link)}">Copy</button></div>
@@ -406,44 +408,28 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
           <button class="btn">Save</button></form></section></div>`, { active: "/corporate/signups" }));
   }));
   // ---------- the bike shop's own page (no sign-in): upcoming rental bookings with height; they set the bike size
-  // bikes to prepare per type + size (sizes counted case-insensitively, XS→XL order); riders with no size yet counted apart
-  const SIZE_ORDER = ["XXS", "XS", "S", "M", "L", "XL", "XXL"], sizeRank = (z) => { const i = SIZE_ORDER.indexOf(z); return i < 0 ? 99 : i; };
-  function bikeSummary(list) {
-    const by = new Map(), bySize = new Map(), byType = new Map(); let open = 0;
-    for (const x of list) {
-      const t = R.clean(x.bike_type), z = R.clean(x.bike_size).toUpperCase();
-      if (t) byType.set(t, (byType.get(t) || 0) + 1);
-      if (!z) { open++; continue; }
-      bySize.set(z, (bySize.get(z) || 0) + 1); const k = `${t}|${z}`; by.set(k, (by.get(k) || 0) + 1);
-    }
-    const ord = (a, b) => sizeRank(a) - sizeRank(b) || a.localeCompare(b);
-    return { open, bySize: [...bySize].sort((a, b) => ord(a[0], b[0])), byType: [...byType].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
-      combos: [...by].map(([k, n]) => { const [t, z] = k.split("|"); return { t, z, n }; }).sort((a, b) => ord(a.z, b.z) || a.t.localeCompare(b.t)) };
-  }
-  const summaryHtml = (list) => { const sm = bikeSummary(list), chip = (a, n, cls = "") => `<span class="bk-chip${cls}"><b>${h(a)}</b> ${nf(n)}</span>`;
-    return `<div class="bk-sum"><div class="bk-row"><span class="bk-l">Size</span>${sm.bySize.map(([z, n]) => chip(z, n)).join("")}${sm.open ? chip("Not set", sm.open, " muted") : ""}</div>
-      ${sm.byType.length ? `<div class="bk-row"><span class="bk-l">Type</span>${sm.byType.map(([t, n]) => chip(t, n)).join("")}${list.length - sm.byType.reduce((a, [, n]) => a + n, 0) ? chip("Not set", list.length - sm.byType.reduce((a, [, n]) => a + n, 0), " muted") : ""}</div>` : ""}
-      ${sm.combos.length ? `<div class="bk-row"><span class="bk-l">Prepare</span>${sm.combos.map((c) => `<span class="bk-chip bk-pre">${nf(c.n)} × ${c.t ? h(c.t) + " " : ""}<b>${h(c.z)}</b></span>`).join("")}</div>` : ""}</div>`; };
   async function shopByToken(t) { const sh = await shopOf(); return sh.token && String(t || "") === sh.token ? sh : null; }
   app.get("/shop/:token", wrap(async (req, res) => {
     const sh = await shopByToken(req.params.token);
     if (!sh) return res.status(404).send(page(req, "Bike rentals", `<section class="card"><h2>This link doesn't work</h2><p class="lead">Ask the Cycling Development team for the new link.</p></section>`, { wide: false }));
     const today = R.todayLocal(), cos = await C.companies(pool), base = `/shop/${encodeURIComponent(req.params.token)}`;
-    const rows = (await pool.query(`SELECT su.ride_key, su.ride_date::text AS d, su.company, su.ref, su.slot, p.pid, p.full_name, p.bike_size, p.bike_type, coalesce(p.height_cm, su.height_cm) AS height_cm
+    const rows = (await pool.query(`SELECT su.ride_key, su.ride_date::text AS d, su.company, su.ref, su.slot, su.participant_id, p.pid, p.full_name, p.bike_size, p.bike_type, p.saddle_cm, coalesce(p.height_cm, su.height_cm) AS height_cm
       FROM corp_signups su JOIN corp_participants p ON p.id = su.participant_id WHERE su.rent AND su.status = 'Coming' AND su.ride_date >= $1 ORDER BY su.ride_date, su.company, su.slot NULLS LAST, p.full_name`, [today])).rows;
     const groups = new Map(); for (const r of rows) { const k = r.company + "|" + r.ride_key; (groups.get(k) || groups.set(k, []).get(k)).push(r); }
     let html = "";
     for (const [k, list] of groups) {
       const co = cos.find((x) => x.code === list[0].company) || { code: list[0].company, name: list[0].company }, ride = await rideByKey(co, list[0].ride_key);
+      // on the day: who has arrived (QR scanned or ticked at check-in), so the shop sees which booked bikes were used
+      const onDay = !!(ride && !ride.cancelled && ride.date <= today), arr = onDay ? await require("./whoscoming").arrivals(co, ride) : {}, here = list.filter((x) => arr[x.participant_id]).length;
+      const arrCell = (x) => raw(arr[x.participant_id] ? `<span class="sh-in"><span class="wc-ok" aria-hidden="true"></span>${h(arr[x.participant_id])}</span>` : '<span class="sh-notyet">—</span>');
       const slots = ride && ride.slots && ride.slots.length ? ride.slots : [], tm = (x) => (x.slot && slots.includes(x.slot) ? SL(x.slot) : slots.length ? "Not chosen" : ride && ride.time ? t12(ride.time) : "—");
-      html += `<section class="card sh-ride"><h2>${h(co.name)} · ${h(dayLabel(list[0].d))}${ride && whenTxt(ride) ? " · " + h(whenTxt(ride)) : ""}</h2><p class="lead">${ride ? h(ride.title) + (ride.where ? " · " + h(ride.where) : "") + " · " : ""}booking description "${h(co.name)} Corporate Ride"</p>
-        <div class="bk-top"><span class="bk-total"><b>${nf(list.length)}</b> rental bike${list.length === 1 ? "" : "s"}</span>${slots.map((sl) => `<span class="wc-chip"><b>${h(SL(sl))}</b> ${nf(list.filter((x) => x.slot === sl).length)}</span>`).join("")}</div>
-        ${summaryHtml(list)}
-        ${table(["Name", "ID", "Timing", "Height", "Bike type and size"], list.map((x) => [x.full_name, x.pid, tm(x), x.height_cm ? `${x.height_cm} cm` : "—",
+      html += `<section class="card sh-ride"><h2>${h(co.name)} · ${h(dayLabel(list[0].d))}${ride && whenTxt(ride) ? " · " + h(whenTxt(ride)) : ""}</h2>
+        <div class="bk-top"><span class="bk-total"><b>${nf(list.length)}</b> bike${list.length === 1 ? "" : "s"}</span>${slots.length > 1 ? `<span class="sh-tabs" role="tablist" aria-label="Timing"><button type="button" class="sh-tab on" data-slot="">All ${nf(list.length)}</button>${slots.map((sl) => `<button type="button" class="sh-tab" data-slot="${h(sl)}">${h(SL(sl))} ${nf(list.filter((x) => x.slot === sl).length)}</button>`).join("")}</span>` : ""}${onDay ? `<span class="sh-arr"><span class="wc-ok" aria-hidden="true"></span>${nf(here)}/${nf(list.length)} arrived</span>` : ""}</div>
+        ${table([...(onDay ? ["Arrived"] : []), "Name", ...(slots.length ? ["Timing"] : []), "Height", "Saddle", "Bike"], list.map((x) => [...(onDay ? [arrCell(x)] : []), raw(`<span class="sh-nm" data-slot="${h(x.slot && slots.includes(x.slot) ? x.slot : "-")}">${h(x.full_name)}</span>`), ...(slots.length ? [tm(x)] : []), raw(`<span class="sh-lb">Height </span>${x.height_cm ? `${h(x.height_cm)} cm` : "—"}`), raw(`<span class="sh-lb">Saddle </span>${x.saddle_cm != null ? `<b>${h(+x.saddle_cm)} cm</b>` : "—"}`),
           raw(`<form class="sh-size" method="post" action="${base}/size"><input type="hidden" name="pid" value="${h(x.pid)}"><input class="inp sh-type" name="bike_type" value="${h(x.bike_type || "")}" maxlength="30" placeholder="Type" list="types" aria-label="Bike type for ${h(x.full_name)}"><input class="inp" name="bike_size" value="${h(x.bike_size || "")}" maxlength="20" placeholder="Size" list="sizes" aria-label="Bike size for ${h(x.full_name)}"><button class="btn tblbtn">Save</button></form>`)]))}</section>`;
     }
-    res.set("Cache-Control", "no-store").send(page(req, "Bike rentals", `<section class="card"><div class="wc-eyebrow">Corporate cycling · Cycling Development</div><h2 style="margin:4px 0 0">${h(sh.name || "Bike")} rentals</h2>
-        <p class="lead" style="margin:4px 0 0"><span class="sh-live" data-live="${h(base)}"><span class="sh-dot" aria-hidden="true"></span>Live</span> New sign-ups appear here on their own. Everyone who booked a rental bike for the coming rides, with their timing and height. Add or update the bike type and size for each rider: they're kept for her next rides.</p></section>
+    res.set("Cache-Control", "no-store").send(page(req, "Bike rentals", `<section class="card"><h2 style="margin:0">${h(sh.name || "Bike")} rentals</h2>
+        <p class="lead" style="margin:4px 0 0"><span class="sh-live" data-live="${h(base)}"><span class="sh-dot" aria-hidden="true"></span>Live</span> Rental bikes for the coming rides.</p></section>
       ${req.query.saved ? `<div class="flash ok" role="status">Saved.</div>` : ""}
       <div class="sh-rides">${html || '<section class="card"><p class="muted" style="margin:0">No rental bikes booked for the coming rides yet.</p></section>'}</div>
       <datalist id="types">${["Road", "Hybrid", "Mountain", "Gravel", "City", "E-bike"].map((x) => `<option value="${x}">`).join("")}</datalist><datalist id="sizes">${["XS", "S", "M", "L", "XL"].map((x) => `<option value="${x}">`).join("")}</datalist>`, { wide: true, scripts: '<script src="/shoplive.js" defer></script>' }));
@@ -484,7 +470,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
           <label>Booking closes <span class="hint">(optional)</span><input type="datetime-local" name="closes_at" value="${h(rt && rt.closes_at ? rt.closes_at : "")}"></label>
           <button class="btn primary">Save</button></form></section>`}
       <section class="card c8"><div class="si-top"><h2>Rental list for ${h(shop.name || "the shop")} (${nf(bikes.length)})</h2>
-        <div class="toolbar" style="margin:0"><a class="btn" href="/shop/${encodeURIComponent(await shopToken())}" target="_blank" rel="noopener" title="The live list for ${h(shop.name || "the shop")}: copy this page's link to share it">${h(shop.name || "Shop")}'s live link ↗</a>${bikes.length ? `<a class="btn" href="${base}/rentals.xlsx">Download Excel</a><a class="btn primary" href="https://wa.me/${h(shop.phone || "")}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Send to ${h(shop.name || "shop")} on WhatsApp</a>` : ""}</div></div>
+        <div class="toolbar" style="margin:0"><a class="btn" href="/shop/${encodeURIComponent(await shopToken())}" target="_blank" rel="noopener" title="The live list for ${h(shop.name || "the shop")}: copy this page's link to share it">${h(shop.name || "Shop")}'s live link ↗</a>${bikes.length ? `<a class="btn" href="${base}/rentals.xlsx">Download Excel</a><a class="btn" href="/corporate/signups/rentals-log.xlsx?company=${encodeURIComponent(L.co.code)}">All rides log</a><a class="btn primary" href="https://wa.me/${h(shop.phone || "")}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Send to ${h(shop.name || "shop")} on WhatsApp</a>` : ""}</div></div>
         ${table(["Ref", "Name", "ID", "Height", "Bike type and size"], bikes.map((x) => [x.ref || "—", x.full_name, x.pid, x.height_cm ? `${nf(x.height_cm)} cm` : "—",
           raw(`<form class="sh-size" method="post" action="/corporate/participants/${encodeURIComponent(x.pid)}/bike"><input type="hidden" name="back" value="${h(base)}"><input class="inp sh-type" name="bike_type" value="${h(x.bike_type || "")}" maxlength="30" placeholder="Type" list="bike-types" aria-label="Bike type for ${h(x.full_name)}"><input class="inp" name="bike_size" value="${h(x.bike_size || "")}" maxlength="20" placeholder="Size" list="bike-sizes" aria-label="Bike size for ${h(x.full_name)}"><button class="btn tblbtn">Save</button></form>`)]), { empty: "No rental bikes booked yet." })}
         ${bikes.length ? `<p class="hint" style="margin:6px 0 0">Type and size are saved on the person and show again when she signs up for the next ride.</p>` : ""}
@@ -511,14 +497,41 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     setFlash(req, "ok", "Removed from this ride.");
     res.redirect(`/corporate/signups/${encodeURIComponent(L.co.code)}/${encodeURIComponent(L.ride.key)}`);
   }));
+  const ARR_FILL = { Yes: "FFDCFCE7", No: "FFFEE2E2" };
+  const tint = (row, col) => { const c = row.getCell(col), f = ARR_FILL[c.value]; if (f) { c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: f } }; c.font = { bold: true, color: { argb: c.value === "Yes" ? "FF166534" : "FFB42318" } }; } };
+  // rental bike log: every rental booking of a company (all rides, or a date range), with arrival, for cross-checking with the shop later
+  app.get("/corporate/signups/rentals-log.xlsx", S, wrap(async (req, res) => {
+    const sc = await scope(req); if (!sc.co) return res.status(404).send("Not found");
+    const co = sc.co, ok = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "");
+    const mo = /^\d{4}-\d{2}$/.test(req.query.month || "") ? req.query.month : null; // one month, or everything
+    const from = mo ? mo + "-01" : ok(req.query.from) ? req.query.from : "2000-01-01", to = mo ? addDays(addMonths(mo, 1) + "-01", -1) : ok(req.query.to) ? req.query.to : addDays(R.todayLocal(), AHEAD);
+    const rows = (await pool.query(`SELECT su.ride_key, su.ride_date::text AS d, su.slot, su.ref, su.created_at, p.pid, p.full_name, p.department, coalesce(p.height_cm, su.height_cm) AS height_cm, p.saddle_cm, p.bike_type, p.bike_size,
+        (SELECT to_char(min(a.at), 'HH24:MI') FROM corp_attendance a JOIN corp_sessions s ON s.id = a.session_id WHERE s.company = su.company AND s.session_date = su.ride_date AND a.participant_id = su.participant_id) AS arrived
+      FROM corp_signups su JOIN corp_participants p ON p.id = su.participant_id
+      WHERE su.company = $1 AND su.rent AND su.status = 'Coming' AND su.ride_date BETWEEN $2 AND $3 ORDER BY su.ride_date DESC, su.slot NULLS LAST, p.full_name`, [co.code, from, to])).rows;
+    const today = R.todayLocal(), ExcelJS = require("exceljs"), wb = new ExcelJS.Workbook();
+    const s2 = wb.addWorksheet("Rental bikes");
+    s2.addRow(["Ride date", "Timing", "Booking ref", "Name", "ID", "Department", "Height (cm)", "Saddle (cm)", "Bike type", "Bike size", "Arrived", "Arrival time", "Booked on"]).font = { bold: true };
+    for (const x of rows) s2.addRow([x.d, x.slot ? SL(x.slot) : "", x.ref || "", x.full_name, x.pid, x.department || "", x.height_cm || "", x.saddle_cm != null ? +x.saddle_cm : "", x.bike_type || "", x.bike_size || "",
+      x.d > today ? "" : x.arrived ? "Yes" : "No", x.arrived || "", x.created_at ? new Date(x.created_at).toISOString().slice(0, 10) : ""]);
+    s2.eachRow((row, i) => { if (i > 1) tint(row, 11); });
+    s2.columns = [{ width: 12 }, { width: 11 }, { width: 16 }, { width: 26 }, { width: 13 }, { width: 16 }, { width: 12 }, { width: 12 }, { width: 12 }, { width: 10 }, { width: 9 }, { width: 12 }, { width: 12 }];
+    s2.views = [{ state: "frozen", ySplit: 1 }]; s2.autoFilter = { from: "A1", to: "M1" };
+    await audit(pool, actor(req), "corp.rental.log", "corp_company", co.code, null, { from, to, rows: rows.length });
+    res.set({ "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${co.code}-rental-bike-log-${mo || today}.xlsx"` });
+    res.send(Buffer.from(await wb.xlsx.writeBuffer()));
+  }));
   app.get("/corporate/signups/:code/:key/rentals.xlsx", S, wrap(async (req, res) => {
     const L = await loadRide(req); if (!L) return res.status(404).send("Not found");
     const bikes = (await signups(L.co, L.ride.key)).filter((x) => x.rent), ExcelJS = require("exceljs"), wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("Rental bikes");
     ws.addRow([`${L.co.name} ride · ${dayLabel(L.ride.date)}${L.ride.time ? " · " + t12(L.ride.time) : ""}${L.ride.where ? " · " + L.ride.where : ""}`]).font = { bold: true, size: 13 };
     ws.addRow([`${bikes.length} rental bike${bikes.length === 1 ? "" : "s"}`]); ws.addRow([]);
-    const hr = ws.addRow(["#", "Booking ref", "Name", "Height (cm)", "Bike type", "Bike size"]); hr.font = { bold: true };
-    bikes.forEach((x, i) => ws.addRow([i + 1, x.ref || "", x.full_name, x.height_cm || "", x.bike_type || "", x.bike_size || ""]));
-    ws.columns = [{ width: 5 }, { width: 18 }, { width: 32 }, { width: 13 }, { width: 14 }, { width: 12 }];
+    const arr = L.ride.date <= R.todayLocal() ? await require("./whoscoming").arrivals(L.co, L.ride) : {};
+    const hr = ws.addRow(["#", "Booking ref", "Name", "ID", "Timing", "Height (cm)", "Saddle (cm)", "Bike type", "Bike size", "Arrived", "Arrival time"]); hr.font = { bold: true };
+    bikes.forEach((x, i) => ws.addRow([i + 1, x.ref || "", x.full_name, x.pid, x.slot ? SL(x.slot) : "", x.height_cm || "", x.saddle_cm != null ? +x.saddle_cm : "", x.bike_type || "", x.bike_size || "",
+      L.ride.date > R.todayLocal() ? "" : arr[x.participant_id] ? "Yes" : "No", arr[x.participant_id] || ""]));
+    ws.eachRow((row, i) => { if (i > 4) tint(row, 10); });
+    ws.columns = [{ width: 5 }, { width: 18 }, { width: 28 }, { width: 13 }, { width: 11 }, { width: 12 }, { width: 12 }, { width: 13 }, { width: 10 }, { width: 9 }, { width: 12 }];
     res.set({ "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${L.co.code}-rental-bikes-${L.ride.date}.xlsx"` });
     res.send(Buffer.from(await wb.xlsx.writeBuffer()));
   }));
