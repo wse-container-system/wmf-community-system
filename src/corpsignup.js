@@ -387,9 +387,9 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     const shop = await shopOf(), shopLink = `${(process.env.PUBLIC_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "")}/shop/${await shopToken()}`;
     const msg = `Hi ladies! Sign up for the ${co.name} rides here and book a rental bike if you need one: ${link}`;
     res.send(page(req, "Ride sign-ups", `<div class="card-head"><div><h2 style="font-size:22px">Ride sign-ups</h2><p class="muted" style="margin:2px 0 0">Participants sign up for rides, book rental bikes and see who's coming.</p></div>${coSelect(sc)}</div>
-      <div class="grid"><section class="card c8"><h2>${h(co.name)}: upcoming rides</h2>
+      <div class="grid"><section class="card c8"><div class="card-head"><h2>${h(co.name)}: upcoming rides</h2><a class="btn tblbtn" href="/corporate/signups/rentals-log.xlsx?company=${encodeURIComponent(co.code)}" title="Every rental bike booking so far, with who arrived: for cross-checking with ${h(shop.name || "the shop")}">⬇ Rental bike log (Excel)</a></div>
         ${table(["Date", "Session", "Coming", "Rental bikes", ""], rides.map((x) => { const c = cnt[x.key] || {}, rt = rts[x.key];
-          return [dayLabel(x.date) + (whenTxt(x) ? " · " + whenTxt(x) : ""), raw(`${h(x.title)}${x.cancelled ? ' <span class="badge">Cancelled</span>' : ""}`), x.slots.length && c.n ? `${nf(c.n)} (${x.slots.map((sl) => `${nf((c.bySlot || {})[sl] || 0)} at ${SL(sl)}`).join(", ")})` : nf(c.n || 0), !x.bikes ? "Off" : c.bikes ? nf(c.bikes) : "—",
+          return [dayLabel(x.date) + (whenTxt(x) ? " · " + whenTxt(x) : ""), raw(`${h(x.title)}${x.cancelled ? ' <span class="badge">No ride</span>' : ""}`), x.slots.length && c.n ? `${nf(c.n)} (${x.slots.map((sl) => `${nf((c.bySlot || {})[sl] || 0)} at ${SL(sl)}`).join(", ")})` : nf(c.n || 0), !x.bikes ? "Off" : c.bikes ? nf(c.bikes) : "—",
             raw(`<a class="btn tblbtn primary" href="/corporate/coming?${h(new URLSearchParams({ company: co.code, ride: x.key }))}">Who's coming</a> <a class="btn tblbtn" href="/corporate/signups/${encodeURIComponent(co.code)}/${encodeURIComponent(x.key)}">Bikes</a>`)]; }), { num: [2], empty: "No rides in the next 8 weeks. Add them on Corporate → Schedule." })}</section>
       <section class="card c4"><h2>Share with ${h(co.name)}</h2><p class="lead">One link for everyone at ${h(co.name)}. No sign-in: they use their work email or ID.</p>
         <div class="sc-row"><input class="inp" value="${h(link)}" readonly aria-label="Sign-up link"><button class="btn" type="button" data-copy="${h(link)}">Copy</button></div>
@@ -468,7 +468,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
           <label>Booking closes <span class="hint">(optional)</span><input type="datetime-local" name="closes_at" value="${h(rt && rt.closes_at ? rt.closes_at : "")}"></label>
           <button class="btn primary">Save</button></form></section>`}
       <section class="card c8"><div class="si-top"><h2>Rental list for ${h(shop.name || "the shop")} (${nf(bikes.length)})</h2>
-        <div class="toolbar" style="margin:0"><a class="btn" href="/shop/${encodeURIComponent(await shopToken())}" target="_blank" rel="noopener" title="The live list for ${h(shop.name || "the shop")}: copy this page's link to share it">${h(shop.name || "Shop")}'s live link ↗</a>${bikes.length ? `<a class="btn" href="${base}/rentals.xlsx">Download Excel</a><a class="btn primary" href="https://wa.me/${h(shop.phone || "")}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Send to ${h(shop.name || "shop")} on WhatsApp</a>` : ""}</div></div>
+        <div class="toolbar" style="margin:0"><a class="btn" href="/shop/${encodeURIComponent(await shopToken())}" target="_blank" rel="noopener" title="The live list for ${h(shop.name || "the shop")}: copy this page's link to share it">${h(shop.name || "Shop")}'s live link ↗</a>${bikes.length ? `<a class="btn" href="${base}/rentals.xlsx">Download Excel</a><a class="btn" href="/corporate/signups/rentals-log.xlsx?company=${encodeURIComponent(L.co.code)}">All rides log</a><a class="btn primary" href="https://wa.me/${h(shop.phone || "")}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Send to ${h(shop.name || "shop")} on WhatsApp</a>` : ""}</div></div>
         ${table(["Ref", "Name", "ID", "Height", "Bike type and size"], bikes.map((x) => [x.ref || "—", x.full_name, x.pid, x.height_cm ? `${nf(x.height_cm)} cm` : "—",
           raw(`<form class="sh-size" method="post" action="/corporate/participants/${encodeURIComponent(x.pid)}/bike"><input type="hidden" name="back" value="${h(base)}"><input class="inp sh-type" name="bike_type" value="${h(x.bike_type || "")}" maxlength="30" placeholder="Type" list="bike-types" aria-label="Bike type for ${h(x.full_name)}"><input class="inp" name="bike_size" value="${h(x.bike_size || "")}" maxlength="20" placeholder="Size" list="bike-sizes" aria-label="Bike size for ${h(x.full_name)}"><button class="btn tblbtn">Save</button></form>`)]), { empty: "No rental bikes booked yet." })}
         ${bikes.length ? `<p class="hint" style="margin:6px 0 0">Type and size are saved on the person and show again when she signs up for the next ride.</p>` : ""}
@@ -495,14 +495,43 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     setFlash(req, "ok", "Removed from this ride.");
     res.redirect(`/corporate/signups/${encodeURIComponent(L.co.code)}/${encodeURIComponent(L.ride.key)}`);
   }));
+  // rental bike log: every rental booking of a company (all rides, or a date range), with arrival, for cross-checking with the shop later
+  app.get("/corporate/signups/rentals-log.xlsx", S, wrap(async (req, res) => {
+    const sc = await scope(req); if (!sc.co) return res.status(404).send("Not found");
+    const co = sc.co, ok = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "");
+    const from = ok(req.query.from) ? req.query.from : "2000-01-01", to = ok(req.query.to) ? req.query.to : addDays(R.todayLocal(), AHEAD);
+    const rows = (await pool.query(`SELECT su.ride_key, su.ride_date::text AS d, su.slot, su.ref, su.created_at, p.pid, p.full_name, p.department, coalesce(p.height_cm, su.height_cm) AS height_cm, p.saddle_cm, p.bike_type, p.bike_size,
+        (SELECT to_char(min(a.at), 'HH24:MI') FROM corp_attendance a JOIN corp_sessions s ON s.id = a.session_id WHERE s.company = su.company AND s.session_date = su.ride_date AND a.participant_id = su.participant_id) AS arrived
+      FROM corp_signups su JOIN corp_participants p ON p.id = su.participant_id
+      WHERE su.company = $1 AND su.rent AND su.status = 'Coming' AND su.ride_date BETWEEN $2 AND $3 ORDER BY su.ride_date DESC, su.slot NULLS LAST, p.full_name`, [co.code, from, to])).rows;
+    const today = R.todayLocal(), ExcelJS = require("exceljs"), wb = new ExcelJS.Workbook();
+    // sheet 1: one line per ride (booked, arrived, no-shows)
+    const s1 = wb.addWorksheet("By ride"); s1.addRow([`${co.name} · rental bikes · exported ${dayLabel(today)}`]).font = { bold: true, size: 13 }; s1.addRow([]);
+    s1.addRow(["Ride date", "Bikes booked", "Arrived", "Did not arrive", "Arrival rate"]).font = { bold: true };
+    const byRide = new Map(); for (const x of rows) (byRide.get(x.d) || byRide.set(x.d, []).get(x.d)).push(x);
+    for (const [d, l] of byRide) { const past = d <= today, n = l.filter((x) => x.arrived).length; s1.addRow([dayLabel(d), l.length, past ? n : "", past ? l.length - n : "", past && l.length ? Math.round((n / l.length) * 100) + "%" : ""]); }
+    s1.columns = [{ width: 20 }, { width: 13 }, { width: 10 }, { width: 15 }, { width: 12 }];
+    // sheet 2: every booking
+    const s2 = wb.addWorksheet("All bookings");
+    s2.addRow(["Ride date", "Timing", "Booking ref", "Name", "ID", "Department", "Height (cm)", "Saddle (cm)", "Bike type", "Bike size", "Arrived", "Arrival time", "Booked on"]).font = { bold: true };
+    for (const x of rows) s2.addRow([x.d, x.slot ? SL(x.slot) : "", x.ref || "", x.full_name, x.pid, x.department || "", x.height_cm || "", x.saddle_cm != null ? +x.saddle_cm : "", x.bike_type || "", x.bike_size || "",
+      x.d > today ? "" : x.arrived ? "Yes" : "No", x.arrived || "", x.created_at ? new Date(x.created_at).toISOString().slice(0, 10) : ""]);
+    s2.columns = [{ width: 12 }, { width: 11 }, { width: 16 }, { width: 26 }, { width: 13 }, { width: 16 }, { width: 12 }, { width: 12 }, { width: 12 }, { width: 10 }, { width: 9 }, { width: 12 }, { width: 12 }];
+    s2.views = [{ state: "frozen", ySplit: 1 }]; s2.autoFilter = { from: "A1", to: "M1" };
+    await audit(pool, actor(req), "corp.rental.log", "corp_company", co.code, null, { from, to, rows: rows.length });
+    res.set({ "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${co.code}-rental-bike-log-${today}.xlsx"` });
+    res.send(Buffer.from(await wb.xlsx.writeBuffer()));
+  }));
   app.get("/corporate/signups/:code/:key/rentals.xlsx", S, wrap(async (req, res) => {
     const L = await loadRide(req); if (!L) return res.status(404).send("Not found");
     const bikes = (await signups(L.co, L.ride.key)).filter((x) => x.rent), ExcelJS = require("exceljs"), wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("Rental bikes");
     ws.addRow([`${L.co.name} ride · ${dayLabel(L.ride.date)}${L.ride.time ? " · " + t12(L.ride.time) : ""}${L.ride.where ? " · " + L.ride.where : ""}`]).font = { bold: true, size: 13 };
     ws.addRow([`${bikes.length} rental bike${bikes.length === 1 ? "" : "s"}`]); ws.addRow([]);
-    const hr = ws.addRow(["#", "Booking ref", "Name", "Height (cm)", "Bike type", "Bike size"]); hr.font = { bold: true };
-    bikes.forEach((x, i) => ws.addRow([i + 1, x.ref || "", x.full_name, x.height_cm || "", x.bike_type || "", x.bike_size || ""]));
-    ws.columns = [{ width: 5 }, { width: 18 }, { width: 32 }, { width: 13 }, { width: 14 }, { width: 12 }];
+    const arr = L.ride.date <= R.todayLocal() ? await require("./whoscoming").arrivals(L.co, L.ride) : {};
+    const hr = ws.addRow(["#", "Booking ref", "Name", "ID", "Timing", "Height (cm)", "Saddle (cm)", "Bike type", "Bike size", "Arrived", "Arrival time"]); hr.font = { bold: true };
+    bikes.forEach((x, i) => ws.addRow([i + 1, x.ref || "", x.full_name, x.pid, x.slot ? SL(x.slot) : "", x.height_cm || "", x.saddle_cm != null ? +x.saddle_cm : "", x.bike_type || "", x.bike_size || "",
+      L.ride.date > R.todayLocal() ? "" : arr[x.participant_id] ? "Yes" : "No", arr[x.participant_id] || ""]));
+    ws.columns = [{ width: 5 }, { width: 18 }, { width: 28 }, { width: 13 }, { width: 11 }, { width: 12 }, { width: 12 }, { width: 13 }, { width: 10 }, { width: 9 }, { width: 12 }];
     res.set({ "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${L.co.code}-rental-bikes-${L.ride.date}.xlsx"` });
     res.send(Buffer.from(await wb.xlsx.writeBuffer()));
   }));
