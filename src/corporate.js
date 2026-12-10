@@ -21,6 +21,7 @@ const stChip = (s) => `<span class="status-chip st-${h(String(s).split(/[ /]/)[0
 const label = (s, co) => `${C.sessionName(s, co)}${s.start_time ? " · " + s.start_time : ""}`;
 // tap-to-call / WhatsApp for a phone on file (staff pages only)
 const telActs = (num, wa = true) => { const d = R.normPhone(num); return d.length >= 7 ? `<a class="btn tblbtn" href="tel:+${h(d)}">Call</a>${wa ? `<a class="btn tblbtn" href="https://wa.me/${h(d)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}` : ""; };
+const saddle = (v) => { const n = Math.round(parseFloat(String(v == null ? "" : v).replace(",", ".")) * 2) / 2; return n >= 40 && n <= 110 ? n : null; };
 const hasEm = (p) => !!(R.clean(p.emergency_contact_name) || R.clean(p.emergency_contact_phone));
 const sessLink = (s, co) => `<a href="/corporate/session/${s.id}">${h(C.sessionName(s, co))}</a>`;
 
@@ -702,6 +703,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
           <div class="row2"><label>Community<select name="community"><option value="">Not recorded</option>${[...C.COMMUNITIES, "Other"].map((x) => opt(x, x, p.community)).join("")}</select></label>
             <label>Gender<select name="gender"><option value="">Not recorded</option>${["Female", "Male"].map((x) => opt(x, x, p.gender)).join("")}</select></label></div>
           <div class="row2"><label>Height (cm)<input type="number" name="height_cm" min="120" max="210" value="${h(p.height_cm || "")}"></label><label>Bike size<input name="bike_size" value="${h(p.bike_size)}" maxlength="30"></label></div>
+          <div class="row2"><label>Saddle height (cm)<input type="number" name="saddle_cm" min="40" max="110" step="0.5" inputmode="decimal" value="${p.saddle_cm != null ? h(+p.saddle_cm) : ""}"></label><span></span></div>
           <div class="row2"><label>Bike type<input name="bike_type" value="${h(p.bike_type || "")}" maxlength="30" placeholder="Road, Hybrid, Mountain"></label><label>Mobile<input name="mobile" value="${h(p.mobile || "")}" maxlength="30" inputmode="tel" autocomplete="off" placeholder="05x xxx xxxx"></label></div>
           <div class="row2"><label>Emergency contact name<input name="emergency_contact_name" value="${h(p.emergency_contact_name || "")}" maxlength="120" autocomplete="off"></label><label>Emergency contact phone<input name="emergency_contact_phone" value="${h(p.emergency_contact_phone || "")}" maxlength="30" inputmode="tel" autocomplete="off" placeholder="05x xxx xxxx"></label></div>
           <div class="row2"><label>Status<select name="status">${["Active", "Inactive"].map((x) => opt(x, x, p.status)).join("")}</select></label></div>
@@ -725,7 +727,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     if (!R.clean(b.full_name)) { setFlash(req, "err", "The name can't be empty."); return res.redirect(back); }
     if (b.email && !R.EMAIL_RE.test(R.normEmail(b.email))) { setFlash(req, "err", "That email doesn't look right."); return res.redirect(back); }
     const upd = { full_name: R.clean(b.full_name), name_key: C.nameKey(b.full_name), email: R.normEmail(b.email) || null, community: R.clean(b.community) || null, gender: R.clean(b.gender) || null,
-      bike_size: R.clean(b.bike_size) || null, bike_type: R.clean(b.bike_type).slice(0, 30) || null, height_cm: (+b.height_cm >= 120 && +b.height_cm <= 210) ? Math.round(+b.height_cm) : null, status: b.status === "Inactive" ? "Inactive" : "Active", notes: R.clean(b.notes) || null,
+      bike_size: R.clean(b.bike_size) || null, bike_type: R.clean(b.bike_type).slice(0, 30) || null, height_cm: (+b.height_cm >= 120 && +b.height_cm <= 210) ? Math.round(+b.height_cm) : null, ...("saddle_cm" in b ? { saddle_cm: saddle(b.saddle_cm) } : {}), status: b.status === "Inactive" ? "Inactive" : "Active", notes: R.clean(b.notes) || null,
       ...("mobile" in b ? contactFields(b) : {}) };
     await tx(async (c) => {
       const k = Object.keys(upd);
@@ -747,6 +749,21 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     });
     if (req.get("accept") === "application/json") return res.json({ ok: true, ...upd });
     setFlash(req, "ok", `${L.p.full_name}: bike saved${upd.bike_type || upd.bike_size ? ` (${[upd.bike_type, upd.bike_size && "size " + upd.bike_size].filter(Boolean).join(", ")})` : ""}. It shows for her next rides too.`);
+    res.redirect(303, back);
+  }));
+  // saddle height (cm), set on the phone from Who's coming / the scanner; kept on her record for the next rides
+  app.post("/corporate/participants/:pid/saddle", S, wrap(async (req, res) => {
+    const L = await loadParticipant(req), b = req.body || {}, json = /json/.test(req.get("accept") || "");
+    const back = /^\/corporate\/[^\s#]*$/.test(String(b.back || "")) && !String(b.back).startsWith("//") ? String(b.back) : "/corporate/coming";
+    if (!L) return json ? res.status(404).json({ ok: false }) : res.redirect(303, back);
+    const v = saddle(b.saddle_cm);
+    if (R.clean(b.saddle_cm) && v == null) { if (json) return res.status(400).json({ ok: false, error: "Enter the saddle height in cm, e.g. 72.5" }); setFlash(req, "err", "Enter the saddle height in cm, e.g. 72.5"); return res.redirect(303, back); }
+    await tx(async (c) => {
+      await c.query("UPDATE corp_participants SET saddle_cm = $2, updated_at = now() WHERE id = $1", [L.p.id, v]);
+      await audit(c, actor(req), "corp.saddle", "corp_participant", L.p.pid, { saddle_cm: L.p.saddle_cm }, { saddle_cm: v });
+    });
+    if (json) return res.json({ ok: true, saddle_cm: v });
+    setFlash(req, "ok", v == null ? `${L.p.full_name}: saddle height cleared.` : `${L.p.full_name}: saddle height ${v} cm saved for her next rides.`);
     res.redirect(303, back);
   }));
   app.post("/corporate/participants/:pid/delete", A, wrap(async (req, res) => {
@@ -960,7 +977,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
         <div id="newDone" hidden></div></details></section>
       <section class="card narrow"><h2>This session</h2><ul class="log" id="log"><li class="muted">No scans yet on this device.</li></ul></section>` : ""}`.replace('<section class="card narrow"><h2>Forgot their QR code?</h2>',
       `<section class="card narrow sc-card sc-wc" id="wcBox" data-src="/corporate/scan/coming">${coming.html}</section><section class="card narrow"><h2>Forgot their QR code?</h2>`),
-    { active: "/corporate/scan", scripts: options.length ? `<script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/corpqr.js"></script><script src="/corp-scan.js"></script><script src="/scanwc.js"></script>` : "" }));
+    { active: "/corporate/scan", scripts: options.length ? `<script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/corpqr.js"></script><script src="/corp-scan.js"></script><script src="/scanwc.js"></script><script src="/saddle.js"></script>` : "" }));
   }));
   // Who's coming inside the staff scanner (signed-in staff: contact details on tap)
   const scanComing = async (req) => {
@@ -1050,6 +1067,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     weekday: Math.min(6, Math.max(0, +b.weekday || 0)), week: C.WEEKS.some((w) => String(w[0]) === String(b.week)) ? +b.week : 0,
     start_time: /^\d{2}:\d{2}$/.test(b.start_time || "") ? b.start_time : null, location: R.clean(b.location) || null, map_url: /^https:\/\/\S+$/i.test(R.clean(b.map_url)) ? R.clean(b.map_url).slice(0, 300) : null,
     starts: /^\d{4}-\d{2}-\d{2}$/.test(b.starts || "") ? b.starts : R.todayLocal(), ends: /^\d{4}-\d{2}-\d{2}$/.test(b.ends || "") ? b.ends : null, slots: C.parseSlots(b.slots).join(",") || null,
+    rent_bikes: b.rent_bikes !== "0",
   });
   const schedRow = (x, co, action) => `<form class="inline-form" method="post" action="${action}" style="padding:8px 0;border-bottom:1px solid var(--line)">
       <select class="inp" name="kind" aria-label="Activity">${C.KINDS.map((k) => opt(k, k === C.RIDE ? "Ride" : k, x.kind)).join("")}</select>
@@ -1062,6 +1080,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
       <input class="inp" name="slots" value="${h(String(x.slots || "").split(",").filter(Boolean).join(", "))}" placeholder="Timings, e.g. 18:00-19:00, 19:00-20:00" aria-label="Timings to choose from" title="Optional: timings people choose from when they sign up" maxlength="120" style="width:230px">
       <label class="muted" style="font-size:13px">From <input class="inp" type="date" name="starts" value="${h(x.starts || R.todayLocal())}"></label>
       <label class="muted" style="font-size:13px">Until <input class="inp" type="date" name="ends" value="${h(x.ends)}"></label>
+      <select class="inp" name="rent_bikes" aria-label="Rental bikes on the sign-up" title="Show the rental bike option on the sign-up. Switch off for rides where nobody needs to book a bike.">${opt("1", "Rental bikes: on", x.rent_bikes === false ? "0" : "1")}${opt("0", "Rental bikes: off", x.rent_bikes === false ? "0" : "1")}</select>
       ${x.id ? `<select class="inp" name="active" aria-label="On or paused">${opt("1", "On", x.active ? "1" : "0")}${opt("0", "Paused", x.active ? "1" : "0")}</select>
         <button class="btn tblbtn">Save</button><button class="btn tblbtn danger" name="action" value="delete" formnovalidate>Remove</button>` : `<button class="btn primary tblbtn">Add</button>`}
     </form>`;
@@ -1070,28 +1089,50 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     const all = await C.schedules(pool, codes, { all: true });
     const occ = await C.occurrences(pool, codes, addDays(today, -21), addDays(today, 56));
     const counts = new Map((await pool.query("SELECT session_id, count(*)::int n FROM corp_attendance WHERE session_id = ANY($1) GROUP BY session_id", [occ.filter((o) => o.session).map((o) => o.session.id)])).rows.map((r) => [r.session_id, r.n]));
+    const bikeOv = new Map((await pool.query("SELECT company, ride_key, rent_on FROM corp_ride_rental WHERE company = ANY($1) AND rent_on IS NOT NULL AND ride_date >= $2", [codes, today])).rows.map((r) => [r.company + "|" + r.ride_key, r.rent_on]));
+    const bikesOn = (o) => { const k = o.sc.company + "|" + `${o.date}_sc${o.sc.id}`; return bikeOv.has(k) ? bikeOv.get(k) : o.sc.rent_bikes !== false; };
+    const blockedAll = (await pool.query("SELECT company, session_date AS d, remarks FROM corp_sessions WHERE company = ANY($1) AND status = 'Cancelled' AND session_date >= $2 ORDER BY session_date", [codes, today])).rows;
+    const DOW3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], dow = (d) => DOW3[new Date(d + "T12:00:00Z").getUTCDay()];
     const dateRow = (o, co) => {
       const s = o.session, past = o.date < today, n = s ? counts.get(s.id) || 0 : 0;
-      const status = s ? (s.status === "Cancelled" ? `Cancelled${s.remarks ? ": " + s.remarks : ""}` : `${s.status} · ${n || s.headcount || 0} attended`) : past ? "Nothing recorded" : o.date === today ? "Today · opens at the first scan" : "Planned";
+      const status = s ? (s.status === "Cancelled" ? `No ride${s.remarks ? ": " + s.remarks : ""}` : `${s.status} · ${n || s.headcount || 0} attended`) : past ? "Nothing recorded" : o.date === today ? "Today · opens at the first scan" : "Planned";
       const act = s && s.status === "Cancelled"
-        ? (n ? "" : `<form method="post" action="/corporate/schedule/${o.sc.id}/date" class="inline-form"><input type="hidden" name="date" value="${o.date}"><button class="btn tblbtn" name="action" value="restore">Undo cancel</button></form>`)
+        ? (n || past ? "" : `<form method="post" action="/corporate/schedule/${o.sc.id}/date" class="inline-form"><input type="hidden" name="date" value="${o.date}"><button class="btn tblbtn" name="action" value="restore">Unblock</button></form>`)
         : `${s ? `<a class="btn tblbtn" href="/corporate/session/${s.id}">Open</a>` : past || o.date === today ? `<form method="post" action="/corporate/sessions" class="inline-form"><input type="hidden" name="company" value="${h(co.code)}"><input type="hidden" name="session_date" value="${o.date}"><input type="hidden" name="kind" value="${h(o.sc.kind)}"><input type="hidden" name="title" value="${h(o.sc.title)}"><input type="hidden" name="status" value="Held"><button class="btn tblbtn">Record attendance</button></form>` : ""}
-           ${!s || !n ? `<form method="post" action="/corporate/schedule/${o.sc.id}/date" class="inline-form"><input type="hidden" name="date" value="${o.date}"><input class="inp" name="reason" placeholder="Reason (holiday, weather…)" maxlength="120" style="width:180px" aria-label="Reason"><button class="btn tblbtn danger" name="action" value="cancel">Cancel this date</button></form>` : ""}`;
-      return [fmtDate(o.date) + " " + ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(o.date + "T12:00:00Z").getUTCDay()], C.schedName(o.sc, co) + (o.sc.start_time ? " · " + o.sc.start_time : ""), raw(`<span class="status-chip st-${s ? s.status : past ? "Absent" : "Scheduled"}">${h(status)}</span>`), raw(act)];
+           ${(!s || !n) && !past ? `<form method="post" action="/corporate/schedule/${o.sc.id}/date" class="inline-form"><input type="hidden" name="date" value="${o.date}"><button class="btn tblbtn" name="action" value="cancel">Block</button></form>` : ""}
+           ${!past && o.sc.kind === C.RIDE ? `<form method="post" action="/corporate/ridebikes" class="inline-form"><input type="hidden" name="sc" value="${o.sc.id}"><input type="hidden" name="date" value="${o.date}"><button class="btn tblbtn bk-tg${bikesOn(o) ? "" : " off"}" name="on" value="${bikesOn(o) ? "0" : "1"}" title="Rental bike option on the sign-up for this date">${bikesOn(o) ? "🚲 Bikes on" : "🚲 Bikes off"}</button></form>` : ""}`;
+      return [fmtDate(o.date) + " " + dow(o.date), C.schedName(o.sc, co) + (o.sc.start_time ? " · " + o.sc.start_time : ""), raw(`<span class="status-chip st-${s ? s.status : past ? "Absent" : "Scheduled"}">${h(status)}</span>`), raw(act)];
+    };
+    // "No-ride dates": block a date in one step (date + reason), and the dates already blocked as chips with Unblock
+    const blockBox = (co, dates) => {
+      const next = dates.filter((o) => o.date >= today && !(o.session && o.session.status === "Cancelled")).map((o) => o.date);
+      const blocked = [...new Map(blockedAll.filter((x) => x.company === co.code).map((x) => [x.d, x.remarks])).entries()];
+      const id = "nr-" + co.code;
+      return `<div class="nr-box"><h3>No-ride dates</h3>
+        <form class="nr-form" method="post" action="/corporate/noride"><input type="hidden" name="company" value="${h(co.code)}">
+          <label><span>Date</span><input class="inp" type="date" name="date" required min="${today}" list="${id}-d"></label>
+          <datalist id="${id}-d">${[...new Set(next)].slice(0, 12).map((d) => `<option value="${d}">${dow(d)} ${h(fmtDate(d))}</option>`).join("")}</datalist>
+          <label class="nr-why"><span>Reason <i class="muted">(optional, riders see it)</i></span><input class="inp" name="reason" maxlength="120" placeholder="e.g. Public holiday" list="nr-why"></label>
+          <button class="btn primary tblbtn">Block date</button></form>
+        ${blocked.length ? `<ul class="nr-list">${blocked.map(([d, why]) => `<li><span><b>${dow(d)} ${h(fmtDate(d))}</b>${why ? `<span class="muted"> · ${h(why)}</span>` : ""}</span>
+          <form method="post" action="/corporate/noride"><input type="hidden" name="company" value="${h(co.code)}"><input type="hidden" name="date" value="${d}"><button class="btn tblbtn" name="action" value="unblock">Unblock</button></form></li>`).join("")}</ul>`
+          : '<p class="muted nr-none">No dates blocked. Riders can sign up for every planned ride.</p>'}</div>`;
     };
     const cards = list.map((co) => {
       const mine = all.filter((x) => x.company === co.code), dates = occ.filter((o) => o.sc.company === co.code);
       return `<section class="card" id="${h(co.code)}"><h2>${coChip(co)}</h2>
         <p class="lead">${mine.filter((x) => x.active).map((x) => `<b>${h(C.schedName(x, co))}</b>: ${h(C.scheduleText(x))}`).join(" · ") || "No regular sessions yet."}</p>
+        ${mine.some((x) => x.active) ? blockBox(co, dates) : ""}
         ${mine.map((x) => schedRow(x, co, `/corporate/schedule/${x.id}`)).join("")}
         <details style="margin-top:8px"><summary><b>Add a regular session</b></summary>${schedRow({ kind: C.RIDE, title: "", week: 0, weekday: 4, start_time: "", location: co.location || "", starts: today, ends: "", active: true }, co, `/corporate/schedule?company=${encodeURIComponent(co.code)}`)}</details>
         <h3 style="font-size:15px;margin-top:14px">Dates (last 3 weeks and next 8 weeks)</h3>
-        ${table(["Date", "Session", "Status", ""], dates.map((o) => dateRow(o, co)), { empty: "No planned dates in this window." })}</section>`;
+        <div class="sch-dates">${table(["Date", "Session", "Status", ""], dates.map((o) => dateRow(o, co)), { empty: "No planned dates in this window." })}</div></section>`;
     });
     res.send(page(req, "Corporate schedule", `
       <section class="card"><h2>Regular sessions</h2><p class="lead">Set each company's regular sessions once: which day, which week of the month (every week, or e.g. the 1st Thursday), time and place.
-        On the day, the session appears on the scanner and the company link by itself, and opens at the first scan. Holiday or bad weather? <b>Cancel this date</b> below; the rest of the schedule stays the same.
+        On the day, the session appears on the scanner and the company link by itself, and opens at the first scan. Holiday or no ride that day? Use <b>No-ride dates</b> to block the date: the sign-up shows "No ride" and nobody can sign up; the rest of the schedule stays the same.
         "1st Thursday" means the first Thursday of the month (days 1–7), "2nd" days 8–14, and so on.</p></section>
+      <datalist id="nr-why">${["Public holiday", "Weather", "Event on the island", "Ramadan / Eid", "Venue closed"].map((x) => `<option value="${x}">`).join("")}</datalist>
       ${cards.join("")}`, { active: "/corporate/schedule" }));
   }));
   async function schedAllowed(req, id) {
@@ -1121,22 +1162,62 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     }
     res.redirect("/corporate/schedule#" + x.company);
   }));
+  /**
+   * Block a date (no ride) or put it back on, for every regular session of the company on that day. A blocked date is a
+   * cancelled session with the reason; sign-ups on it are kept (they come back if the date is unblocked). Undo-able.
+   */
+  async function setBlocked(req, co, d, block, reason) {
+    const occ = (await C.occurrences(pool, [co.code], d, d)).filter((o) => o.sc.active !== false);
+    if (!occ.length) return { err: `Nothing is planned for ${co.name} on ${fmtDate(d)}.` };
+    let busy = 0, coming = 0;
+    const undo = await tx(async (c) => {
+      const ops = await U.watch(c, [["corp_sessions", "company = $1 AND session_date = $2", [co.code, d]]]);
+      for (const o of occ) {
+        const s = (await c.query("SELECT * FROM corp_sessions WHERE company = $1 AND session_date = $2 AND kind = $3 AND title = $4", [co.code, d, o.sc.kind, o.sc.title || ""])).rows[0];
+        const n = s ? Number((await c.query("SELECT count(*) n FROM corp_attendance WHERE session_id = $1", [s.id])).rows[0].n) : 0;
+        if (n) { busy++; continue; } // people already checked in: leave it alone
+        if (block) {
+          const x = s || await C.ensureSession(c, { company: co.code, date: d, kind: o.sc.kind, title: o.sc.title, status: "Cancelled", by: actor(req) });
+          await c.query("UPDATE corp_sessions SET status = 'Cancelled', remarks = $2 WHERE id = $1", [x.id, R.clean(reason).slice(0, 120) || null]);
+        } else if (s && s.status === "Cancelled") await c.query("DELETE FROM corp_sessions WHERE id = $1", [s.id]);
+      }
+      coming = Number((await c.query("SELECT count(*) n FROM corp_signups WHERE company = $1 AND ride_key LIKE $2 AND status = 'Coming'", [co.code, d + "\\_%"])).rows[0].n);
+      await audit(c, actor(req), block ? "corp.schedule.block" : "corp.schedule.unblock", "corp_company", co.code, null, { date: d, reason: R.clean(reason) || null });
+      return U.save(c, actor(req), `${block ? "Blocked" : "Unblocked"} ${co.name} ${fmtDate(d)}`, ops);
+    });
+    if (busy && busy === occ.length) return { err: `${fmtDate(d)} already has check-ins, so it can't be blocked.` };
+    const day = `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(d + "T12:00:00Z").getUTCDay()]} ${fmtDate(d)}`;
+    return { undo, msg: block ? `${day} blocked: no ride. The sign-up shows "No ride" and nobody can sign up.${coming ? ` ${coming} ${coming === 1 ? "person had" : "people had"} already signed up; they'll see "No ride" on the link.` : ""}`
+      : `${day} is back on. Sign-up is open again${coming ? ` and the ${coming} earlier ${coming === 1 ? "sign-up is" : "sign-ups are"} back` : ""}.` };
+  }
+  app.post("/corporate/noride", S, wrap(async (req, res) => {
+    const b = req.body || {}, co = (await C.companiesFor(user(req))).find((x) => x.code === b.company), d = b.date;
+    if (!co) return res.redirect("/corporate/schedule");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d || "") || d < R.todayLocal()) { setFlash(req, "err", "Pick today or a date ahead."); return res.redirect("/corporate/schedule#" + co.code); }
+    const r = await setBlocked(req, co, d, b.action !== "unblock", b.reason);
+    setFlash(req, r.err ? "err" : "ok", r.err || r.msg, r.undo);
+    res.redirect("/corporate/schedule#" + co.code);
+  }));
+  // rental bikes on/off for one date (overrides the regular session's setting); undo-able
+  app.post("/corporate/ridebikes", S, wrap(async (req, res) => {
+    const x = await schedAllowed(req, req.body.sc), d = req.body.date;
+    if (!x || !/^\d{4}-\d{2}-\d{2}$/.test(d || "")) return res.redirect("/corporate/schedule");
+    const key = `${d}_sc${x.id}`, on = req.body.on === "1", same = on === (x.rent_bikes !== false);
+    const undo = await tx(async (c) => {
+      const ops = await U.watch(c, [["corp_ride_rental", "company = $1 AND ride_key = $2", [x.company, key]]]);
+      await c.query(`INSERT INTO corp_ride_rental (company, ride_key, ride_date, rent_on) VALUES ($1,$2,$3,$4) ON CONFLICT (company, ride_key) DO UPDATE SET rent_on = $4`, [x.company, key, d, same ? null : on]);
+      await audit(c, actor(req), "corp.ride.bikes", "corp_ride", `${x.company}:${key}`, null, { on });
+      return U.save(c, actor(req), `Rental bikes ${on ? "on" : "off"} for ${x.company} ${fmtDate(d)}`, ops);
+    });
+    setFlash(req, "ok", on ? `Rental bikes are back on the sign-up for ${fmtDate(d)}.` : `Rental bikes switched off for ${fmtDate(d)}: riders won't see a bike option.`, undo);
+    res.redirect("/corporate/schedule#" + x.company);
+  }));
   app.post("/corporate/schedule/:id/date", S, wrap(async (req, res) => {
     const x = await schedAllowed(req, req.params.id), d = req.body.date;
     if (!x || !/^\d{4}-\d{2}-\d{2}$/.test(d || "")) return res.redirect("/corporate/schedule");
-    await tx(async (c) => {
-      if (req.body.action === "restore") {
-        const s = (await c.query("SELECT * FROM corp_sessions WHERE company = $1 AND session_date = $2 AND kind = $3 AND title = $4", [x.company, d, x.kind, x.title || ""])).rows[0];
-        const n = s ? Number((await c.query("SELECT count(*) n FROM corp_attendance WHERE session_id = $1", [s.id])).rows[0].n) : 0;
-        if (s && s.status === "Cancelled" && !n) await c.query("DELETE FROM corp_sessions WHERE id = $1", [s.id]);
-        await audit(c, actor(req), "corp.schedule.restore", "corp_schedule", String(x.id), null, { date: d });
-      } else {
-        const s = await C.ensureSession(c, { company: x.company, date: d, kind: x.kind, title: x.title, status: "Cancelled", by: actor(req) });
-        await c.query("UPDATE corp_sessions SET status = 'Cancelled', remarks = coalesce($2, remarks) WHERE id = $1", [s.id, R.clean(req.body.reason) || null]);
-        await audit(c, actor(req), "corp.schedule.cancel", "corp_schedule", String(x.id), null, { date: d, reason: R.clean(req.body.reason) });
-      }
-    });
-    setFlash(req, "ok", req.body.action === "restore" ? `${fmtDate(d)} is back on.` : `${fmtDate(d)} cancelled. It won't appear on the scanner, and reports count it as cancelled.`);
+    const co = (await C.companiesFor(user(req))).find((c) => c.code === x.company);
+    const r = await setBlocked(req, co, d, req.body.action !== "restore", req.body.reason);
+    setFlash(req, r.err ? "err" : "ok", r.err || r.msg, r.undo);
     res.redirect("/corporate/schedule#" + x.company);
   }));
 

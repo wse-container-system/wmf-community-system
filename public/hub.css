@@ -1491,3 +1491,49 @@ a.pn-why { cursor: pointer; }
 .sr-sp { min-width: 0; }
 .pnc, .pnc-form, .pnc-dates > label { min-width: 0; }
 .pnc-form .inp { width: 100%; min-width: 0; box-sizing: border-box; }
+
+/* blocked dates ("No ride") on the corporate ride sign-up and on Corporate → Schedule */
+.rs-d.on.off { background: transparent; color: var(--muted); text-decoration: line-through; opacity: 1; box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; }
+.rs-leg { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 11.5px; color: var(--muted); }
+.rs-leg .rs-d { display: inline-block; width: 24px; padding: 2px 0; font-size: 11px; text-align: center; }
+.rs-ride.off { opacity: 1; background: var(--surface-2, #faf8f6); }
+.rs-ride.off b { color: var(--muted); text-decoration: line-through; font-weight: 600; }
+.rs-no { font-size: 12.5px; color: #9a3412; font-weight: 600; }
+.rs-noride { text-align: center; padding: 8px 0; }
+.rs-noride h2 { margin: 8px 0 2px; font-size: 17px; }
+.rs-noride .lead { font-size: 13.5px; margin: 0 0 12px; }
+.rs-nr-tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #9a3412; background: #fff1e8; border-radius: 999px; padding: 3px 10px; }
+.nr-box { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 10px 0 12px; }
+.nr-box h3 { font-size: 13.5px; margin: 0 0 8px; }
+.nr-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.nr-form label { display: grid; gap: 3px; font-size: 12px; font-weight: 600; margin: 0; }
+.nr-form label i { font-style: normal; font-weight: 400; }
+.nr-form .nr-why { flex: 1 1 200px; }
+.nr-form .inp { font-size: 13px; }
+.nr-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.nr-list li { display: flex; align-items: center; gap: 8px; font-size: 12.5px; background: #fff1e8; border-radius: 999px; padding: 3px 4px 3px 12px; }
+.nr-list form { margin: 0; }
+.nr-list .btn { font-size: 11.5px; padding: 2px 10px; min-height: 0; }
+.nr-none { font-size: 12px; margin: 8px 0 0; }
+@media (max-width: 600px) { .nr-form { display: grid; grid-template-columns: 1fr; } .nr-form .btn { width: 100%; } .nr-list li { width: 100%; justify-content: space-between; border-radius: 12px; } }
+/* rental bikes on/off per ride date (Corporate → Schedule) */
+.bk-tg { font-size: 11.5px; }
+.bk-tg.off { color: #9a3412; background: #fff1e8; border-color: #fde0cc; }
+/* schedule dates on phones: one compact card per date instead of a squeezed table */
+@media (max-width: 600px) {
+  .sch-dates table, .sch-dates tbody, .sch-dates tr, .sch-dates td { display: block; width: auto; }
+  .sch-dates thead { display: none; }
+  .sch-dates tr { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .sch-dates td { padding: 0; border: 0; font-size: 13px; }
+  .sch-dates td:nth-child(1) { font-weight: 600; }
+  .sch-dates td:nth-child(2) { color: var(--muted); font-size: 12px; align-self: center; }
+  .sch-dates td:nth-child(3), .sch-dates td:nth-child(4) { grid-column: 1 / -1; }
+  .sch-dates td:nth-child(4) { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .sch-dates td:nth-child(4):empty { display: none; }
+  .sch-dates td:nth-child(4) .btn { white-space: nowrap; font-size: 12px; }
+  .sch-dates td:nth-child(4) .inline-form { margin: 0; }
+}
+/* saddle height on Who's coming cards */
+.wc-tag.sd { background: #eef6ff; color: #1e3a8a; }
+.wc-sad .wc-bk .inp { flex: 0 1 110px; }
+.wc-sad .hint.err { color: #b42318; }

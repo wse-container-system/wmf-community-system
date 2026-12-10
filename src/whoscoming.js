@@ -50,7 +50,7 @@ function cards(list, { slots = [], removeBase = "", shop = "the shop", arrived =
     const bike = x.rent ? `Rental bike${x.ref ? " · " + x.ref : ` (books with ${shop})`}` : "Own bike";
     const em = x.emergency_contact_name || x.emergency_contact_phone;
     return `<details class="wc-p${at(x) ? " in" : ""}" name="wc-person" data-p="${x.participant_id}" data-pid="${h(x.pid)}"><summary><span class="wc-av" aria-hidden="true">${h(initials(x.full_name))}</span><span class="wc-nm"><b>${h(x.full_name)}${C.noExpTag(x, h)}</b><span class="muted">${h(x.pid)}${x.department ? " · " + h(x.department) : ""}</span></span>
-        <span class="wc-tags">${x.rent ? '<span class="wc-tag">Rental</span>' : ""}${em || !showC ? "" : '<span class="wc-tag warn" title="No emergency contact on file">No emergency contact</span>'}</span>${em || !showC ? "" : '<span class="wc-dot" title="No emergency contact on file" aria-label="No emergency contact on file"></span>'}${track ? `<span class="wc-ok" title="Arrived" aria-label="Arrived"></span>` : ""}<span class="wc-chev" aria-hidden="true"></span></summary>
+        <span class="wc-tags">${x.saddle_cm != null ? `<span class="wc-tag sd" title="Saddle height">Saddle ${h(+x.saddle_cm)}</span>` : ""}${x.rent ? '<span class="wc-tag">Rental</span>' : ""}${em || !showC ? "" : '<span class="wc-tag warn" title="No emergency contact on file">No emergency contact</span>'}</span>${em || !showC ? "" : '<span class="wc-dot" title="No emergency contact on file" aria-label="No emergency contact on file"></span>'}${track ? `<span class="wc-ok" title="Arrived" aria-label="Arrived"></span>` : ""}<span class="wc-chev" aria-hidden="true"></span></summary>
       <div class="wc-body">${showC ? `
         <dl>
           <dt>Mobile</dt><dd>${phone(x.mobile)}</dd>
@@ -68,6 +68,9 @@ ${showC ? "" : '<p class="hint wc-noc">Phone numbers are hidden on this scanner 
           ${x.cycling_answer ? `<dt>Cycling level</dt><dd>${h(x.cycling_answer)}</dd>` : ""}
           ${x.cycling_level != null ? `<dt>Level</dt><dd>${h(LEVELS[x.cycling_level] || x.cycling_level)}</dd>` : ""}
         </dl>
+        ${share ? "" : `<form class="wc-bike wc-sad" method="post" action="/corporate/participants/${encodeURIComponent(x.pid)}/saddle" data-saddle><input type="hidden" name="back" value="${h(back || "/corporate/coming")}">
+          <span class="wc-eh">Saddle height</span><span class="wc-bk"><input class="inp" type="number" name="saddle_cm" value="${x.saddle_cm != null ? h(+x.saddle_cm) : ""}" min="40" max="110" step="0.5" inputmode="decimal" placeholder="cm" aria-label="Saddle height for ${h(x.full_name)} in cm"><span class="muted">cm</span><button class="btn tblbtn">Save</button></span>
+          <span class="hint wc-sv">${x.saddle_cm != null ? "Kept for her next rides." : "Not set yet. Measure it once, it's kept for her next rides."}</span></form>`}
         ${share ? "" : `<form class="wc-bike" method="post" action="/corporate/participants/${encodeURIComponent(x.pid)}/bike"><input type="hidden" name="back" value="${h(back || "/corporate/coming")}">
           <span class="wc-eh">Bike type and size</span><span class="wc-bk"><input class="inp" name="bike_type" value="${h(x.bike_type || "")}" maxlength="30" placeholder="Type" list="bike-types" aria-label="Bike type for ${h(x.full_name)}"><input class="inp" name="bike_size" value="${h(x.bike_size || "")}" maxlength="20" placeholder="Size" list="bike-sizes" aria-label="Bike size for ${h(x.full_name)}"><button class="btn tblbtn">Save</button></span>
           <span class="hint">Kept for her next rides.</span></form>`}
@@ -117,7 +120,7 @@ async function view(list, q, { base, share = null }) {
   const who = ride ? await S().signups(co, ride.key) : [];
   const qs = (o) => base + "?" + new URLSearchParams(o);
   const coTabs = list.length > 1 ? `<nav class="wc-tabs" aria-label="Company">${list.map((x) => `<a href="${h(qs({ company: x.code }))}" ${x.code === co.code ? 'aria-current="page"' : ""}>${h(x.name)}</a>`).join("")}</nav>` : "";
-  const rideTabs = rides.length ? `<nav class="wc-rides" aria-label="Rides">${rides.slice(0, 12).map((x) => `<a href="${h(qs({ company: co.code, ride: x.key }))}" ${ride && x.key === ride.key ? 'aria-current="page"' : ""}><b>${h(DOW[new Date(x.date + "T12:00:00Z").getUTCDay()])} ${h(fmtDate(x.date).replace(/ \d{4}$/, ""))}</b><span>${x.cancelled ? "Cancelled" : `${nf((cnt[x.key] || {}).n || 0)} coming`}</span></a>`).join("")}</nav>` : "";
+  const rideTabs = rides.length ? `<nav class="wc-rides" aria-label="Rides">${rides.slice(0, 12).map((x) => `<a href="${h(qs({ company: co.code, ride: x.key }))}" ${ride && x.key === ride.key ? 'aria-current="page"' : ""}><b>${h(DOW[new Date(x.date + "T12:00:00Z").getUTCDay()])} ${h(fmtDate(x.date).replace(/ \d{4}$/, ""))}</b><span>${x.cancelled ? "No ride" : `${nf((cnt[x.key] || {}).n || 0)} coming`}</span></a>`).join("")}</nav>` : "";
   const noEm = who.filter((x) => !x.emergency_contact_name && !x.emergency_contact_phone).length;
   const tr = await tracking(co, ride);
   if (tr.live && share) tr.live = base + "/arrived?" + new URLSearchParams({ company: co.code, ride: ride.key });
@@ -126,7 +129,7 @@ async function view(list, q, { base, share = null }) {
         <p class="muted" style="margin:2px 0 0">${h(ride.title)}${whenTxt(ride) ? " · " + h(whenTxt(ride)) : ""}${ride.where ? " · " + h(ride.where) : ""}</p></div>
         <span class="wc-big"><b>${nf(who.length)}</b> coming</span></div>
         ${ride.slots.length ? `<div class="wc-sum" aria-label="Coming per timing">${ride.slots.map((sl) => `<span class="wc-chip"><b>${h(C.slotLabel(sl))}</b> (${nf(who.filter((x) => x.slot === sl).length)})</span>`).join("")}${who.some((x) => !ride.slots.includes(x.slot)) ? `<span class="wc-chip muted">Timing not chosen (${nf(who.filter((x) => !ride.slots.includes(x.slot)).length)})</span>` : ""}</div>` : ""}
-        ${ride.cancelled ? '<div class="alert warn"><span class="ic">!</span><span>This ride is marked cancelled.</span></div>' : ""}
+        ${ride.cancelled ? '<div class="alert warn"><span class="ic">!</span><span>No ride on this date (blocked on Corporate → Schedule).</span></div>' : ""}
         ${who.length && contacts ? `<p class="hint wc-hint" style="margin:0 0 10px">Tap a name for her mobile, email and emergency contact.${noEm && !share ? ` ${nf(noEm)} ${noEm === 1 ? "has" : "have"} no emergency contact on file.` : ""}</p>` : ""}
         ${cards(who, { slots: ride.slots, share, back: `/corporate/coming?${new URLSearchParams({ company: co.code, ride: ride.key })}`, ...tr })}
         ${share ? "" : `<div class="toolbar" style="margin:14px 0 0"><a class="btn" href="/corporate/signups/${encodeURIComponent(co.code)}/${encodeURIComponent(ride.key)}">Rental bikes &amp; manage</a><a class="btn ghost" href="/corporate/signups?company=${encodeURIComponent(co.code)}">Share the sign-up link</a></div>`}</section>`
@@ -197,7 +200,7 @@ function routes(app, { need, page, wrap, actor, user, setFlash, limit }) {
     if (v.who.length) await audit(pool, actor(req), "corp.coming.view", "corp_ride", `${v.co.code}:${v.ride.key}`, null, null, `Viewed who's coming with contact details (${v.who.length})`);
     res.set("Cache-Control", "no-store").send(page(req, "Who's coming", `<div class="wc">
       <div class="card-head"><div><h2 style="font-size:22px">Who's coming</h2><p class="muted" style="margin:2px 0 0">Everyone signed up for a ride. Only signed-in staff can see contact details.</p></div></div>
-      ${v.html}</div><script src="/whoscoming.js" defer></script>`, { active: "/corporate/coming" }));
+      ${v.html}</div><script src="/whoscoming.js" defer></script><script src="/saddle.js" defer></script>`, { active: "/corporate/coming" }));
   }));
   // the old manager link (/coming/<token>) is switched off: managers use their attendance scanner link, which shows Who's coming
   app.get(["/coming/:tok", "/coming/:tok/arrived"], (req, res) => res.status(404).set("X-Robots-Tag", "noindex").send(page(req, "Who's coming",

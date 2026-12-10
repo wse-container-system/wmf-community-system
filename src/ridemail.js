@@ -25,7 +25,7 @@ function confirmEmail(d) {
   const rows = [
     ["When", `${d.day}${d.when ? " · " + d.when : ""}`],
     d.where ? ["Meeting point", d.where, map, "Open map"] : null,
-    ["Bike", bike.t, bike.link, bike.label],
+    d.noBike ? null : ["Bike", bike.t, bike.link, bike.label],
     ["QR code", "Show your QR code at check-in.", d.qrUrl, "Open my QR code"],
   ].filter(Boolean);
   const text = [`Hi ${d.first},`, intro, rows.map(([k, v, u]) => `${k}: ${v}${u ? `\n${u}` : ""}`).join("\n\n"),
