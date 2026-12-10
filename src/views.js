@@ -109,7 +109,7 @@ const monLabel = (m, long) => long
   : MON[+m.slice(5, 7) - 1] + " ’" + m.slice(2, 4);
 const nf = (n, d = 0) => (n == null || Number.isNaN(+n) ? "—" : Number(n).toLocaleString("en-GB", { maximumFractionDigits: d, minimumFractionDigits: d }));
 const tile = (label, val, note, href) => `<${href ? `a href="${href}"` : "div"} class="tile"${href ? ' style="text-decoration:none;color:inherit"' : ""}><span class="lbl">${h(label)}</span><span class="val">${h(val)}</span>${note ? `<span class="note">${h(note)}</span>` : ""}</${href ? "a" : "div"}>`;
-const table = (heads, rows, { num = [], empty = "Nothing to show yet." } = {}) => `<div class="tw"><table><thead><tr>${heads.map((x, i) => `<th${num.includes(i) ? ' class="n"' : ""}>${h(x)}</th>`).join("")}</tr></thead><tbody>
+const table = (heads, rows, { num = [], empty = "Nothing to show yet." } = {}) => `<div class="tw"><table><thead><tr>${heads.map((x, i) => `<th${num.includes(i) ? ' class="n"' : ""}>${x && x.html != null ? x.html : h(x)}</th>`).join("")}</tr></thead><tbody>
   ${rows.length ? rows.map((r) => `<tr>${r.map((c, i) => `<td${num.includes(i) ? ' class="n"' : ""}>${c && c.html != null ? c.html : h(c)}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${heads.length}" class="muted">${h(empty)}</td></tr>`}</tbody></table></div>`;
 const raw = (html) => ({ html });
 /**
@@ -127,7 +127,7 @@ function detailTiles(items, { cls = "tiles ov-tiles mk-tiles" } = {}) {
     <script src="/details.js" defer></script>`;
 }
 /** A small table for a details panel; rows are arrays of HTML strings. */
-const mini = (heads, rows, { num = [], empty = "Nothing in this period.", scroll = false } = {}) => `<div class="tw${scroll ? " dt-scroll" : ""}"><table class="dt-t"><thead><tr>${heads.map((x, i) => `<th${num.includes(i) ? ' class="n"' : ""}>${h(x)}</th>`).join("")}</tr></thead><tbody>
+const mini = (heads, rows, { num = [], empty = "Nothing in this period.", scroll = false } = {}) => `<div class="tw${scroll ? " dt-scroll" : ""}"><table class="dt-t"><thead><tr>${heads.map((x, i) => `<th${num.includes(i) ? ' class="n"' : ""}>${x && x.html != null ? x.html : h(x)}</th>`).join("")}</tr></thead><tbody>
   ${rows.length ? rows.map((r) => `<tr>${r.map((c, i) => `<td${num.includes(i) ? ' class="n"' : ""}>${c == null ? "—" : c}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${heads.length}" class="muted">${h(empty)}</td></tr>`}</tbody></table></div>`;
 
 module.exports = { detailTiles, mini, h, layout, ROLE_TEXT, fmtDate, fmtTs, monLabel, nf, tile, table, raw, SECTIONS, sectionsFor, STAFF, ALL };

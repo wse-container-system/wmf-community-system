@@ -44,9 +44,9 @@ async function companiesFor(u) {
   return u && u.company ? list.filter((x) => x.code === u.company) : list;
 }
 
-/** Answered "I do not know how to ride a bicycle" on the registration form: shown as a small "(no experience)" beside the name. */
+/** Answered "I do not know how to ride a bicycle" on the registration form: shown as a small amber "No experience" pill beside the name. */
 const noExperience = (p) => /\b(do not|don.?t|cannot|can.?t) (know how to )?ride\b|never (ridden|rode)|^no experience/i.test(String((p && p.cycling_answer) || ""));
-const noExpTag = (p, esc) => (noExperience(p) ? ` <span class="nx" title="${esc(p.cycling_answer)}">(no experience)</span>` : "");
+const noExpTag = (p, esc) => (noExperience(p) ? ` <span class="nx" title="${esc(p.cycling_answer)}">No experience</span>` : "");
 async function createParticipant(c, d, by, source) {
   const n = await nextNumber(c, "CORP-" + d.company);
   const pid = `${d.company}-${String(n).padStart(4, "0")}`;

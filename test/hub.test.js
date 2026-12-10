@@ -466,7 +466,7 @@ test("cycling development hub", async (t) => {
     assert.match(wc, /<b>6–7 PM<\/b> \(2\)/); assert.match(wc, /<b>7–8 PM<\/b> \(0\)/, "summary per timing");
     assert.match(wc, /<details class="wc-p"[^>]*>[\s\S]*Timing One[\s\S]*tel:\+971501112233[\s\S]*Mum One[\s\S]*tel:\+971559998877/, "contact and emergency contact in her card");
     assert.match(wc, /No emergency contact/, "flags who has none");
-    assert.match(wc, /Timing One <span class="nx"[^>]*>\(no experience\)<\/span>/, "small (no experience) beside her name");
+    assert.match(wc, /Timing One <span class="nx"[^>]*>No experience<\/span>/, "small (no experience) beside her name");
     assert.equal((wc.match(/class="nx"/g) || []).length, 1, "only the one who can't ride");
     assert.match(wc, /<a class="wc-num" href="tel:\+971501112233">/, "the mobile itself is tappable");
     assert.match(wc, /Mum One[\s\S]*<a class="wc-num" href="tel:\+971559998877">[\s\S]*wa\.me\/971559998877/, "emergency number: call or WhatsApp");
@@ -1683,8 +1683,8 @@ test("cycling development hub", async (t) => {
     assert.equal(NR.cycling_answer, "I do not know how to ride a bicycle"); assert.equal(NR.mobile, "0501010101"); assert.equal(NR.emergency_contact_name, "Kin Rider");
     assert.equal((await pool.query("SELECT cycling_answer FROM corp_participants WHERE id = $1", [H.id])).rows[0].cycling_answer, "I know how to ride, but I’m not confident");
     const lv = ok200(await admin("/corporate/participants?company=AURORA&season=all"), "list").text;
-    assert.match(lv, />New Rider<\/a> <span class="nx"[^>]*>\(no experience\)<\/span>/);
-    assert.match(lv, /<ul class="cp-cards">[\s\S]*<b>New Rider<\/b> <span class="nx"[^>]*>\(no experience\)<\/span><\/span>\s*<span class="cp-cm">0501010101/, "phone list: name, (no experience) and mobile");
+    assert.match(lv, />New Rider<\/a> <span class="nx"[^>]*>No experience<\/span>/);
+    assert.match(lv, /<ul class="cp-cards">[\s\S]*<b>New Rider<\/b> <span class="nx"[^>]*>No experience<\/span><\/span>\s*<span class="cp-cm">0501010101/, "phone list: name, (no experience) and mobile");
     await pool.query("UPDATE corp_participants SET mobile = NULL, emergency_contact_name = NULL, emergency_contact_phone = NULL WHERE company = 'LIMAD'");
     const lm = ok200(await admin("/corporate/participants?company=LIMAD&season=all"), "limad list").text;
     if (/<ul class="cp-cards"><li>/.test(lm)) assert.match(lm, /No mobiles or emergency contacts on file yet/, "says when the list needs uploading again");
