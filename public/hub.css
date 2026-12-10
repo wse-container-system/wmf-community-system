@@ -1570,3 +1570,5 @@ a.pn-why { cursor: pointer; }
 .th-sort:hover { color: var(--accent, inherit); }
 .th-ar { font-size: 9px; opacity: .45; } .th-sort.on .th-ar { opacity: 1; } .th-sort.on { color: var(--ink); }
 .bk-chip.nx-chip { background: var(--warn-wash); color: var(--warn-ink); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+/* sign-up cut-off (2 PM on the ride day) */
+.rs-cut { margin: 6px 0 0; text-align: center; }

@@ -1079,6 +1079,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     start_time: /^\d{2}:\d{2}$/.test(b.start_time || "") ? b.start_time : null, location: R.clean(b.location) || null, map_url: /^https:\/\/\S+$/i.test(R.clean(b.map_url)) ? R.clean(b.map_url).slice(0, 300) : null,
     starts: /^\d{4}-\d{2}-\d{2}$/.test(b.starts || "") ? b.starts : R.todayLocal(), ends: /^\d{4}-\d{2}-\d{2}$/.test(b.ends || "") ? b.ends : null, slots: C.parseSlots(b.slots).join(",") || null,
     rent_bikes: b.rent_bikes !== "0",
+    signup_close: /^\d{2}:\d{2}$/.test(b.signup_close || "") ? b.signup_close : "",
   });
   const schedRow = (x, co, action) => `<form class="inline-form" method="post" action="${action}" style="padding:8px 0;border-bottom:1px solid var(--line)">
       <select class="inp" name="kind" aria-label="Activity">${C.KINDS.map((k) => opt(k, k === C.RIDE ? "Ride" : k, x.kind)).join("")}</select>
@@ -1092,6 +1093,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
       <label class="muted" style="font-size:13px">From <input class="inp" type="date" name="starts" value="${h(x.starts || R.todayLocal())}"></label>
       <label class="muted" style="font-size:13px">Until <input class="inp" type="date" name="ends" value="${h(x.ends)}"></label>
       <select class="inp" name="rent_bikes" aria-label="Rental bikes on the sign-up" title="Show the rental bike option on the sign-up. Switch off for rides where nobody needs to book a bike.">${opt("1", "Rental bikes: on", x.rent_bikes === false ? "0" : "1")}${opt("0", "Rental bikes: off", x.rent_bikes === false ? "0" : "1")}</select>
+      <label class="muted" style="font-size:13px" title="Sign-up on the link closes at this time on the ride day. Leave empty to keep it open until the ride.">Sign-up closes <input class="inp" type="time" name="signup_close" value="${h(x.signup_close == null ? (co.code === "NMDC" ? "14:00" : "") : x.signup_close)}"></label>
       ${x.id ? `<select class="inp" name="active" aria-label="On or paused">${opt("1", "On", x.active ? "1" : "0")}${opt("0", "Paused", x.active ? "1" : "0")}</select>
         <button class="btn tblbtn">Save</button><button class="btn tblbtn danger" name="action" value="delete" formnovalidate>Remove</button>` : `<button class="btn primary tblbtn">Add</button>`}
     </form>`;
