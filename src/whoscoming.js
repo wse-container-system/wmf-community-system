@@ -50,7 +50,7 @@ function cards(list, { slots = [], removeBase = "", shop = "the shop", arrived =
     const bike = x.rent ? `Rental bike${x.ref ? " · " + x.ref : ` (books with ${shop})`}` : "Own bike";
     const em = x.emergency_contact_name || x.emergency_contact_phone;
     return `<details class="wc-p${at(x) ? " in" : ""}" name="wc-person" data-p="${x.participant_id}" data-pid="${h(x.pid)}"><summary><span class="wc-av" aria-hidden="true">${h(initials(x.full_name))}</span><span class="wc-nm"><b>${h(x.full_name)}${C.noExpTag(x, h)}</b><span class="muted">${h(x.pid)}${x.department ? " · " + h(x.department) : ""}</span></span>
-        <span class="wc-tags">${x.rent ? '<span class="wc-tag">Rental</span>' : ""}${em || !showC ? "" : '<span class="wc-tag warn" title="No emergency contact on file">No emergency contact</span>'}</span>${em || !showC ? "" : '<span class="wc-dot" title="No emergency contact on file" aria-label="No emergency contact on file"></span>'}${track ? `<span class="wc-ok" title="Arrived" aria-label="Arrived"></span>` : ""}<span class="wc-chev" aria-hidden="true"></span></summary>
+        <span class="wc-tags">${x.saddle_cm != null ? `<span class="wc-tag sd" title="Saddle height">Saddle ${h(+x.saddle_cm)}</span>` : ""}${x.rent ? '<span class="wc-tag">Rental</span>' : ""}${em || !showC ? "" : '<span class="wc-tag warn" title="No emergency contact on file">No emergency contact</span>'}</span>${em || !showC ? "" : '<span class="wc-dot" title="No emergency contact on file" aria-label="No emergency contact on file"></span>'}${track ? `<span class="wc-ok" title="Arrived" aria-label="Arrived"></span>` : ""}<span class="wc-chev" aria-hidden="true"></span></summary>
       <div class="wc-body">${showC ? `
         <dl>
           <dt>Mobile</dt><dd>${phone(x.mobile)}</dd>
@@ -68,6 +68,9 @@ ${showC ? "" : '<p class="hint wc-noc">Phone numbers are hidden on this scanner 
           ${x.cycling_answer ? `<dt>Cycling level</dt><dd>${h(x.cycling_answer)}</dd>` : ""}
           ${x.cycling_level != null ? `<dt>Level</dt><dd>${h(LEVELS[x.cycling_level] || x.cycling_level)}</dd>` : ""}
         </dl>
+        ${share ? "" : `<form class="wc-bike wc-sad" method="post" action="/corporate/participants/${encodeURIComponent(x.pid)}/saddle" data-saddle><input type="hidden" name="back" value="${h(back || "/corporate/coming")}">
+          <span class="wc-eh">Saddle height</span><span class="wc-bk"><input class="inp" type="number" name="saddle_cm" value="${x.saddle_cm != null ? h(+x.saddle_cm) : ""}" min="40" max="110" step="0.5" inputmode="decimal" placeholder="cm" aria-label="Saddle height for ${h(x.full_name)} in cm"><span class="muted">cm</span><button class="btn tblbtn">Save</button></span>
+          <span class="hint wc-sv">${x.saddle_cm != null ? "Kept for her next rides." : "Not set yet. Measure it once, it's kept for her next rides."}</span></form>`}
         ${share ? "" : `<form class="wc-bike" method="post" action="/corporate/participants/${encodeURIComponent(x.pid)}/bike"><input type="hidden" name="back" value="${h(back || "/corporate/coming")}">
           <span class="wc-eh">Bike type and size</span><span class="wc-bk"><input class="inp" name="bike_type" value="${h(x.bike_type || "")}" maxlength="30" placeholder="Type" list="bike-types" aria-label="Bike type for ${h(x.full_name)}"><input class="inp" name="bike_size" value="${h(x.bike_size || "")}" maxlength="20" placeholder="Size" list="bike-sizes" aria-label="Bike size for ${h(x.full_name)}"><button class="btn tblbtn">Save</button></span>
           <span class="hint">Kept for her next rides.</span></form>`}
@@ -197,7 +200,7 @@ function routes(app, { need, page, wrap, actor, user, setFlash, limit }) {
     if (v.who.length) await audit(pool, actor(req), "corp.coming.view", "corp_ride", `${v.co.code}:${v.ride.key}`, null, null, `Viewed who's coming with contact details (${v.who.length})`);
     res.set("Cache-Control", "no-store").send(page(req, "Who's coming", `<div class="wc">
       <div class="card-head"><div><h2 style="font-size:22px">Who's coming</h2><p class="muted" style="margin:2px 0 0">Everyone signed up for a ride. Only signed-in staff can see contact details.</p></div></div>
-      ${v.html}</div><script src="/whoscoming.js" defer></script>`, { active: "/corporate/coming" }));
+      ${v.html}</div><script src="/whoscoming.js" defer></script><script src="/saddle.js" defer></script>`, { active: "/corporate/coming" }));
   }));
   // the old manager link (/coming/<token>) is switched off: managers use their attendance scanner link, which shows Who's coming
   app.get(["/coming/:tok", "/coming/:tok/arrived"], (req, res) => res.status(404).set("X-Robots-Tag", "noindex").send(page(req, "Who's coming",
