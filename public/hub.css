@@ -1552,3 +1552,6 @@ a.pn-why { cursor: pointer; }
 @media (max-width: 600px) { .sh-arr { margin-left: 0; width: 100%; } .card:has(.sh-size) td:first-child:has(.sh-notyet) { display: none; } }
 .sh-lb { display: none; }
 @media (max-width: 600px) { .sh-lb { display: inline; color: var(--muted); font-size: 12px; } }
+.sh-tabs { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.sh-tab { font: inherit; font-size: 12.5px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--ink-2, #444); cursor: pointer; }
+.sh-tab.on { background: var(--accent, #4a5bc4); border-color: var(--accent, #4a5bc4); color: #fff; font-weight: 600; }
