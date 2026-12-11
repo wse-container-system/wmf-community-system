@@ -589,11 +589,11 @@ UPDATE gear_donations SET edition = 'dec6' WHERE edition IS NULL;
 -- Festive Ride It Forward, Saturday 19 December 2026: its own applications and event day list (the 6 December lists stay as they were)
 INSERT INTO activities (activity_id, name, activity_type, category, kind, location, status, registration_open, apply_form, event_date, apply_until, notes)
   VALUES ('ACT-RIDE-IT-FORWARD-FESTIVE', 'Festive Ride It Forward: apply for gear', 'Event Registration', 'Campaigns & Challenges', 'event', 'Abu Dhabi', 'Active', TRUE, TRUE, '2026-12-19', '2026-12-16',
-    'New to cycling? Apply for donated cycling items. Selected riders receive them in person at the Festive Ride It Forward, Saturday 19 December, Colnago Caffè, Hudayriyat Island.')
+    'New to cycling? Apply to receive cycling gear. Selected riders get theirs in person at the Festive Ride It Forward, Saturday 19 December, Colnago Caffè, Hudayriyat Island.')
   ON CONFLICT (activity_id) DO NOTHING;
 INSERT INTO activities (activity_id, name, activity_type, category, kind, location, status, registration_open, event_date, notes)
   VALUES ('ACT-RIDE-IT-FORWARD-FESTIVE-DAY', 'Festive Ride It Forward', 'Event Registration', 'Community Gatherings', 'event', 'Abu Dhabi', 'Active', TRUE, '2026-12-19',
-    'Community ride for all levels at 8:00 AM, festive games at Colnago Caffè at 9:00 AM, then the presentation of donated items to our beginner riders.')
+    'Community ride for all levels at 8:00 AM, festive games at Colnago Caffè at 9:00 AM, then the presentation of cycling gear to our beginner riders.')
   ON CONFLICT (activity_id) DO NOTHING;
 -- the 19 December ride already on the WMF calendar: its Sign up opens the Ride It Forward page
 UPDATE calendar_items SET activity_id = 'ACT-RIDE-IT-FORWARD-FESTIVE-DAY'
@@ -604,6 +604,12 @@ INSERT INTO calendar_items (title, category, start_date, end_date, start_time, l
   WHERE NOT EXISTS (SELECT 1 FROM calendar_items WHERE activity_id = 'ACT-RIDE-IT-FORWARD-FESTIVE-DAY')
     AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'rifFestiveCalendar');
 INSERT INTO settings (key, value) VALUES ('rifFestiveCalendar', 'true') ON CONFLICT (key) DO NOTHING;
+-- Festive Ride It Forward wording for beginners: "receive cycling gear" (Rona, 2026-12-11). Only replaces text nobody has edited.
+UPDATE activities SET notes = 'New to cycling? Apply to receive cycling gear. Selected riders get theirs in person at the Festive Ride It Forward, Saturday 19 December, Colnago Caffè, Hudayriyat Island.'
+  WHERE activity_id = 'ACT-RIDE-IT-FORWARD-FESTIVE' AND notes LIKE 'New to cycling? Apply for donated cycling items.%';
+UPDATE activities SET notes = replace(notes, 'presentation of donated items', 'presentation of cycling gear') WHERE activity_id = 'ACT-RIDE-IT-FORWARD-FESTIVE-DAY';
+UPDATE settings SET value = jsonb_set(value, '{intro}', to_jsonb('Following the success of Ride It Forward, we''re back to support our beginner riders. Have cycling items that are used but not abused? Give them a new home. New to cycling? Apply to receive cycling gear and start your journey with us.'::text)) WHERE key = 'rideItForwardFestive' AND value->>'intro' = 'Following the success of Ride It Forward, we''re extending the initiative to keep supporting our beginner riders. Have cycling items that are used but not abused? Give them a new home. Just starting out? Apply for donated gear. Then ride, celebrate and share the joy of giving with us on 19 December.';
+UPDATE settings SET value = jsonb_set(value, '{day_text}', to_jsonb('Our festive WMF community ride, open to everyone from beginners to advanced. Ride with us, stay for the festive games and cheer on our beginner riders as they receive their cycling gear.'::text)) WHERE key = 'rideItForwardFestive' AND value->>'day_text' = 'Our festive WMF community ride, open to everyone from beginners to advanced. Ride with us, stay for the festive games and cheer on our beginner riders as they receive their donated gear.';
 -- race watch: external cycling and triathlon races go on the WMF calendar as 'external_race'
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'calendar_items_category_check' AND pg_get_constraintdef(oid) LIKE '%external_race%') THEN
