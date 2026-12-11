@@ -399,7 +399,10 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
           <button class="btn tblbtn">⬇ Rental bike log (Excel)</button></form></div>
         ${table(["Date", "Session", "Coming", "Rental bikes", ""], rides.map((x) => { const c = cnt[x.key] || {}, rt = rts[x.key];
           return [dayLabel(x.date) + (whenTxt(x) ? " · " + whenTxt(x) : ""), raw(`${h(x.title)}${x.cancelled ? ' <span class="badge">No ride</span>' : ""}`), x.slots.length && c.n ? `${nf(c.n)} (${x.slots.map((sl) => `${nf((c.bySlot || {})[sl] || 0)} at ${SL(sl)}`).join(", ")})` : nf(c.n || 0), !x.bikes ? "Off" : c.bikes ? nf(c.bikes) : "—",
-            raw(`<a class="btn tblbtn primary" href="/corporate/coming?${h(new URLSearchParams({ company: co.code, ride: x.key }))}">Who's coming</a> <a class="btn tblbtn" href="/corporate/signups/${encodeURIComponent(co.code)}/${encodeURIComponent(x.key)}">Bikes</a>`)]; }), { num: [2], empty: "No rides in the next 8 weeks. Add them on Corporate → Schedule." })}</section>
+            raw(`<a class="btn tblbtn primary" href="/corporate/coming?${h(new URLSearchParams({ company: co.code, ride: x.key }))}">Who's coming</a> <a class="btn tblbtn" href="/corporate/signups/${encodeURIComponent(co.code)}/${encodeURIComponent(x.key)}">Bikes</a>`)]; }), { num: [2], empty: "No rides in the next 8 weeks. Add them on Corporate → Schedule." })}
+        ${await (async () => { const past = (await ridesFor(co, addDays(today, -56), addDays(today, -1))).reverse(), pc = await counts(co, past.map((x) => x.key)), had = past.filter((x) => (pc[x.key] || {}).n);
+          return had.length ? `<details class="sg-past"><summary>Past rides (last 8 weeks) · fix who used a rental bike</summary>${table(["Date", "Riders", "Bikes", ""], had.map((x) => { const c = pc[x.key] || {};
+            return [raw(`<span style="white-space:nowrap">${h(fmtDate(x.date))}</span>`), nf(c.n || 0), c.bikes ? nf(c.bikes) : "—", raw(`<a class="btn tblbtn" style="white-space:nowrap" href="/corporate/signups/${encodeURIComponent(co.code)}/${encodeURIComponent(x.key)}">Bikes</a>`)]; }), { num: [1, 2] })}</details>` : ""; })()}</section>
       <section class="card c4"><h2>Share with ${h(co.name)}</h2><p class="lead">One link for everyone at ${h(co.name)}. No sign-in: they use their work email or ID.</p>
         <div class="sc-row"><input class="inp" value="${h(link)}" readonly aria-label="Sign-up link"><button class="btn" type="button" data-copy="${h(link)}">Copy</button></div>
         <div class="toolbar" style="margin:10px 0 0"><a class="btn primary" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Share on WhatsApp</a><a class="btn" href="${qr}" download="${h(co.code)}-ride-signup-QR.png">QR code</a><a class="btn" href="${h(link)}" target="_blank" rel="noopener">Open</a></div>
@@ -491,9 +494,9 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
           raw(`<form class="sh-size" method="post" action="/corporate/participants/${encodeURIComponent(x.pid)}/bike"><input type="hidden" name="back" value="${h(base)}"><input class="inp sh-type" name="bike_type" value="${h(x.bike_type || "")}" maxlength="30" placeholder="Type" list="bike-types" aria-label="Bike type for ${h(x.full_name)}"><input class="inp" name="bike_size" value="${h(x.bike_size || "")}" maxlength="20" placeholder="Size" list="bike-sizes" aria-label="Bike size for ${h(x.full_name)}"><button class="btn tblbtn">Save</button></form>`)]), { empty: "No rental bikes booked yet." })}
         ${bikes.length ? `<p class="hint" style="margin:6px 0 0">Type and size are saved on the person and show again when she signs up for the next ride.</p>` : ""}
         ${bikes.length ? `<details style="margin-top:10px"><summary class="hint">See the WhatsApp message</summary><pre class="rs-msg">${h(msg)}</pre></details>` : ""}${shop.phone ? "" : `<p class="hint">Add the shop's WhatsApp number on <a href="/corporate/signups?company=${h(co.code)}">Ride sign-ups</a> so the message opens in their chat.</p>`}</section>
-      <section class="card c12"><div class="si-top"><h2>Who's coming (${nf(who.length)})</h2><a class="btn primary" href="/corporate/coming?${h(new URLSearchParams({ company: co.code, ride: ride.key }))}">Open Who's coming</a></div>
+      <section class="card c12" id="who"><div class="si-top"><h2>Who's coming (${nf(who.length)})</h2><a class="btn primary" href="/corporate/coming?${h(new URLSearchParams({ company: co.code, ride: ride.key }))}">Open Who's coming</a></div>
         ${ride.slots.length ? `<div class="wc-sum">${ride.slots.map((sl) => `<span class="wc-chip"><b>${h(SL(sl))}</b> (${nf(who.filter((x) => x.slot === sl).length)})</span>`).join("")}</div>` : ""}
-        ${who.length ? '<p class="hint wc-hint" style="margin:0 0 10px">Tap a name for her mobile, email and emergency contact.</p>' : ""}
+        ${who.length ? `<p class="hint wc-hint" style="margin:0 0 10px">Tap a name for her mobile, email and emergency contact${ride.bikes || bikes.length ? ", or to change whether she used a rental bike" : ""}.</p>` : ""}
         <div class="wc">${require("./whoscoming").cards(who, { slots: ride.slots, removeBase: base, back: base, shop: shop.name || "the shop", ...(await require("./whoscoming").tracking(co, ride)) })}</div></section></div><script src="/whoscoming.js" defer></script><script src="/saddle.js" defer></script>`, { active: "/corporate/signups" }));
   }));
   app.post("/corporate/signups/:code/:key/rental", S, wrap(async (req, res) => {
@@ -505,6 +508,21 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     await audit(pool, actor(req), "corp.rental.set", "corp_ride", `${L.co.code}:${L.ride.key}`, null, { bikes, price, closes });
     setFlash(req, "ok", "Saved.");
     res.redirect(`/corporate/signups/${encodeURIComponent(L.co.code)}/${encodeURIComponent(L.ride.key)}`);
+  }));
+  // staff correct the rental list after the fact (she rode a rental bike but didn't tick it, or ticked it and brought her own), with Undo
+  app.post("/corporate/signups/:code/:key/rent", S, wrap(async (req, res) => {
+    const L = await loadRide(req); if (!L) return res.redirect("/corporate/signups");
+    const id = +(req.body || {}).id || 0, on = (req.body || {}).on === "1", base = `/corporate/signups/${encodeURIComponent(L.co.code)}/${encodeURIComponent(L.ride.key)}`;
+    const U = require("./undo");
+    const out = await tx(async (c) => {
+      const w = await U.watch(c, [["corp_signups", "id = $1 AND company = $2 AND ride_key = $3", [id, L.co.code, L.ride.key]]]);
+      const r = (await c.query("UPDATE corp_signups SET rent = $4, updated_at = now() WHERE id = $1 AND company = $2 AND ride_key = $3 AND status = 'Coming' RETURNING *", [id, L.co.code, L.ride.key, on])).rows[0];
+      if (!r) return null;
+      const p = (await c.query("SELECT full_name FROM corp_participants WHERE id = $1", [r.participant_id])).rows[0] || {};
+      return { name: p.full_name || "", uid: await U.save(c, actor(req), `${p.full_name || "Rider"}: ${on ? "rental bike" : "own bike"} (${L.co.name} ${L.ride.date})`, w) };
+    });
+    if (out) { await audit(pool, actor(req), "corp.signup.rent", "corp_signup", String(id), null, { ride: L.ride.key, rent: on }); setFlash(req, "ok", `${out.name}: ${on ? "rental bike added to the list and the Excel log." : "taken off the rental list."}`, out.uid); }
+    res.redirect(base + "#who");
   }));
   app.post("/corporate/signups/:code/:key/remove", S, wrap(async (req, res) => {
     const L = await loadRide(req); if (!L) return res.redirect("/corporate/signups");
