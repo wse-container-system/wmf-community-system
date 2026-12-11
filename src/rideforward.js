@@ -125,10 +125,11 @@ async function applyOpen() {
   return { e, open };
 }
 
-function donateForm(v = {}, err) {
+function donateForm(v = {}, err, t = {}) {
   const items = [].concat(v.items || []);
   return `<section class="card"><h2>Give your gear a new home</h2>
     <p class="lead">Thank you for riding it forward! Tell us what you're giving, so we can match it with a beginner rider. Used is perfect, as long as it's clean, safe and ready to ride.</p>
+    ${t.dropoff ? `<p class="rif-drop"><span aria-hidden="true">📍</span><span><b>Drop-off</b>${para(t.dropoff)}</span></p>` : ""}
     ${err ? `<div class="flash err" role="alert">${h(err)}</div>` : ""}
     <form class="form" method="post" action="/ride-it-forward/donate">
       <label>Full name<input name="full_name" required maxlength="120" value="${h(v.full_name)}" autocomplete="name"></label>
@@ -230,7 +231,7 @@ module.exports = function rideForward(app, { need, page, actor, wrap, limit, qrP
   }));
 
   // ---------- public donation form ----------
-  app.get("/ride-it-forward/donate", (req, res) => res.send(pub(req, "Donate gear", donateForm())));
+  app.get("/ride-it-forward/donate", wrap(async (req, res) => res.send(pub(req, "Donate gear", donateForm({}, "", await loadText())))));
   app.post("/ride-it-forward/donate", limit("donate", 10, 60 * 60e3), wrap(async (req, res) => {
     const b = req.body || {};
     if (b.website) return res.redirect("/ride-it-forward");
@@ -242,7 +243,7 @@ module.exports = function rideForward(app, { need, page, actor, wrap, limit, qrP
     else if (email && !R.EMAIL_RE.test(email)) err = "Please check your email address.";
     else if (!items.length) err = "Please tick what you're donating.";
     else if (!b.condition) err = "Please confirm your items are clean and in good condition.";
-    if (err) return res.send(pub(req, "Donate gear", donateForm(b, err)));
+    if (err) return res.send(pub(req, "Donate gear", donateForm(b, err, await loadText())));
     const day = readDay(b);
     const ref = await tx(async (c) => {
       const r = "RIF-" + String(await nextNumber(c, "RIF")).padStart(4, "0");
