@@ -54,7 +54,7 @@ const COLLECT = ["Jerseys, cycling shorts, gloves and socks", "Shoes, sunglasses
 // ---------- page text: editable by the team, and by the manager through a review link (no sign-in) ----------
 const TEXT = [
   ["tagline", "Tagline", "'Tis the season of giving. Share the joy of cycling and help someone take their next step.", 160],
-  ["intro", "Intro", "Following the success of Ride It Forward, we're back to support our beginner riders. Have cycling items that are used but not abused? Give them a new home. New to cycling? Apply to receive cycling gear and start your journey with us.", 500],
+  ["intro", "Intro", "Following the success of Ride It Forward, we're back to support our beginner riders. Have cycling items that are used but not abused? Give them a new home. New to cycling? Apply and let us know what it would mean for you to receive cycling gear.", 500],
   ["donate", "“I have gear to give” text", "Used but not abused? Give your cycling items a new home and help a beginner ride with confidence.", 400],
   ["day_title", "Event day: title", "Festive Ride It Forward", 120],
   ["day_when", "Event day: date", "Saturday, 19 December 2026", 120],
@@ -197,8 +197,8 @@ module.exports = function rideForward(app, { need, page, actor, wrap, limit, qrP
         ${open ? `<a class="rif-choice" href="/events/${EVENT}">
           <span class="rif-ic" aria-hidden="true">🚲</span>
           <b>I'm a beginner: ready to start</b>
-          <span>New to cycling? Apply to receive cycling gear. Selected riders get theirs in person on ${h(t.day_when.replace(/,? 20\d\d$/, ""))}.</span>
-          <span class="rif-story"><b>Tell us your story</b>What inspires you to ride? What would proper gear mean to you?</span>
+          <span>New to cycling? Apply and let us know what it would mean for you to receive cycling gear. Selected riders get theirs in person on ${h(t.day_when.replace(/,? 20\d\d$/, ""))}.</span>
+          <span class="rif-story"><b>Tell us your story</b>What inspires you to ride? How would it help you start?</span>
           <span class="btn primary">Apply for gear</span>${e.apply_until ? `<span class="rif-note">Apply by ${fmtDate(e.apply_until)}</span>` : ""}</a>`
         : `<div class="rif-choice off"><span class="rif-ic" aria-hidden="true">🚲</span><b>I'm a beginner: ready to start</b>
           <span>Applications are closed for now. Thank you to everyone who shared their story. You're still very welcome to ride with us on the day.</span></div>`}
