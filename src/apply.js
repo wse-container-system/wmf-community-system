@@ -9,35 +9,48 @@ const STORY_MIN = 30, STORY_MAX = 1500;
 
 const opts = (list, v) => list.map((x) => `<option ${v === x ? "selected" : ""}>${h(x)}</option>`).join("");
 
-function fields(v = {}) {
+/** opt.needs: a list of items to tick ("What would help you most?"), e.g. the Ride It Forward gear list. */
+function fields(v = {}, opt = {}) {
+  const needs = [].concat(v.needs || []);
   return `<label>How much do you ride?<select name="experience" required><option value="">Choose…</option>${opts(EXPERIENCE, v.experience)}</select></label>
     <label>Do you have a bike?<select name="has_bike" required><option value="">Choose…</option>${opts(BIKE, v.has_bike)}</select></label>
     <div class="row2"><label>Jersey size<select name="jersey_size" required><option value="">Choose…</option>${opts(SIZES, v.jersey_size)}</select></label>
       <label>Bib shorts size<select name="bib_size" required><option value="">Choose…</option>${opts(SIZES, v.bib_size)}</select></label></div>
-    <label>Your story: why would you like to be selected? <span class="hint">(a few sentences)</span>
+    ${opt.needs ? `<fieldset style="border:1px solid var(--line);border-radius:10px;padding:10px 12px"><legend style="font-weight:600;color:var(--ink-2);font-size:14px">What would help you most? <span class="hint">(tick any)</span></legend>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:4px 12px">${opt.needs.map((g) => `<label class="check"><input type="checkbox" name="needs" value="${h(g)}" ${needs.includes(g) ? "checked" : ""}> <span>${h(g)}</span></label>`).join("")}</div>
+      <label style="margin-top:6px">Shoe size <span class="hint">(optional, EU)</span><input name="shoe_size" maxlength="10" inputmode="decimal" value="${h(v.shoe_size)}" style="max-width:120px"></label></fieldset>` : ""}
+    <label>Your story: what inspires you to ride, and what would this gear mean to you? <span class="hint">(a few sentences)</span>
       <textarea name="story" required minlength="${STORY_MIN}" maxlength="${STORY_MAX}" rows="5">${h(v.story)}</textarea></label>
     <label class="check"><input type="checkbox" name="share_story" value="1" ${v.share_story ? "checked" : ""}> <span>WMF may share my story (first name only) to encourage others.</span></label>`;
 }
 
 /** { answers } or { err } */
-function read(b) {
+function read(b, opt = {}) {
   const story = String(b.story || "").replace(/\r/g, "").trim().slice(0, STORY_MAX);
   if (!EXPERIENCE.includes(b.experience)) return { err: "Please tell us how much you ride." };
   if (!BIKE.includes(b.has_bike)) return { err: "Please tell us if you have a bike." };
   if (!SIZES.includes(b.jersey_size) || !SIZES.includes(b.bib_size)) return { err: "Please choose your jersey and bib shorts sizes." };
   if (story.length < STORY_MIN) return { err: "Please share a few sentences about why you'd like to be selected." };
-  return { answers: { experience: b.experience, has_bike: b.has_bike, jersey_size: b.jersey_size, bib_size: b.bib_size, story, share_story: !!b.share_story } };
+  const extra = {};
+  if (opt.needs) {
+    const needs = [].concat(b.needs || []).filter((x) => opt.needs.includes(x));
+    if (needs.length) extra.needs = needs;
+    const shoe = String(b.shoe_size || "").trim().slice(0, 10);
+    if (shoe) extra.shoe_size = shoe;
+  }
+  return { answers: { experience: b.experience, has_bike: b.has_bike, jersey_size: b.jersey_size, bib_size: b.bib_size, ...extra, story, share_story: !!b.share_story } };
 }
 
 /** Short HTML summary for the staff list. */
 function summary(a) {
   if (!a) return '<span class="muted">—</span>';
   return `<b>${h(a.experience)}</b> · bike: ${h(a.has_bike)}<br>
-    <span class="muted">Jersey</span> ${h(a.jersey_size || "—")} · <span class="muted">Bib shorts</span> ${h(a.bib_size || "—")}
+    <span class="muted">Jersey</span> ${h(a.jersey_size || "—")} · <span class="muted">Bib shorts</span> ${h(a.bib_size || "—")}${a.shoe_size ? ` · <span class="muted">Shoes</span> ${h(a.shoe_size)}` : ""}
+    ${a.needs ? `<br><span class="muted">Would help most:</span> ${h(a.needs.join(", "))}` : ""}
     <details><summary>Story${a.share_story ? " (OK to share)" : ""}</summary><p style="white-space:pre-wrap;margin:6px 0">${h(a.story)}</p></details>`;
 }
-const csvCols = ["Experience", "Has bike", "Jersey size", "Bib shorts size", "Story", "OK to share story"];
-const csvRow = (a = {}) => [a.experience, a.has_bike, a.jersey_size, a.bib_size, a.story, a.share_story ? "Yes" : a.story ? "No" : ""];
+const csvCols = ["Experience", "Has bike", "Jersey size", "Bib shorts size", "Story", "OK to share story", "Would help most", "Shoe size"];
+const csvRow = (a = {}) => [a.experience, a.has_bike, a.jersey_size, a.bib_size, a.story, a.share_story ? "Yes" : a.story ? "No" : "", (a.needs || []).join(", "), a.shoe_size || ""];
 
 /** How many of each size were asked for: { jersey: { XS: 0, ... }, bib: {...}, n } (rows = participation rows with answers). */
 function sizeCounts(rows) {

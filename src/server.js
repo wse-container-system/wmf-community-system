@@ -454,7 +454,7 @@ app.post("/join", limit("join", 8, 60 * 60e3), wrap(async (req, res) => {
 app.get("/events", wrap(async (req, res) => {
   const r = await pool.query("SELECT * FROM activities WHERE registration_open AND kind = 'event' AND status = 'Active' AND (event_date IS NULL OR event_date >= $1::date) AND (apply_until IS NULL OR apply_until >= $1::date) ORDER BY event_date NULLS LAST, name", [R.todayLocal()]);
   res.send(page(req, "Events", `<section class="card"><h2>Upcoming WMF events</h2><p class="lead">Choose an event to sign up.</p>
-    ${r.rows.length ? `<ul class="log">${r.rows.map((e) => `<li><a href="/events/${encodeURIComponent(e.activity_id)}"><b>${h(e.name)}</b></a><span class="muted">${e.event_date ? fmtDate(e.event_date) : ""}${e.location ? " · " + h(e.location) : ""}${e.apply_form ? (e.apply_until ? " · Apply by " + fmtDate(e.apply_until) : " · Applications open") : priceText(e) ? " · " + h(priceText(e)) : " · Free"}${e.strava_url ? " · on Strava" : ""}</span></li>`).join("")}</ul>` : `<p class="muted">No events are open for sign-up right now.</p>`}
+    ${r.rows.length ? `<ul class="log">${r.rows.map((e) => `<li><a href="${e.activity_id === RIF.DAY ? "/ride-it-forward#day" : "/events/" + encodeURIComponent(e.activity_id)}"><b>${h(e.name)}</b></a><span class="muted">${e.event_date ? fmtDate(e.event_date) : ""}${e.location ? " · " + h(e.location) : ""}${e.apply_form ? (e.apply_until ? " · Apply by " + fmtDate(e.apply_until) : " · Applications open") : priceText(e) ? " · " + h(priceText(e)) : " · Free"}${e.strava_url ? " · on Strava" : ""}</span></li>`).join("")}</ul>` : `<p class="muted">No events are open for sign-up right now.</p>`}
     <p style="margin-top:14px"><a href="/calendar">See the full WMF calendar</a> · <a href="/join">New to WMF? Register here</a></p></section>`, { wide: false }));
 }));
 const priceText = (e) => (Number(e.price_aed) > 0 ? "AED " + Number(e.price_aed).toLocaleString("en-GB", { maximumFractionDigits: 2 }) : "");
@@ -472,8 +472,8 @@ function eventForm(e, v = {}, err) {
       <label>Full name<input name="full_name" required maxlength="120" value="${h(v.full_name)}" autocomplete="name"></label>
       <div class="row2"><label>Email<input name="email" type="email" required maxlength="160" value="${h(v.email)}" autocomplete="email"></label>
       <label>Mobile<input name="mobile" required maxlength="30" value="${h(v.mobile)}" autocomplete="tel"></label></div>
-      ${e.apply_form ? APPLY.fields(v) : ""}
-      ${e.activity_id === "ACT-RIDE-IT-FORWARD" ? RIF.attendBox(v) : ""}
+      ${e.apply_form ? APPLY.fields(v, e.activity_id === RIF.EVENT ? { needs: RIF.ITEMS } : {}) : ""}
+      ${e.activity_id === RIF.EVENT ? RIF.attendBox(v) : ""}
       <label class="check"><input type="checkbox" name="waiver_consent" value="1" required> <span>${consentText}</span></label>
       <input name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-5000px" aria-hidden="true">
       <button class="btn primary big">${e.apply_form ? "Send my application" : "Sign up"}</button></form>
@@ -485,6 +485,7 @@ async function openEvent(id) {
   return e && e.registration_open && e.status === "Active" && (!e.event_date || e.event_date >= R.todayLocal()) && (!e.apply_until || e.apply_until >= R.todayLocal()) ? e : null;
 }
 app.get("/events/:id", wrap(async (req, res) => {
+  if (req.params.id === RIF.DAY) return res.redirect("/ride-it-forward#day"); // the event day sign-up lives on the Ride It Forward page (ride, games, rental bike)
   const e = await openEvent(req.params.id);
   if (!e) return res.status(404).send(page(req, "Event", `<section class="card"><h2>Sign-up is closed</h2><p class="lead"><a href="/events">See open events</a></p></section>`, { wide: false }));
   res.send(page(req, e.name, eventForm(e), evOpts(e)));
@@ -497,9 +498,9 @@ app.post("/events/:id", limit("event", 10, 60 * 60e3), wrap(async (req, res) => 
   const email = R.normEmail(b.email);
   if (!R.clean(b.full_name) || !R.EMAIL_RE.test(email) || R.normPhone(b.mobile).length < 9 || !b.waiver_consent)
     return res.send(page(req, e.name, eventForm(e, b, "Please fill in your name, a valid email and mobile, and accept the terms."), evOpts(e)));
-  const ap = e.apply_form ? APPLY.read(b) : {};
+  const ap = e.apply_form ? APPLY.read(b, e.activity_id === RIF.EVENT ? { needs: RIF.ITEMS } : {}) : {};
   if (ap.err) return res.send(page(req, e.name, eventForm(e, b, ap.err), evOpts(e)));
-  const rifDay = e.activity_id === "ACT-RIDE-IT-FORWARD" ? RIF.readDay(b) : null;
+  const rifDay = e.activity_id === RIF.EVENT ? RIF.readDay(b) : null;
   const out = await tx(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["event|" + e.activity_id]);
     // the Member ID only counts when it belongs to the same email, so nobody can sign up as someone else
@@ -523,7 +524,7 @@ app.post("/events/:id", limit("event", 10, 60 * 60e3), wrap(async (req, res) => 
     return { member, created, duplicate: r.duplicate, paymentStatus, recordId: r.row.record_id };
   });
   if (out.full) return res.send(page(req, e.name, eventForm(e, b, "Sorry, this event is full."), evOpts(e)));
-  if (e.activity_id === "ACT-RIDE-IT-FORWARD") RIF.rememberMe(res, { full_name: b.full_name, mobile: b.mobile, email }, rifDay);
+  if (e.activity_id === RIF.EVENT) RIF.rememberMe(res, { full_name: b.full_name, mobile: b.mobile, email }, rifDay);
   let qr = "";
   if (out.created) { const img = await qrDataUrl(out.member.qr_value); qr = `<p class="lead">You're also now a WMF member. This is your personal QR code for rides:</p><div class="qrbox"><img src="${img}" alt="Your QR code"><span class="id">${h(out.member.member_id)}</span></div><a class="btn" href="${img}" download="${h(out.member.member_id)}-WMF-QR.png">Download QR code</a>`; }
   const payUrl = safePayUrl(e.payment_url);
@@ -532,7 +533,7 @@ app.post("/events/:id", limit("event", 10, 60 * 60e3), wrap(async (req, res) => 
   res.send(page(req, e.name, `<section class="card" style="display:grid;gap:12px"><h2>${e.apply_form ? (out.duplicate ? "You've already applied" : "Thank you, your application is in!") : out.duplicate ? "You're already signed up" : "You're signed up!"}</h2>
     ${e.apply_form ? `<p class="lead">We'll read every story and contact the selected participants${e.apply_until ? " after " + fmtDate(e.apply_until) : ""}. Your reference: <b>${h(out.recordId)}</b></p>` : ""}
     <p class="lead">${h(e.name)}${e.event_date ? " · " + fmtDate(e.event_date) : ""}</p>${pay}
-    ${rifDay ? `<p class="lead">✓ You're also on the list for Ride It Forward Day: ${h(rifDay.acts.join(" and "))}.</p>${RIF.nextSteps(rifDay)}` : ""}
+    ${rifDay ? `<p class="lead">✓ You're also on the list for the day: ${h(rifDay.acts.join(" and "))}.</p>${RIF.nextSteps(rifDay)}` : ""}
     ${e.strava_url ? `<div class="alert info"><span class="ic">i</span><span><b>Join the event on Strava too</b>, so your ride shows up with the group.</span></div>${stravaBtn(e)}` : ""}${qr}<p><a href="/events">Back to events</a></p></section>`, evOpts(e)));
 }));
 

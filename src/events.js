@@ -12,7 +12,7 @@ const money = (n) => (Number(n) > 0 ? "AED " + Number(n).toLocaleString("en-GB",
 const PAY = ["Unpaid", "Paid", "Refunded", "Waived"];
 const { CATEGORIES } = require("./activations");
 // these events run the Ride It Forward pages (sign-up, manage, manager view, emails) and are put back at start-up, so they can't be deleted
-const KEEP = new Set(["ACT-RIDE-IT-FORWARD", "ACT-RIDE-IT-FORWARD-DAY"]);
+const KEEP = new Set(["ACT-RIDE-IT-FORWARD", "ACT-RIDE-IT-FORWARD-DAY", "ACT-RIDE-IT-FORWARD-FESTIVE", "ACT-RIDE-IT-FORWARD-FESTIVE-DAY"]);
 function readEvent(b, a = {}) {
   const url = R.clean(b.payment_url), strava = R.clean(b.strava_url);
   if (url && !/^https:\/\//i.test(url)) return { err: "The payment link must start with https://" };
@@ -162,7 +162,7 @@ module.exports = function events(app, { need, page, setFlash, actor, wrap }) {
     const paid = Number(a.price_aed) > 0;
     const count = (s) => rows.filter((r) => (r.payment_status || "") === s).length;
     const collected = count("Paid") * Number(a.price_aed || 0);
-    const rif = { "ACT-RIDE-IT-FORWARD": "apps", "ACT-RIDE-IT-FORWARD-DAY": "day" }[a.activity_id];
+    const rif = { "ACT-RIDE-IT-FORWARD-FESTIVE": "apps", "ACT-RIDE-IT-FORWARD-FESTIVE-DAY": "day" }[a.activity_id];
     const ap = !!a.apply_form, sel = (s) => rows.filter((r) => (r.selection || "") === s).length, nt = rows.some((r) => r.notes);
     res.send(page(req, "Sign-ups", `<section class="card">
       <div class="card-head"><div><h2>${h(a.name)}</h2><p class="lead">${fmtDate(a.event_date)} · ${h(money(a.price_aed))}${a.capacity ? ` · capacity ${a.capacity}` : ""}</p></div>
