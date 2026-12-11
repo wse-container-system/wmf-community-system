@@ -454,7 +454,7 @@ app.post("/join", limit("join", 8, 60 * 60e3), wrap(async (req, res) => {
 app.get("/events", wrap(async (req, res) => {
   const r = await pool.query("SELECT * FROM activities WHERE registration_open AND kind = 'event' AND status = 'Active' AND (event_date IS NULL OR event_date >= $1::date) AND (apply_until IS NULL OR apply_until >= $1::date) ORDER BY event_date NULLS LAST, name", [R.todayLocal()]);
   res.send(page(req, "Events", `<section class="card"><h2>Upcoming WMF events</h2><p class="lead">Choose an event to sign up.</p>
-    ${r.rows.length ? `<ul class="log">${r.rows.map((e) => `<li><a href="/events/${encodeURIComponent(e.activity_id)}"><b>${h(e.name)}</b></a><span class="muted">${e.event_date ? fmtDate(e.event_date) : ""}${e.location ? " · " + h(e.location) : ""}${e.apply_form ? (e.apply_until ? " · Apply by " + fmtDate(e.apply_until) : " · Applications open") : priceText(e) ? " · " + h(priceText(e)) : " · Free"}${e.strava_url ? " · on Strava" : ""}</span></li>`).join("")}</ul>` : `<p class="muted">No events are open for sign-up right now.</p>`}
+    ${r.rows.length ? `<ul class="log">${r.rows.map((e) => `<li><a href="${e.activity_id === RIF.DAY ? "/ride-it-forward#day" : "/events/" + encodeURIComponent(e.activity_id)}"><b>${h(e.name)}</b></a><span class="muted">${e.event_date ? fmtDate(e.event_date) : ""}${e.location ? " · " + h(e.location) : ""}${e.apply_form ? (e.apply_until ? " · Apply by " + fmtDate(e.apply_until) : " · Applications open") : priceText(e) ? " · " + h(priceText(e)) : " · Free"}${e.strava_url ? " · on Strava" : ""}</span></li>`).join("")}</ul>` : `<p class="muted">No events are open for sign-up right now.</p>`}
     <p style="margin-top:14px"><a href="/calendar">See the full WMF calendar</a> · <a href="/join">New to WMF? Register here</a></p></section>`, { wide: false }));
 }));
 const priceText = (e) => (Number(e.price_aed) > 0 ? "AED " + Number(e.price_aed).toLocaleString("en-GB", { maximumFractionDigits: 2 }) : "");
@@ -485,6 +485,7 @@ async function openEvent(id) {
   return e && e.registration_open && e.status === "Active" && (!e.event_date || e.event_date >= R.todayLocal()) && (!e.apply_until || e.apply_until >= R.todayLocal()) ? e : null;
 }
 app.get("/events/:id", wrap(async (req, res) => {
+  if (req.params.id === RIF.DAY) return res.redirect("/ride-it-forward#day"); // the event day sign-up lives on the Ride It Forward page (ride, games, rental bike)
   const e = await openEvent(req.params.id);
   if (!e) return res.status(404).send(page(req, "Event", `<section class="card"><h2>Sign-up is closed</h2><p class="lead"><a href="/events">See open events</a></p></section>`, { wide: false }));
   res.send(page(req, e.name, eventForm(e), evOpts(e)));
