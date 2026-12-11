@@ -1589,3 +1589,5 @@ a.pn-why { cursor: pointer; }
 .rif-just { text-align: center; margin: 0; font-size: 14px; }
 .rif-just a { color: var(--accent, #4a4fb5); font-weight: 600; text-decoration: none; }
 .rif-sign { text-align: center; margin: 0; font-size: 14px; color: var(--ink-2); }
+.rif-drop { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--accent-wash, rgba(74,79,181,.08)); font-size: 14px; color: var(--ink); }
+.rif-drop b { display: block; font-size: 13px; }
