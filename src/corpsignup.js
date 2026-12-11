@@ -395,7 +395,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     const msg = `Hi ladies! Sign up for the ${co.name} rides here and book a rental bike if you need one: ${link}`;
     res.send(page(req, "Ride sign-ups", `<div class="card-head"><div><h2 style="font-size:22px">Ride sign-ups</h2><p class="muted" style="margin:2px 0 0">Participants sign up for rides, book rental bikes and see who's coming.</p></div>${coSelect(sc)}</div>
       <div class="grid"><section class="card c8"><div class="card-head"><h2>${h(co.name)}: upcoming rides</h2><form class="rl-form" method="get" action="/corporate/signups/rentals-log.xlsx" title="Rental bike bookings with who arrived, for cross-checking with ${h(shop.name || "the shop")}"><input type="hidden" name="company" value="${h(co.code)}">
-          <select class="inp" name="month" aria-label="Month to export">${(() => { const o = []; for (let m = addMonths(today.slice(0, 7), 1); o.length < 13; m = addMonths(m, -1)) o.push(m); return o; })().map((m) => `<option value="${m}" ${m === today.slice(0, 7) ? "selected" : ""}>${h(monLabel(m, true))}</option>`).join("")}<option value="">All months</option></select>
+          <select class="inp" name="month" aria-label="Month to export">${monthOpts(today, today.slice(0, 7))}</select>
           <button class="btn tblbtn">⬇ Rental bike log (Excel)</button></form></div>
         ${table(["Date", "Session", "Coming", "Rental bikes", ""], rides.map((x) => { const c = cnt[x.key] || {}, rt = rts[x.key];
           return [dayLabel(x.date) + (whenTxt(x) ? " · " + whenTxt(x) : ""), raw(`${h(x.title)}${x.cancelled ? ' <span class="badge">No ride</span>' : ""}`), x.slots.length && c.n ? `${nf(c.n)} (${x.slots.map((sl) => `${nf((c.bySlot || {})[sl] || 0)} at ${SL(sl)}`).join(", ")})` : nf(c.n || 0), !x.bikes ? "Off" : c.bikes ? nf(c.bikes) : "—",
@@ -448,7 +448,8 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
           raw(`<form class="sh-size" method="post" action="${base}/size"><input type="hidden" name="pid" value="${h(x.pid)}"><input class="inp sh-type" name="bike_type" value="${h(x.bike_type || "")}" maxlength="30" placeholder="Type" list="types" aria-label="Bike type for ${h(x.full_name)}"><input class="inp" name="bike_size" value="${h(x.bike_size || "")}" maxlength="20" placeholder="Size" list="sizes" aria-label="Bike size for ${h(x.full_name)}"><button class="btn tblbtn">Save</button></form>`)]))}</section>`;
     }
     res.set("Cache-Control", "no-store").send(page(req, "Bike rentals", `<section class="card"><h2 style="margin:0">${h(sh.name || "Bike")} rentals</h2>
-        <p class="lead" style="margin:4px 0 0"><span class="sh-live" data-live="${h(base)}"><span class="sh-dot" aria-hidden="true"></span>Live</span> Rental bikes for the coming rides.</p></section>
+        <p class="lead" style="margin:4px 0 0"><span class="sh-live" data-live="${h(base)}"><span class="sh-dot" aria-hidden="true"></span>Live</span> Rental bikes for the coming rides.</p>
+        <form class="rl-form sh-log" method="get" action="${base}/log.xlsx"><select class="inp" name="month" aria-label="Month">${monthOpts(today, today.slice(0, 7))}</select><button class="btn tblbtn">⬇ Excel</button></form></section>
       ${req.query.saved ? `<div class="flash ok" role="status">Saved.</div>` : ""}
       <div class="sh-rides">${html || '<section class="card"><p class="muted" style="margin:0">No rental bikes booked for the coming rides yet.</p></section>'}</div>
       <datalist id="types">${["Road", "Hybrid", "Mountain", "Gravel", "City", "E-bike"].map((x) => `<option value="${x}">`).join("")}</datalist><datalist id="sizes">${["XS", "S", "M", "L", "XL"].map((x) => `<option value="${x}">`).join("")}</datalist>`, { wide: true, scripts: '<script src="/shoplive.js" defer></script>' }));
@@ -534,26 +535,39 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
   const ARR_FILL = { Yes: "FFDCFCE7", No: "FFFEE2E2" };
   const tint = (row, col) => { const c = row.getCell(col), f = ARR_FILL[c.value]; if (f) { c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: f } }; c.font = { bold: true, color: { argb: c.value === "Yes" ? "FF166534" : "FFB42318" } }; } };
   // rental bike log: every rental booking of a company (all rides, or a date range), with arrival, for cross-checking with the shop later
-  app.get("/corporate/signups/rentals-log.xlsx", S, wrap(async (req, res) => {
-    const sc = await scope(req); if (!sc.co) return res.status(404).send("Not found");
-    const co = sc.co, ok = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "");
-    const mo = /^\d{4}-\d{2}$/.test(req.query.month || "") ? req.query.month : null; // one month, or everything
-    const from = mo ? mo + "-01" : ok(req.query.from) ? req.query.from : "2000-01-01", to = mo ? addDays(addMonths(mo, 1) + "-01", -1) : ok(req.query.to) ? req.query.to : addDays(R.todayLocal(), AHEAD);
-    const rows = (await pool.query(`SELECT su.ride_key, su.ride_date::text AS d, su.slot, su.ref, su.created_at, p.pid, p.full_name, p.department, coalesce(p.height_cm, su.height_cm) AS height_cm, p.saddle_cm, p.bike_type, p.bike_size,
+  // the month to export (?month=YYYY-MM), or from/to, or everything; one workbook, one "Rental bikes" sheet
+  const logRange = (q) => { const ok = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || ""), mo = /^\d{4}-\d{2}$/.test(q.month || "") ? q.month : null;
+    return { mo, from: mo ? mo + "-01" : ok(q.from) ? q.from : "2000-01-01", to: mo ? addDays(addMonths(mo, 1) + "-01", -1) : ok(q.to) ? q.to : addDays(R.todayLocal(), AHEAD) }; };
+  async function rentalLog(cos, from, to) {
+    const rows = (await pool.query(`SELECT su.company, su.ride_key, su.ride_date::text AS d, su.slot, su.ref, su.created_at, p.pid, p.full_name, p.department, coalesce(p.height_cm, su.height_cm) AS height_cm, p.saddle_cm, p.bike_type, p.bike_size,
         (SELECT to_char(min(a.at), 'HH24:MI') FROM corp_attendance a JOIN corp_sessions s ON s.id = a.session_id WHERE s.company = su.company AND s.session_date = su.ride_date AND a.participant_id = su.participant_id) AS arrived
       FROM corp_signups su JOIN corp_participants p ON p.id = su.participant_id
-      WHERE su.company = $1 AND su.rent AND su.status = 'Coming' AND su.ride_date BETWEEN $2 AND $3 ORDER BY su.ride_date DESC, su.slot NULLS LAST, p.full_name`, [co.code, from, to])).rows;
-    const today = R.todayLocal(), ExcelJS = require("exceljs"), wb = new ExcelJS.Workbook();
+      WHERE su.company = ANY($1) AND su.rent AND su.status = 'Coming' AND su.ride_date BETWEEN $2 AND $3 ORDER BY su.ride_date DESC, su.company, su.slot NULLS LAST, p.full_name`, [cos.map((c) => c.code), from, to])).rows;
+    const today = R.todayLocal(), ExcelJS = require("exceljs"), wb = new ExcelJS.Workbook(), many = cos.length > 1 && new Set(rows.map((x) => x.company)).size > 1;
+    const name = (code) => (cos.find((c) => c.code === code) || {}).name || code;
     const s2 = wb.addWorksheet("Rental bikes");
-    s2.addRow(["Ride date", "Timing", "Booking ref", "Name", "ID", "Department", "Height (cm)", "Saddle (cm)", "Bike type", "Bike size", "Arrived", "Arrival time", "Booked on"]).font = { bold: true };
-    for (const x of rows) s2.addRow([x.d, x.slot ? SL(x.slot) : "", x.ref || "", x.full_name, x.pid, x.department || "", x.height_cm || "", x.saddle_cm != null ? +x.saddle_cm : "", x.bike_type || "", x.bike_size || "",
+    s2.addRow([...(many ? ["Company"] : []), "Ride date", "Timing", "Booking ref", "Name", "ID", "Department", "Height (cm)", "Saddle (cm)", "Bike type", "Bike size", "Arrived", "Arrival time", "Booked on"]).font = { bold: true };
+    for (const x of rows) s2.addRow([...(many ? [name(x.company)] : []), x.d, x.slot ? SL(x.slot) : "", x.ref || "", x.full_name, x.pid, x.department || "", x.height_cm || "", x.saddle_cm != null ? +x.saddle_cm : "", x.bike_type || "", x.bike_size || "",
       x.d > today ? "" : x.arrived ? "Yes" : "No", x.arrived || "", x.created_at ? new Date(x.created_at).toISOString().slice(0, 10) : ""]);
-    s2.eachRow((row, i) => { if (i > 1) tint(row, 11); });
-    s2.columns = [{ width: 12 }, { width: 11 }, { width: 16 }, { width: 26 }, { width: 13 }, { width: 16 }, { width: 12 }, { width: 12 }, { width: 12 }, { width: 10 }, { width: 9 }, { width: 12 }, { width: 12 }];
-    s2.views = [{ state: "frozen", ySplit: 1 }]; s2.autoFilter = { from: "A1", to: "M1" };
-    await audit(pool, actor(req), "corp.rental.log", "corp_company", co.code, null, { from, to, rows: rows.length });
-    res.set({ "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${co.code}-rental-bike-log-${mo || today}.xlsx"` });
-    res.send(Buffer.from(await wb.xlsx.writeBuffer()));
+    s2.eachRow((row, i) => { if (i > 1) tint(row, many ? 12 : 11); });
+    s2.columns = [...(many ? [{ width: 12 }] : []), { width: 12 }, { width: 11 }, { width: 16 }, { width: 26 }, { width: 13 }, { width: 16 }, { width: 12 }, { width: 12 }, { width: 12 }, { width: 10 }, { width: 9 }, { width: 12 }, { width: 12 }];
+    s2.views = [{ state: "frozen", ySplit: 1 }]; s2.autoFilter = { from: "A1", to: many ? "N1" : "M1" };
+    return { rows: rows.length, buf: Buffer.from(await wb.xlsx.writeBuffer()) };
+  }
+  const xlsx = (res, file, buf) => res.set({ "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${file}"`, "Cache-Control": "no-store" }).send(buf);
+  const monthOpts = (today, sel) => { const o = []; for (let m = addMonths(today.slice(0, 7), 1); o.length < 13; m = addMonths(m, -1)) o.push(m); return o.map((m) => `<option value="${m}" ${m === sel ? "selected" : ""}>${h(monLabel(m, true))}</option>`).join("") + '<option value="">All months</option>'; };
+  app.get("/corporate/signups/rentals-log.xlsx", S, wrap(async (req, res) => {
+    const sc = await scope(req); if (!sc.co) return res.status(404).send("Not found");
+    const { mo, from, to } = logRange(req.query), L = await rentalLog([sc.co], from, to);
+    await audit(pool, actor(req), "corp.rental.log", "corp_company", sc.co.code, null, { from, to, rows: L.rows });
+    xlsx(res, `${sc.co.code}-rental-bike-log-${mo || R.todayLocal()}.xlsx`, L.buf);
+  }));
+  // the shop's own copy (no sign-in, their link): every company's rental bikes for the month they pick
+  app.get("/shop/:token/log.xlsx", rl, wrap(async (req, res) => {
+    const sh = await shopByToken(req.params.token); if (!sh) return res.status(404).send("Not found");
+    const { mo, from, to } = logRange(req.query), L = await rentalLog(await C.companies(pool), from, to);
+    await audit(pool, "shop:" + (sh.name || "shop"), "corp.rental.log.shop", "shop", "", null, { from, to, rows: L.rows });
+    xlsx(res, `${(sh.name || "shop").replace(/[^A-Za-z0-9]+/g, "-")}-rental-bikes-${mo || R.todayLocal()}.xlsx`, L.buf);
   }));
   app.get("/corporate/signups/:code/:key/rentals.xlsx", S, wrap(async (req, res) => {
     const L = await loadRide(req); if (!L) return res.status(404).send("Not found");
