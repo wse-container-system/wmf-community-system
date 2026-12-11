@@ -1577,3 +1577,5 @@ a.pn-why { cursor: pointer; }
 .sr-pn .pnc { margin-top: 10px; padding-top: 8px; }
 .sr-pn .pnc-chips { flex-wrap: wrap; }
 .sr-pn .pnc-dates { flex-wrap: wrap; }
+/* Ride sign-ups: past rides to correct rental bikes */
+.sg-past { margin-top: 12px; } .sg-past > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--accent); }
