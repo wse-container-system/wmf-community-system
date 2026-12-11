@@ -18,12 +18,12 @@ const DATE_BADGE = ["DEC", "19"];
 const WHERE = "Colnago Caffè, Hudayriyat Island";
 const ACTS = [
   { key: "ride", name: "Community Ride", tag: "8:00 AM · all levels", text: "A festive ride for every level, from beginners to advanced. We ride together and nobody is left behind." },
-  { key: "games", name: "Festive Games", tag: "9:00 AM · Colnago Caffè", text: "Festive games at Colnago Caffè, then the Ride It Forward moment: donated items handed to our beginner riders." },
+  { key: "games", name: "Festive Games", tag: "9:00 AM · Colnago Caffè", text: "Festive games at Colnago Caffè, then the Ride It Forward moment: cycling gear for our beginner riders." },
 ];
 const PLAN = [
   ["08:00", "Community Ride", "Open to all, beginners to advanced"],
   ["09:00", "Festive Games", "At Colnago Caffè"],
-  ["Then", "Ride It Forward", "Presentation of donated items to our beginner riders"],
+  ["Then", "Ride It Forward", "Presentation of cycling gear to our beginner riders"],
 ];
 const planList = () => `<ol class="rif-plan">${PLAN.map(([tm, what, more]) => `<li><time>${h(tm)}${/^\d/.test(tm) ? "<small>am</small>" : ""}</time><div><b>${h(what)}</b>${more ? `<span>${h(more)}</span>` : ""}</div></li>`).join("")}</ol>`;
 /** Read the event day choices from a form: { acts: ["Community Ride", ...], rental } or null when nothing was picked. */
@@ -54,11 +54,11 @@ const COLLECT = ["Jerseys, cycling shorts, gloves and socks", "Shoes, sunglasses
 // ---------- page text: editable by the team, and by the manager through a review link (no sign-in) ----------
 const TEXT = [
   ["tagline", "Tagline", "'Tis the season of giving. Share the joy of cycling and help someone take their next step.", 160],
-  ["intro", "Intro", "Following the success of Ride It Forward, we're extending the initiative to keep supporting our beginner riders. Have cycling items that are used but not abused? Give them a new home. Just starting out? Apply for donated gear. Then ride, celebrate and share the joy of giving with us on 19 December.", 500],
+  ["intro", "Intro", "Following the success of Ride It Forward, we're back to support our beginner riders. Have cycling items that are used but not abused? Give them a new home. New to cycling? Apply to receive cycling gear and start your journey with us.", 500],
   ["donate", "“I have gear to give” text", "Used but not abused? Give your cycling items a new home and help a beginner ride with confidence.", 400],
   ["day_title", "Event day: title", "Festive Ride It Forward", 120],
   ["day_when", "Event day: date", "Saturday, 19 December 2026", 120],
-  ["day_text", "Event day: text", "Our festive WMF community ride, open to everyone from beginners to advanced. Ride with us, stay for the festive games and cheer on our beginner riders as they receive their donated gear.", 600],
+  ["day_text", "Event day: text", "Our festive WMF community ride, open to everyone from beginners to advanced. Ride with us, stay for the festive games and cheer on our beginner riders as they receive their cycling gear.", 600],
   ["dropoff", "Where to drop donations", "Drop your items at Wolfi's reception, Hudayriyat Island, by Wednesday 17 December.", 300],
 ];
 async function loadText() {
@@ -197,7 +197,7 @@ module.exports = function rideForward(app, { need, page, actor, wrap, limit, qrP
         ${open ? `<a class="rif-choice" href="/events/${EVENT}">
           <span class="rif-ic" aria-hidden="true">🚲</span>
           <b>I'm a beginner: ready to start</b>
-          <span>Apply for donated cycling items. Selected riders receive them in person on ${h(t.day_when.replace(/,? 20\d\d$/, ""))}.</span>
+          <span>New to cycling? Apply to receive cycling gear. Selected riders get theirs in person on ${h(t.day_when.replace(/,? 20\d\d$/, ""))}.</span>
           <span class="rif-story"><b>Tell us your story</b>What inspires you to ride? What would proper gear mean to you?</span>
           <span class="btn primary">Apply for gear</span>${e.apply_until ? `<span class="rif-note">Apply by ${fmtDate(e.apply_until)}</span>` : ""}</a>`
         : `<div class="rif-choice off"><span class="rif-ic" aria-hidden="true">🚲</span><b>I'm a beginner: ready to start</b>
@@ -221,7 +221,7 @@ module.exports = function rideForward(app, { need, page, actor, wrap, limit, qrP
       <section class="card"><h2>How it works</h2>
         <ol class="rif-steps">
           <li><b>Give</b><span>${para(t.dropoff)}</span></li>
-          <li><b>Apply</b><span>Beginners share their story${e && e.apply_until ? " by " + fmtDate(e.apply_until) : ""}. We match the donated items to the riders who need them and let the selected riders know before the day.</span></li>
+          <li><b>Apply</b><span>Beginners share their story${e && e.apply_until ? " by " + fmtDate(e.apply_until) : ""}. We match the gear to what each rider needs and let the selected riders know before the day.</span></li>
           <li><b>Ride &amp; celebrate</b><span>On ${h(t.day_when.replace(/,? 20\d\d$/, ""))} we ride together, play festive games, and the selected riders receive their gear in person at Colnago Caffè.</span></li>
         </ol>
         <p style="margin:12px 0 4px"><b>What we collect</b></p><ul class="muted" style="margin:0;padding-left:20px">${COLLECT.map((i) => `<li>${h(i)}</li>`).join("")}</ul></section>

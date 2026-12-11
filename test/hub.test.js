@@ -699,7 +699,7 @@ test("cycling development hub", async (t) => {
     // event day: someone new gives name + mobile once; someone who donated just taps
     const fresh = client();
     const landDay = (await pub("/ride-it-forward")).text;
-    assert.match(landDay, /Event schedule[\s\S]*08:00[\s\S]*Community Ride[\s\S]*09:00[\s\S]*Festive Games[\s\S]*Presentation of donated items/);
+    assert.match(landDay, /Event schedule[\s\S]*08:00[\s\S]*Community Ride[\s\S]*09:00[\s\S]*Festive Games[\s\S]*Presentation of cycling gear/);
     assert.match((await pub("/ride-it-forward?join=games")).text, /value="games" checked/);
     assert.match(landDay, /booking\.bike\.rent/); assert.doesNotMatch(landDay, /HWCS50ALL|raceresult|Yoga/);
     let r2 = await fresh("/ride-it-forward/attend", { method: "POST", form: { full_name: "Day Rider", mobile: "0501230000" } });
