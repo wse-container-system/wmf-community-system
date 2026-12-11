@@ -659,9 +659,11 @@ test("cycling development hub", async (t) => {
   });
 
   await t.test("WMF Ride It Forward: landing page, donations, applications with sizes, selection, CSV", async () => {
-    const pub = client(), id = "ACT-RIDE-IT-FORWARD";
+    const pub = client(), id = "ACT-RIDE-IT-FORWARD-FESTIVE";
+    // the festive round runs on 19 December 2026: keep it open whatever day the tests run
+    await pool.query("UPDATE activities SET event_date = current_date + 30, apply_until = current_date + 20 WHERE activity_id LIKE 'ACT-RIDE-IT-FORWARD-FESTIVE%'");
     const land = ok200(await pub("/ride-it-forward"), "landing").text;
-    assert.match(land, /Donate gear/); assert.match(land, /Share my story/);
+    assert.match(land, /Give my gear/); assert.match(land, /Apply for gear/); assert.match(land, /How would you like to take part/);
     // donation
     assert.match((await pub("/ride-it-forward/donate", { method: "POST", form: { full_name: "Dee Nor", mobile: "0501112299", condition: "1" } })).text, /tick what you/);
     assert.match((await pub("/ride-it-forward/donate", { method: "POST", form: { full_name: "Dee Nor", mobile: "0501112299", items: "Cycling shoes", details: "Shoes 39", condition: "1" } })).text, /RIF-0001/);
@@ -673,21 +675,21 @@ test("cycling development hub", async (t) => {
     assert.equal((await admin("/ride-it-forward/qr.png")).type, "image/png");
     // application
     const formPage = ok200(await pub("/events/" + id), "apply form").text;
-    assert.match(formPage, /Bib shorts size/); assert.doesNotMatch(formPage, /Member ID/);
-    const form = { full_name: "Ana Rider", email: "ana.rider@example.org", mobile: "0501239876", waiver_consent: "1", experience: "I'm learning to ride", has_bike: "No", jersey_size: "M", bib_size: "S" };
+    assert.match(formPage, /Bib shorts size/); assert.doesNotMatch(formPage, /Member ID/); assert.match(formPage, /What would help you most/);
+    const form = { full_name: "Ana Rider", email: "ana.rider@example.org", mobile: "0501239876", waiver_consent: "1", experience: "I'm learning to ride", has_bike: "No", jersey_size: "M", bib_size: "S", needs: "Helmet", shoe_size: "39" };
     assert.match((await pub("/events/" + id, { method: "POST", form: { ...form, story: "short" } })).text, /share a few sentences/);
     assert.match((await pub("/events/" + id, { method: "POST", form: { ...form, story: "I want to ride with my daughter and build my confidence on the road.", share_story: "1" } })).text, /application is in/);
     const p = (await pool.query("SELECT * FROM participation WHERE activity_id = $1", [id])).rows[0];
-    assert.equal(p.answers.bib_size, "S");
+    assert.equal(p.answers.bib_size, "S"); assert.deepEqual(p.answers.needs, ["Helmet"]); assert.equal(p.answers.shoe_size, "39");
     const list = ok200(await admin(`/activities/${id}/signups`), "applications").text;
     assert.match(list, /build my confidence/); assert.match(list, /To review/);
     await admin(`/participation/${p.id}/selection`, { method: "POST", form: { selection: "Selected" } });
     assert.match((await admin(`/activities/${id}/signups.csv`)).text, /"Selected".*"M","S"/);
     // event day on the page; team edits text; manager edits and approves through the review link
-    assert.match(ok200(await pub("/ride-it-forward"), "landing").text, /6 December 2026[\s\S]*Hudayriyat/);
+    assert.match(ok200(await pub("/ride-it-forward"), "landing").text, /19 December 2026[\s\S]*Hudayriyat/);
     await admin("/ride-it-forward/text", { method: "POST", form: { tagline: "Team tagline" } });
     assert.match((await pub("/ride-it-forward")).text, /Team tagline/);
-    const tok = (await pool.query("SELECT value FROM settings WHERE key = 'rideItForward'")).rows[0].value.token;
+    const tok = (await pool.query("SELECT value FROM settings WHERE key = 'rideItForwardFestive'")).rows[0].value.token;
     assert.match(ok200(await admin("/ride-it-forward/manage"), "manage").text, /Waiting for approval/);
     assert.equal((await pub("/ride-it-forward/review/wrong-token")).status, 404);
     assert.match(ok200(await pub("/ride-it-forward/review/" + tok), "review").text, /Save &amp; approve|Save & approve/);
@@ -697,23 +699,22 @@ test("cycling development hub", async (t) => {
     // event day: someone new gives name + mobile once; someone who donated just taps
     const fresh = client();
     const landDay = (await pub("/ride-it-forward")).text;
-    assert.match(landDay, /Approximate agenda[\s\S]*07:00[\s\S]*Community Ride \(14 km\)[\s\S]*Colnago Caffè[\s\S]*09:00[\s\S]*distribution of items/);
-    assert.match(landDay, /HWCS50ALL/); assert.match(landDay, /href="\/ride-it-forward\?join=yoga#rif-attend"/);
-    assert.match((await pub("/ride-it-forward?join=yoga")).text, /value="yoga" checked/);
-    assert.match(landDay, /my\.raceresult\.com\/423300\/registration/); assert.match(landDay, /booking\.bike\.rent/); assert.match(landDay, /50% off/);
+    assert.match(landDay, /Event schedule[\s\S]*08:00[\s\S]*Community Ride[\s\S]*09:00[\s\S]*Festive Games[\s\S]*Presentation of donated items/);
+    assert.match((await pub("/ride-it-forward?join=games")).text, /value="games" checked/);
+    assert.match(landDay, /booking\.bike\.rent/); assert.doesNotMatch(landDay, /HWCS50ALL|raceresult|Yoga/);
     let r2 = await fresh("/ride-it-forward/attend", { method: "POST", form: { full_name: "Day Rider", mobile: "0501230000" } });
     assert.equal(r2.location, "/ride-it-forward?going=pick#day", "an activity has to be picked");
-    r2 = await fresh("/ride-it-forward/attend", { method: "POST", form: new URLSearchParams([["full_name", "Day Rider"], ["mobile", "0501230000"], ["day_act", "ride"], ["day_act", "yoga"], ["rental", "yes"]]) });
+    r2 = await fresh("/ride-it-forward/attend", { method: "POST", form: new URLSearchParams([["full_name", "Day Rider"], ["mobile", "0501230000"], ["day_act", "ride"], ["day_act", "games"], ["rental", "yes"]]) });
     assert.equal(r2.location, "/ride-it-forward?going=yes#day");
     const mine = (await fresh("/ride-it-forward")).text;
-    assert.match(mine, /on the list, Day/); assert.match(mine, /Community Ride and Yoga/); assert.match(mine, /Book your rental bike/);
+    assert.match(mine, /on the list, Day/); assert.match(mine, /Community Ride and Festive Games/); assert.match(mine, /Book your rental bike/);
     const donor = client();
     await donor("/ride-it-forward/donate", { method: "POST", form: { full_name: "Gia Ver", mobile: "0501230011", items: "Gloves", condition: "1" } });
     assert.match((await donor("/ride-it-forward")).text, /As Gia Ver/);
-    assert.equal((await donor("/ride-it-forward/attend", { method: "POST", form: { day_act: "yoga" } })).location, "/ride-it-forward?going=yes#day");
-    assert.equal((await pool.query("SELECT count(*)::int n FROM participation WHERE activity_id = 'ACT-RIDE-IT-FORWARD-DAY' AND voided_at IS NULL")).rows[0].n, 2);
-    assert.match(ok200(await admin("/ride-it-forward/manage"), "manage").text, /Community Ride<\/span><span class="val">1<[\s\S]*Yoga<\/span><span class="val">2<[\s\S]*Rental bikes<\/span><span class="val">1</);
-    assert.match((await admin("/activities/ACT-RIDE-IT-FORWARD-DAY/signups")).text, /Yoga · Rental bike: No/);
+    assert.equal((await donor("/ride-it-forward/attend", { method: "POST", form: { day_act: "games" } })).location, "/ride-it-forward?going=yes#day");
+    assert.equal((await pool.query("SELECT count(*)::int n FROM participation WHERE activity_id = 'ACT-RIDE-IT-FORWARD-FESTIVE-DAY' AND voided_at IS NULL")).rows[0].n, 2);
+    assert.match(ok200(await admin("/ride-it-forward/manage"), "manage").text, /Community Ride<\/span><span class="val">1<[\s\S]*Festive Games<\/span><span class="val">2<[\s\S]*Rental bikes<\/span><span class="val">1</);
+    assert.match((await admin("/activities/ACT-RIDE-IT-FORWARD-FESTIVE-DAY/signups")).text, /Festive Games · Rental bike: No/);
     // sizes to order: per size and in total, selected applicants by default
     const sz = ok200(await admin(`/activities/${id}/signups`), "sizes").text;
     assert.match(sz, /Sizes to order/); assert.match(sz, /Jersey<\/th>(<td[^>]*>\d+<\/td>){2}<td class="">1<\/td>[\s\S]*?<td class="tot">1<\/td>/);
@@ -742,17 +743,17 @@ test("cycling development hub", async (t) => {
     assert.match(em, /Ana Rider/); assert.match(em, /Draft email/); assert.match(em, /jersey M, bib shorts S/); assert.match(em, /Selected! You&#39;ll receive|Selected! You'll receive/);
     const dr = await admin(`/ride-it-forward/email/${p.id}/draft?list=apps&note=${encodeURIComponent("Bring water")}`);
     assert.equal(dr.status, 302); assert.match(dr.location, /^https:\/\/outlook\.office\.com\/mail\/deeplink\/compose\?to=ana\.rider%40example\.org/);
-    assert.match(decodeURIComponent(dr.location), /Bring water[\s\S]*jersey M, bib shorts S[\s\S]*09:00 am/);
+    assert.match(decodeURIComponent(dr.location), /Bring water[\s\S]*jersey M, bib shorts S, shoes 39[\s\S]*09:00 am  Festive Games/);
     assert.match((await admin("/ride-it-forward/email")).text, /Emailed/);
     const emd = ok200(await admin("/ride-it-forward/email?list=day&who=rental"), "email day").text;
-    assert.match(emd, /Day Rider/); assert.doesNotMatch(emd, /Gia Ver/); assert.match(emd, /href="https:\/\/wa\.me\/971501230000\?text=[^"]*HWCS50ALL/);
+    assert.match(emd, /Day Rider/); assert.doesNotMatch(emd, /Gia Ver/); assert.match(emd, /href="https:\/\/wa\.me\/971501230000\?text=[^"]*booking\.bike\.rent/);
     assert.match((await admin(`/ride-it-forward/email/${p.id}/draft?list=apps&via=gmail`)).location, /^https:\/\/mail\.google\.com\//);
     // the follow-up for the chosen: selected applicants only, congratulations and "come in person", logged apart
     const ch = ok200(await admin("/ride-it-forward/email?kind=chosen"), "chosen email").text;
-    assert.match(ch, /You&#39;ve Been Chosen!|You've Been Chosen!/); assert.match(ch, /Dear Ana,/); assert.match(ch, /Your presence is required tomorrow, Sunday 6 December/);
+    assert.match(ch, /You&#39;ve Been Chosen!|You've Been Chosen!/); assert.match(ch, /Dear Ana,/); assert.match(ch, /Please be there in person on Saturday 19 December at Colnago Caffè/);
     assert.match(ch, /Selected \(1\)/); assert.match(ch, /Ana Rider/); assert.doesNotMatch(ch, /Emailed/);
     const chd = await admin(`/ride-it-forward/email/${p.id}/draft?kind=chosen`);
-    assert.match(decodeURIComponent(chd.location), /subject=You've Been Chosen! 🎉 Ride It Forward – See You Tomorrow[\s\S]*Dear Ana,[\s\S]*will not be handed over[\s\S]*Warm regards,\nRona\nWomen Moving Forward/);
+    assert.match(decodeURIComponent(chd.location), /subject=You've Been Chosen! 🎉 Festive Ride It Forward – Saturday, 19 December[\s\S]*Dear Ana,[\s\S]*will not be handed over[\s\S]*Warm regards,\nRona\nWomen Moving Forward/);
     assert.match((await admin("/ride-it-forward/email?kind=chosen")).text, /Emailed/);
     assert.match((await admin("/ride-it-forward/manage")).text, /href="\/ride-it-forward\/email\?kind=chosen"/);
     // member page: send the personal QR code on WhatsApp (to the member's number, with the QR link)

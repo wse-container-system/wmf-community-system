@@ -1582,3 +1582,10 @@ a.pn-why { cursor: pointer; }
 /* Wolfi's page: month + Excel, one quiet row */
 .sh-log { margin: 10px 0 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .sh-log .inp { width: auto; min-width: 0; padding: 4px 8px; font-size: 13px; }
+/* Festive Ride It Forward: key facts in the hero, the "how would you like to take part" prompt, the plain "just ride" link */
+.rif-facts { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.rif-facts li { background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.25); border-radius: 999px; padding: 4px 10px; font-size: 13px; }
+.rif-ask { text-align: center; margin: 4px 0 -4px !important; }
+.rif-just { text-align: center; margin: 0; font-size: 14px; }
+.rif-just a { color: var(--accent, #4a4fb5); font-weight: 600; text-decoration: none; }
+.rif-sign { text-align: center; margin: 0; font-size: 14px; color: var(--ink-2); }

@@ -12,7 +12,8 @@ const APPLY = require("./apply");
 const { h, fmtTs } = require("./views");
 
 module.exports = function rifShare(app, { need, page, actor, wrap, setFlash, limit }, RIF) {
-  const { EVENT, DAY, ACTS, PLAN, CODE, RACE_URL, RENT_URL, COLLAB, loadText, saveText, planList } = RIF;
+  const { EVENT, DAY, EDITION, ACTS, PLAN, RENT_URL, WHERE, DATE_BADGE, loadText, saveText, planList } = RIF;
+  const shortDay = (t) => t.day_when.replace(/,? 20\d\d$/, "");
   const STAFF = need("admin", "coordinator");
   const base = (req) => `${req.protocol}://${req.get("host")}`;
   const para = (s) => h(s).replace(/\n/g, "<br>");
@@ -40,54 +41,53 @@ module.exports = function rifShare(app, { need, page, actor, wrap, setFlash, lim
   }
   const FILTERS = {
     apps: [["all", "Everyone"], ["selected", "Selected"], ["review", "To review"], ["notselected", "Not selected"]],
-    day: [["all", "Everyone"], ["ride", "Community Ride"], ["yoga", "Yoga"], ["rental", "Rental bike"]],
+    day: [["all", "Everyone"], ["ride", "Community Ride"], ["games", "Festive Games"], ["rental", "Rental bike"]],
   };
   const pick = (ps, list, who) => ps.filter((p) => {
     if (list === "apps") return who === "selected" ? p.app && p.app.selection === "Selected" : who === "notselected" ? p.app && p.app.selection === "Not selected" : who === "review" ? !(p.app && p.app.selection) : true;
-    return who === "ride" ? p.day && p.day.acts.includes("Community Ride") : who === "yoga" ? p.day && p.day.acts.includes("Yoga") : who === "rental" ? p.day && p.day.rental : true;
+    return who === "ride" ? p.day && p.day.acts.includes("Community Ride") : who === "games" ? p.day && p.day.acts.includes("Festive Games") : who === "rental" ? p.day && p.day.rental : true;
   });
 
   // ---------- the email: their choices, then the day ----------
   function mail(p, t, note, link) {
     const L = [`Hi ${p.first},`, ""];
     if (note) L.push(note, "");
-    L.push(`Thank you for being part of Ride It Forward. Here is everything for ${t.day_title}, ${t.day_when}.`, "", "YOUR DETAILS");
+    L.push(`Thank you for being part of ${t.day_title}. Here is everything for ${t.day_when}.`, "", "YOUR DETAILS");
     if (p.day) {
-      L.push(`• Activities: ${p.day.acts.join(" and ")}`);
+      L.push(`• Joining: ${p.day.acts.join(" and ")}`);
       if (p.day.acts.includes("Community Ride")) L.push(`• Rental bike: ${p.day.rental ? "Yes" : "No, I'll bring my own"}`);
-    } else L.push("• Activities: not chosen yet. Pick yours on the page below.");
+    } else L.push("• Joining: not chosen yet. Tell us on the page below.");
     if (p.app) {
       const a = p.app.answers || {}, s = p.app.selection;
-      L.push(`• Gear application: ${s === "Selected" ? "Selected! You'll receive your gear at the presentation." : s === "Not selected" ? "Thank you for sharing your story. We couldn't select everyone this round, and you are very welcome to join the day." : "Received. We'll let you know soon."}`);
-      if (a.jersey_size || a.bib_size) L.push(`• Sizes: jersey ${a.jersey_size || "—"}, bib shorts ${a.bib_size || "—"}`);
+      L.push(`• Gear application: ${s === "Selected" ? "Selected! You'll receive your gear in person at the presentation." : s === "Not selected" ? "Thank you for sharing your story. We couldn't select everyone this round, and you are very welcome to ride and celebrate with us." : "Received. We'll let you know soon."}`);
+      if (a.jersey_size || a.bib_size) L.push(`• Sizes: jersey ${a.jersey_size || "—"}, bib shorts ${a.bib_size || "—"}${a.shoe_size ? ", shoes " + a.shoe_size : ""}`);
     }
-    L.push("", "THE DAY", `${t.day_when} · in collaboration with the ${COLLAB}`);
-    for (const [tm, what, more] of PLAN) L.push(`${tm} am  ${what}${more ? ": " + more : ""}`);
+    L.push("", "THE DAY", `${t.day_when} · ${WHERE}`);
+    for (const [tm, what, more] of PLAN) L.push(`${tm}${/^\d/.test(tm) ? " am" : ""}  ${what}${more ? ": " + more : ""}`);
     if (p.day && p.day.acts.includes("Community Ride")) {
-      L.push("", "COMMUNITY RIDE", ACTS[0].text.split(" Register")[0], `Register on RaceResult with code ${CODE} for 50% off: ${RACE_URL}`, "Your Community Ride place is confirmed once you register there.");
-      if (p.day.rental) L.push(`Book your rental bike: ${RENT_URL}`);
+      L.push("", "COMMUNITY RIDE", ACTS[0].text);
+      if (p.day.rental) L.push(`Book your rental bike at Wolfi's: ${RENT_URL}`);
       L.push("By joining, you ride at your own risk and follow the ride leader.");
     }
-    if (p.day && p.day.acts.includes("Yoga")) L.push("", "YOGA", `${ACTS[1].text} At Colnago Caffè, at 07:00 am.`);
     L.push("", `All the details: ${link}`, "", "See you there!", "WMN Moving FWD");
-    return { subject: `${t.day_title} · ${t.day_when}: your details`, text: L.join("\n") };
+    return { subject: `${t.day_title} · ${shortDay(t)}: your details`, text: L.join("\n") };
   }
   // the follow-up for the women chosen for gear: congratulations, and come in person to receive it
   function chosenMail(p, t) {
     const L = [`Dear ${p.first},`, "",
-      "Great news: you have been selected for the Ride It Forward initiative! Congratulations! 🎉", "",
-      "We are thrilled to have you as part of this special day and can't wait to hand over your gear.", "",
-      `IMPORTANT: Your presence is required tomorrow, ${t.day_when.replace(/,? 20\d\d$/, "").replace(",", "")}, to receive your items in person.`, "",
-      "Please note that if you are unable to attend, the items will not be handed over and will be reallocated to another participant.", "",
+      `Great news: you have been selected for the ${t.day_title}! Congratulations! 🎉`, "",
+      "Someone in our community gave their cycling gear a new home, and it's going to you. We can't wait to hand it over and see you take your next step in cycling.", "",
+      `IMPORTANT: Please be there in person on ${shortDay(t).replace(",", "")} at ${WHERE} to receive your items.`, "",
+      "If you are unable to attend, the items will not be handed over and will be reallocated to another rider.", "",
       "Here's the plan for the day:", "",
-      "🚴 07:00 AM – Community Ride (14 km / 29 km) · 32 AED with food & merchandise",
-      "🧘 08:30 AM – Free Yoga at Colnago Caffè",
-      "🎁 09:30 / 10:00 AM – Ride It Forward presentation & gear distribution at Colnago Caffè", "",
-      "Please make sure to arrive on time for the activities you signed up for.", "",
+      "🚴 8:00 AM – Community Ride (open to all, beginners to advanced)",
+      "🎯 9:00 AM – Festive Games at Colnago Caffè",
+      "🎁 Then – Ride It Forward: presentation of donated items to our beginner riders", "",
+      `Need a bike for the ride? Book one at Wolfi's: ${RENT_URL}`, "",
       "If you have any questions or need to let us know about your attendance, please reply to this email.", "",
-      "See you tomorrow!", "",
+      "See you there!", "",
       "Warm regards,", "Rona", "Women Moving Forward"];
-    return { subject: "You've Been Chosen! 🎉 Ride It Forward – See You Tomorrow", text: L.join("\n") };
+    return { subject: `You've Been Chosen! 🎉 ${t.day_title} – ${shortDay(t)}`, text: L.join("\n") };
   }
   const KINDS = [["details", "Their details & the day"], ["chosen", "You've been chosen 🎉"]];
   const compose = (o, p, t, link) => o.kind === "chosen" ? chosenMail(p, t) : mail(p, t, o.note, link);
@@ -138,7 +138,7 @@ module.exports = function rifShare(app, { need, page, actor, wrap, setFlash, lim
     res.send(page(req, "Email participants", `<p class="muted" style="margin:0 0 6px"><a href="/ride-it-forward/manage">‹ Ride It Forward</a></p>
       <div class="grid">
       <section class="card c7"><div class="card-head"><div><h2>Email participants</h2>
-        <p class="lead">${o.kind === "chosen" ? "The follow-up for the women chosen for gear: congratulations, and they must come in person tomorrow to receive it." : `Each person gets their own choices, then the plan for ${h(t.day_when)}.`}</p></div></div>
+        <p class="lead">${o.kind === "chosen" ? "The follow-up for the women chosen for gear: congratulations, and they must come in person to receive it." : `Each person gets their own choices, then the plan for ${h(t.day_when)}.`}</p></div></div>
         <div class="toolbar" style="margin:0 0 8px"><span class="hint" style="margin-right:6px">Message:</span><div class="seg">${KINDS.map(([k, l]) => `<a class="${o.kind === k ? "on" : ""}" href="${href({ kind: k, list: "apps", who: k === "chosen" ? "selected" : "all", note: "" })}">${h(l)}</a>`).join("")}</div></div>
         ${o.kind === "chosen" ? "" : `<div class="toolbar" style="margin:0 0 8px"><div class="seg"><a class="${o.list === "apps" ? "on" : ""}" href="${href({ list: "apps", who: "all" })}">Applications</a><a class="${o.list === "day" ? "on" : ""}" href="${href({ list: "day", who: "all" })}">Event day sign-ups</a></div></div>`}
         <div class="toolbar" style="margin:0 0 12px"><div class="seg">${FILTERS[o.list].map(([k, l]) => `<a class="${o.who === k ? "on" : ""}" href="${href({ who: k })}">${l} (${pick(all, o.list, k).length})</a>`).join("")}</div></div>
@@ -192,23 +192,23 @@ ${h(compose(o, sample, t, link).text)}</pre>
   };
   app.post("/ride-it-forward/view-link/new", STAFF, wrap(async (req, res) => {
     await saveText({ view_token: crypto.randomBytes(18).toString("base64url") });
-    await audit(pool, actor(req), "rif.view.reset", "settings", "rideItForward", null, null, null);
+    await audit(pool, actor(req), "rif.view.reset", "settings", "rideItForwardFestive", null, null, null);
     setFlash(req, "ok", "New manager link made. The old link no longer opens.");
     res.redirect("/ride-it-forward/manage#manager-view");
   }));
   // the manager's approval of the plan: applications, sign-ups and sizes as they stood when she approved
   const approvalLine = (a) => a ? `<span class="badge good">✓ Approved</span> by <b>${h(a.by)}</b> · ${fmtTs(a.at)}` : '<span class="badge warn">Not approved yet</span>';
   const n = (v, one, many) => `${v} ${v === 1 ? one : many}`;
-  const approvalSnap = (s) => s ? `${n(s.apps, "application", "applications")} (${s.selected} selected), ${n(s.day, "event day sign-up", "event day sign-ups")}, ${s.ride} Community Ride, ${s.yoga} Yoga, ${n(s.rental, "rental bike", "rental bikes")}` : "";
+  const approvalSnap = (s) => s ? `${n(s.apps, "application", "applications")} (${s.selected} selected), ${n(s.day, "event day sign-up", "event day sign-ups")}, ${s.ride} Community Ride, ${s.games != null ? s.games : 0} Festive Games, ${n(s.rental, "rental bike", "rental bikes")}` : "";
   app.post("/ride-it-forward/view/:tok/approve", limit("rifapprove", 30, 60 * 60e3), wrap(async (req, res) => {
     const t = await viewOk(req.params.tok);
     if (!t) return res.status(404).send(page(req, "Ride It Forward", `<section class="card"><h2>This link doesn't work</h2><p class="lead">Ask the WMF team to send it again.</p></section>`, { wide: false }));
     const apps = await people("apps"), day = await people("day");
     const cnt = (k) => day.filter((p) => p.day && (k === "rental" ? p.day.rental : p.day.acts.includes(k))).length;
     const a = { by: R.clean(req.body.who).slice(0, 80) || "Manager", note: readNote(req.body.note).slice(0, 400), at: new Date().toISOString(),
-      snapshot: { apps: apps.length, selected: apps.filter((p) => p.app && p.app.selection === "Selected").length, day: day.length, ride: cnt("Community Ride"), yoga: cnt("Yoga"), rental: cnt("rental") } };
+      snapshot: { apps: apps.length, selected: apps.filter((p) => p.app && p.app.selection === "Selected").length, day: day.length, ride: cnt("Community Ride"), games: cnt("Festive Games"), rental: cnt("rental") } };
     await saveText({ view_approval: a });
-    await audit(pool, a.by + " (manager view)", "rif.view.approve", "settings", "rideItForward", t.view_approval || null, a, null);
+    await audit(pool, a.by + " (manager view)", "rif.view.approve", "settings", "rideItForwardFestive", t.view_approval || null, a, null);
     res.redirect("/ride-it-forward/view/" + encodeURIComponent(req.params.tok) + "?approved=1#approve");
   }));
   app.get("/ride-it-forward/view/:tok", limit("rifview", 120, 60 * 60e3), wrap(async (req, res) => {
@@ -216,7 +216,7 @@ ${h(compose(o, sample, t, link).text)}</pre>
     res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
     if (!t) return res.status(404).send(page(req, "Ride It Forward", `<section class="card"><h2>This link doesn't work</h2><p class="lead">Ask the WMF team to send it again.</p></section>`, { wide: false }));
     const apps = await people("apps"), day = await people("day");
-    const don = (await pool.query("SELECT items, received FROM gear_donations")).rows;
+    const don = (await pool.query("SELECT items, received FROM gear_donations WHERE edition = $1", [EDITION])).rows;
     const items = {}; for (const d of don) for (const i of d.items || []) items[i] = (items[i] || 0) + 1;
     const appRows = apps.map((p) => ({ answers: p.app && p.app.answers, selection: p.app && p.app.selection }));
     const sel = appRows.filter((r) => r.selection === "Selected").length;
@@ -227,20 +227,20 @@ ${h(compose(o, sample, t, link).text)}</pre>
     const cnt = (k) => day.filter((p) => p.day && (k === "rental" ? p.day.rental : p.day.acts.includes(k))).length;
     const badge = (s) => s === "Selected" ? '<span class="badge good">Selected</span>' : s === "Not selected" ? '<span class="badge">Not selected</span>' : '<span class="badge warn">To review</span>';
     res.send(page(req, "Ride It Forward · overview", `<div class="rif" style="gap:14px">
-      <section class="rif-hero"><p class="rif-kicker">WMN Moving FWD · overview</p><h2>Ride It Forward</h2>
+      <section class="rif-hero"><p class="rif-kicker">WMN Moving FWD · overview</p><h2>${h(t.day_title)}</h2>
         <p class="rif-tag">${para(t.tagline)}</p><p class="rif-sub">${para(t.intro)}</p>
         <p style="margin:12px 0 0"><a class="btn" style="background:#fff;color:#1d2340;border-color:#fff" href="#approve">${t.view_approval ? "✓ Approved · see details" : "Review and approve ↓"}</a></p></section>
       <section class="card"><h2>Where we are</h2>
-        <div class="tiles">${tile("Applications", apps.length, `${sel} selected`)}${tile("Event day sign-ups", day.length)}${tile("Community Ride", cnt("Community Ride"))}${tile("Yoga", cnt("Yoga"))}${tile("Rental bikes", cnt("rental"))}${tile("Donations", don.length, `${don.filter((d) => d.received).length} received`)}</div></section>
-      <section class="rif-day"><div class="rif-day-head"><span class="rif-date" aria-hidden="true"><small>DEC</small>6</span><div>
-        <p class="rif-kicker">${h(t.day_when)} · Presentation Day</p><h2>${h(t.day_title)}</h2><p>${para(t.day_text)}</p></div></div>
-        <div class="rif-panel"><h3>Approximate agenda</h3><p class="rif-collab">In collaboration with <b>${h(COLLAB)}</b></p>${planList()}</div>
-        <div class="rif-panel"><h3>Activities</h3><div class="rif-acts">${ACTS.map((x) => `<div class="rif-act"><div class="rif-act-top"><b>${h(x.name)}</b>${x.tag ? `<span class="rif-pill">${h(x.tag)}</span>` : ""}</div><span>${h(x.text.split(" Register")[0])}${x.key === "ride" ? ` Discount code <b>${h(CODE)}</b> on RaceResult.` : ""}</span></div>`).join("")}</div></div></section>
+        <div class="tiles">${tile("Applications", apps.length, `${sel} selected`)}${tile("Event day sign-ups", day.length)}${tile("Community Ride", cnt("Community Ride"))}${tile("Festive Games", cnt("Festive Games"))}${tile("Rental bikes", cnt("rental"))}${tile("Donations", don.length, `${don.filter((d) => d.received).length} received`)}</div></section>
+      <section class="rif-day"><div class="rif-day-head"><span class="rif-date" aria-hidden="true"><small>${DATE_BADGE[0]}</small>${DATE_BADGE[1]}</span><div>
+        <p class="rif-kicker">${h(t.day_when)} · ${h(WHERE)}</p><h2>${h(t.day_title)}</h2><p>${para(t.day_text)}</p></div></div>
+        <div class="rif-panel"><h3>Event schedule</h3>${planList()}</div>
+        <div class="rif-panel"><h3>Activities</h3><div class="rif-acts">${ACTS.map((x) => `<div class="rif-act"><div class="rif-act-top"><b>${h(x.name)}</b>${x.tag ? `<span class="rif-pill">${h(x.tag)}</span>` : ""}</div><span>${h(x.text)}</span></div>`).join("")}</div></div></section>
       ${apps.length ? `<section class="card">${APPLY.sizesCard(appRows, req.query.sizes, (k) => `${tokPath}?sizes=${k}${show !== "all" ? "&apps=" + show : ""}#sizes`).replace('class="sizes-card"', 'class="sizes-card" id="sizes" style="border:0;padding:0;margin:0"')}</section>` : ""}
       <section class="card" id="apps"><div class="card-head"><div><h2>Applications and stories</h2><p class="lead">Beginners who applied for gear, in their own words.</p></div></div>
         <div class="toolbar" style="margin:0 0 12px"><div class="seg">${FILTERS.apps.map(([k, l]) => `<a class="${show === k ? "on" : ""}" href="${tokPath}${k === "all" ? "" : "?apps=" + k}#apps">${l} (${pick(apps, "apps", k).length})</a>`).join("")}</div></div>
         <div class="rv-apps">${shown.map((p) => { const a = (p.app && p.app.answers) || {}; return `<article class="rv-app"><div class="rv-app-top"><b>${h(p.name)}</b>${badge(p.app && p.app.selection)}</div>
-          <span class="rv-meta">${h(a.experience || "")}${a.has_bike ? " · has a bike: " + h(a.has_bike) : ""} · jersey ${h(a.jersey_size || "—")} · bib shorts ${h(a.bib_size || "—")}${p.day ? " · on the day: " + h(p.day.acts.join(" + ")) : ""}</span>
+          <span class="rv-meta">${h(a.experience || "")}${a.has_bike ? " · has a bike: " + h(a.has_bike) : ""} · jersey ${h(a.jersey_size || "—")} · bib shorts ${h(a.bib_size || "—")}${a.shoe_size ? " · shoes " + h(a.shoe_size) : ""}${a.needs ? " · would help most: " + h(a.needs.join(", ")) : ""}${p.day ? " · on the day: " + h(p.day.acts.join(" + ")) : ""}</span>
           ${a.story ? `<p class="rv-story">${h(a.story)}</p>` : ""}${a.share_story ? '<span class="hint">OK to share (first name only)</span>' : ""}</article>`; }).join("") || '<p class="muted">No applications in this list.</p>'}</div></section>
       <section class="card"><h2>Event day sign-ups</h2>
         <ul class="rv-list">${day.map((p) => `<li><b>${h(p.name)}</b><span>${h(p.day ? p.day.acts.join(" + ") + (p.day.rental ? " · rental bike" : "") : "No activities chosen")}</span></li>`).join("") || '<li class="muted">No sign-ups yet.</li>'}</ul></section>
