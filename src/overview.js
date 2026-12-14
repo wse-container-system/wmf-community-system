@@ -77,11 +77,60 @@ function split(label, parts) {
 }
 const tableToggle = (id, head, rows) => `<details class="tview"><summary>Show as table</summary><div class="tw"><table id="${id}"><thead><tr>${head.map((x, i) => `<th${i ? ' class="n"' : ""}>${h(x)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td${i ? ' class="n"' : ""}>${h(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
 
+
+/** "About WMF" block at the top of the overview: what WMF is, the strategy and headline numbers (team-supplied, Dec 2026). */
+const PILLARS = [
+  ["Discover", "first contact", ["Community events", "Emirati Women's Day ride", "Social media, newsletter"]],
+  ["Learn", "skills and confidence", ["Learn to Ride", "Maintenance workshops", "Training camps"]],
+  ["Experience", "memorable days", ["Monthly winter mountain ride", "Long rides", "Race calendar"]],
+  ["Ride", "the weekly habit", ["Mon, Wed, Sun rides", "Corporate staff rides", "Hudayriyat Island"]],
+];
+const CORP = [
+  ["NMDC", "Thursday 6–7 PM and 7–8 PM at Wolfi's, rental bikes", "115 registered · 47 at the first session"],
+  ["L'imad", "One mixed-level ride a week", "about 4 per ride"],
+  ["Aurora", "Monthly ride on the 1st Thursday (winter), workshops in summer", "about 8 per workshop"],
+];
+function aboutWmf(soc) {
+  const fig = (v, l, s) => `<div class="ab-fig"><b>${v}</b><span>${l}</span>${s ? `<i>${s}</i>` : ""}</div>`;
+  return `<section class="card ab-wmf" aria-label="About WMF">
+    <div class="ab-grid">
+      <div class="ab-col"><h2>WMF at a glance</h2>
+        <p class="lead">Women Moving Forward builds, educates and nurtures a women's cycling community in Abu Dhabi, taking a woman from first contact to riding every week.</p>
+        <ul class="ab-list">
+          <li><b>Community rides:</b> Monday tempo ride 7 PM, Wednesday social ride 7 PM, Sunday long ride, Learn to Ride twice a month at 6 PM.</li>
+          <li><b>Flagship:</b> a monthly mountain ride through the winter season.</li>
+          <li><b>Corporate:</b> staff cycling programmes for NMDC, L'imad and Aurora.</li>
+          <li><b>Partners:</b> Wolfi's, Colnago Caffè, Modon, universities, a wellness company and ADCC.</li>
+        </ul></div>
+      <div class="ab-col"><h2>Strategy</h2>
+        <p class="ab-goal">Awareness · Education · Participation · Progression</p>
+        <div class="ab-pillars">${PILLARS.map(([n, sub, items]) => `<div class="ab-p"><b>${h(n)}</b><span>${h(sub)}</span><ul>${items.map((i) => `<li>${h(i)}</li>`).join("")}</ul></div>`).join("")}</div>
+        <p class="ab-note"><b>Two engines:</b> the open community and paid corporate programmes. <b>Year:</b> prep Aug–Sep, peak season Oct–Apr, momentum May–Jul.</p></div>
+    </div>
+    <div class="ab-figs">
+      ${fig(soc.strava != null ? nf(soc.strava) : "—", "on Strava", soc.stravaMonth ? `Abu Dhabi, ${soc.stravaMonth}` : "")}
+      ${fig(soc.whatsapp != null ? nf(soc.whatsapp) : "—", "in the WhatsApp community", soc.whatsappMonth ? `Abu Dhabi, ${soc.whatsappMonth}` : "")}
+      ${fig("8", "riders per community ride", "Sep 2026, up from 5 in July")}
+      ${fig("115", "NMDC staff registered", "47 at the first session")}
+    </div>
+    <details class="tview"><summary>Corporate programmes</summary><div class="tw"><table><thead><tr><th>Company</th><th>Format</th><th>Participation</th></tr></thead><tbody>
+      ${CORP.map((r) => `<tr>${r.map((c) => `<td>${h(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>
+  </section>`;
+}
+async function latestSocial() {
+  try {
+    const S = await require("./social").loadSocial();
+    const pick = (ch) => { for (const m of [...S.months].reverse()) { const v = S.get(m, ch, "Abu Dhabi"); if (v != null) return { m, v }; } return null; };
+    const st = pick("strava"), wa = pick("whatsapp");
+    return { strava: st ? st.v : null, whatsapp: wa ? wa.v : null, stravaMonth: st ? monLabel(st.m, true) : "", whatsappMonth: wa ? monLabel(wa.m, true) : "" };
+  } catch (e) { return { strava: null, whatsapp: null, stravaMonth: "", whatsappMonth: "" }; }
+}
+
 module.exports = function overview(app, { need, page, wrap }) {
   app.get("/overview", need(), wrap(async (req, res) => {
     const today = R.todayLocal();
     const [data, settings] = await Promise.all([buildData(), getSettings()]);
-    const [acts, mix] = await Promise.all([loadActivations(), databaseMix()]);
+    const [acts, mix, soc] = await Promise.all([loadActivations(), databaseMix(), latestSocial()]);
     const years = [...new Set(acts.map((a) => +String(a.month).slice(0, 4)).concat([+today.slice(0, 4)]))].sort((a, b) => b - a);
     const year = years.includes(+req.query.year) ? +req.query.year : +today.slice(0, 4);
     const isCurrent = year === +today.slice(0, 4);
@@ -140,6 +189,8 @@ module.exports = function overview(app, { need, page, wrap }) {
       <section class="ov-head"><div><div class="wc-eyebrow">WMF at a glance</div><h2 class="ov-title">${h(periodName)}</h2>
         <p class="lead" style="margin:4px 0 0">How the Women Moving Forward community is doing: who joins, who rides, what we organise and who we work with. Figures as of ${fmtDate(today)}${isCurrent ? `, compared with the same dates in ${year - 1}` : `, compared with ${year - 1}`}.</p></div>
         <nav class="seg" aria-label="Year">${years.map((y) => `<a href="${q(y)}" class="${y === year ? "on" : ""}" ${y === year ? 'aria-current="page"' : ""}>${y}</a>`).join("")}</nav></section>
+
+      ${aboutWmf(soc)}
 
       ${detailTiles([
         { label: "Community members", value: nf(totalMembers), note: `<span class="delta">+${nf(k.newMembers)} joined in ${h(periodName)}</span><br>Everyone in the member database`,
