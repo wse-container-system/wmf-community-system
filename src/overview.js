@@ -90,23 +90,37 @@ const CORP = [
   ["L'imad", "One mixed-level ride a week", "about 4 per ride"],
   ["Aurora", "Monthly ride on the 1st Thursday (winter), workshops in summer", "about 8 per workshop"],
 ];
+const ELSE = [
+  ["Flagship events", "Training camps, the monthly winter mountain ride (Jebel Hafeet, Al Ain), long rides out to Al Wathba, themed rides such as Halloween and Emirati Women's Day."],
+  ["Skills", "Learn to Ride twice a month, bike maintenance and tyre workshops."],
+  ["Racing", "We follow the Abu Dhabi race calendar (Hudayriyat women's race series, Madinat Zayed, UAE Tour stages) and support members who want to race."],
+  ["Partners", "Wolfi's (rental bikes, drop-off point, corporate meeting point), Colnago Caffè (event base), Modon, universities, a wellness company and ADCC."],
+  ["Voice and reporting", "A survey after every event, a newsletter, social media, and a monthly report to management on attendance, feedback, finance and growth."],
+];
 function aboutWmf(soc) {
   const fig = (v, l, s) => `<div class="ab-fig"><b>${v}</b><span>${l}</span>${s ? `<i>${s}</i>` : ""}</div>`;
+  const strava = soc.strava != null ? `about ${nf(soc.strava)}` : "a growing number of";
+  const wa = soc.whatsapp != null ? nf(soc.whatsapp) : "many";
   return `<section class="card ab-wmf" aria-label="About WMF">
     <div class="ab-grid">
       <div class="ab-col"><h2>WMF at a glance</h2>
-        <p class="lead">Women Moving Forward builds, educates and nurtures a women's cycling community in Abu Dhabi, taking a woman from first contact to riding every week.</p>
         <ul class="ab-list">
-          <li><b>Community rides:</b> Monday tempo ride 7 PM, Wednesday social ride 7 PM, Sunday long ride, Learn to Ride twice a month at 6 PM.</li>
-          <li><b>Flagship:</b> a monthly mountain ride through the winter season.</li>
-          <li><b>Corporate:</b> staff cycling programmes for NMDC, L'imad and Aurora.</li>
-          <li><b>Partners:</b> Wolfi's, Colnago Caffè, Modon, universities, a wellness company and ADCC.</li>
+          <li><b>WMF today:</b> a women's cycling community in Abu Dhabi, with ${strava} members on Strava and ${wa} in the WhatsApp community, weekly rides (Monday tempo 7 PM, Wednesday social 7 PM, Sunday long ride, Learn to Ride twice a month at 6 PM) and a monthly winter mountain ride.</li>
+          <li><b>Corporate staff rides:</b> NMDC (Thursday 6–7 PM and 7–8 PM at Wolfi's, with rental bikes), L'imad (one mixed-level ride a week) and Aurora (monthly ride on the 1st Thursday in winter, workshops in summer).</li>
+          <li><b>Ride performance:</b> community rides averaged 8 riders per ride in September 2026 (up from 5 in July), the Monday and Wednesday rides about 11. Q3 2026 had 69 rides and 440 check-ins. Corporate: NMDC has 115 staff registered with 47 at the first session, L'imad about 4 per ride, Aurora workshops about 8.</li>
+          <li><b>Season calendar:</b> Learn to Ride, workshops, mountain rides, a training camp and themed rides from September to April.</li>
         </ul></div>
-      <div class="ab-col"><h2>Strategy</h2>
+      <div class="ab-col"><h2>WMF strategy</h2>
+        <p class="lead">WMF grows women's cycling by taking a woman from first contact to riding every week, then keeping her there.</p>
         <p class="ab-goal">Awareness · Education · Participation · Progression</p>
         <div class="ab-pillars">${PILLARS.map(([n, sub, items]) => `<div class="ab-p"><b>${h(n)}</b><span>${h(sub)}</span><ul>${items.map((i) => `<li>${h(i)}</li>`).join("")}</ul></div>`).join("")}</div>
-        <p class="ab-note"><b>Two engines:</b> the open community and paid corporate programmes. <b>Year:</b> prep Aug–Sep, peak season Oct–Apr, momentum May–Jul.</p></div>
+        <ul class="ab-list ab-eng">
+          <li><b>Two engines:</b> the open community (weekly rides, mostly at Hudayriyat Island, and a monthly flagship) and paid corporate programmes for NMDC, L'imad and Aurora.</li>
+          <li><b>Annual cycle:</b> prep Aug–Sep, peak season Oct–Apr, momentum May–Jul.</li>
+        </ul></div>
     </div>
+    <div><h2>What else we do</h2>
+      <div class="ab-else">${ELSE.map(([t, d]) => `<div class="ab-p"><b>${h(t)}</b><p>${h(d)}</p></div>`).join("")}</div></div>
     <div class="ab-figs">
       ${fig(soc.strava != null ? nf(soc.strava) : "—", "on Strava", soc.stravaMonth ? `Abu Dhabi, ${soc.stravaMonth}` : "")}
       ${fig(soc.whatsapp != null ? nf(soc.whatsapp) : "—", "in the WhatsApp community", soc.whatsappMonth ? `Abu Dhabi, ${soc.whatsappMonth}` : "")}
