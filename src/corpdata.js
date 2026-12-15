@@ -58,6 +58,35 @@ async function createParticipant(c, d, by, source) {
   if (!d.noSeason) { const se = await currentSeason(c, d.company); if (se) await enrol(c, se.id, row.id, source); }
   return row;
 }
+/** A name key good enough to say "same person": two words or more (a first name alone is too common). */
+const fullKey = (k) => (/ /.test(String(k || "")) ? k : "");
+/**
+ * No name twice on a ride or a session (Rona, 15 Dec 2026). Runs at start-up and is safe to run again:
+ * - ride sign-ups: one place per person per company and ride date (same record, or another record with the same full name);
+ *   the one kept is a rental booking if there is one, else the earliest; the others are set to Cancelled.
+ * - attendance: one check-in per session for the same full name; later ones are removed.
+ * Each clean-up is saved to the Undo log, so an administrator can put it back from /undo within 24 hours.
+ */
+async function dedupeRides(c = pool) {
+  const U = require("./undo"), who = `coalesce(nullif(CASE WHEN position(' ' in coalesce(p.name_key, '')) > 0 THEN p.name_key END, ''), 'id' || p.id)`;
+  const su = (await c.query(`SELECT id FROM (SELECT su.id, row_number() OVER (PARTITION BY su.company, su.ride_date, ${who} ORDER BY su.rent DESC, (su.slot IS NULL), su.created_at, su.id) rn
+    FROM corp_signups su JOIN corp_participants p ON p.id = su.participant_id WHERE su.status = 'Coming') x WHERE rn > 1`)).rows.map((r) => r.id);
+  if (su.length) {
+    const ops = await U.watch(c, [["corp_signups", "id = ANY($1::int[])", [su]]]);
+    await c.query("UPDATE corp_signups SET status = 'Cancelled', rent = FALSE, updated_at = now() WHERE id = ANY($1::int[])", [su]);
+    await U.save(c, "system", `Removed ${su.length} duplicate ride sign-up${su.length === 1 ? "" : "s"}`, ops);
+    await audit(c, "system", "corp.signup.dedupe", "corp_signups", String(su.length), null, { ids: su });
+  }
+  const at = (await c.query(`SELECT id FROM (SELECT a.id, row_number() OVER (PARTITION BY a.session_id, ${who} ORDER BY a.at, a.id) rn
+    FROM corp_attendance a JOIN corp_participants p ON p.id = a.participant_id) x WHERE rn > 1`)).rows.map((r) => r.id);
+  if (at.length) {
+    const ops = await U.watch(c, [["corp_attendance", "id = ANY($1::int[])", [at]]]);
+    await c.query("DELETE FROM corp_attendance WHERE id = ANY($1::int[])", [at]);
+    await U.save(c, "system", `Removed ${at.length} duplicate check-in${at.length === 1 ? "" : "s"}`, ops);
+    await audit(c, "system", "corp.attendance.dedupe", "corp_attendance", String(at.length), null, { ids: at });
+  }
+  return { signups: su.length, attendance: at.length };
+}
 /** Match a person within a company: work email first, then the name (word order and accents ignored). */
 async function findParticipant(c, company, { email, name, pid }) {
   if (pid) { const r = (await c.query("SELECT * FROM corp_participants WHERE pid = $1", [pid])).rows[0]; if (r) return r; }
@@ -105,6 +134,12 @@ async function ensureSession(c, { company, date, kind = RIDE, title = "", status
 /** One check-in per person per session. A scheduled session becomes "Held" at its first check-in. */
 async function markAttendance(c, session, participant, method, by) {
   if (session.status === "Cancelled") return { status: "error", message: "This session was cancelled." };
+  // no name twice on a session (Rona, 15 Dec 2026): a second record with the same full name counts as already here
+  if (fullKey(participant.name_key)) {
+    const twin = (await c.query(`SELECT 1 FROM corp_attendance a JOIN corp_participants p ON p.id = a.participant_id
+      WHERE a.session_id = $1 AND p.name_key = $2 AND p.company = $3 AND p.id <> $4 LIMIT 1`, [session.id, participant.name_key, participant.company, participant.id])).rowCount;
+    if (twin) return { status: "duplicate", total: Number((await c.query("SELECT count(*) n FROM corp_attendance WHERE participant_id = $1", [participant.id])).rows[0].n) };
+  }
   const r = await c.query(`INSERT INTO corp_attendance (session_id, participant_id, method, at, created_by) VALUES ($1,$2,$3,$4,$5)
     ON CONFLICT (session_id, participant_id) DO NOTHING RETURNING id`, [session.id, participant.id, method, R.nowLocal(), by]);
   if (session.status === "Scheduled") await c.query("UPDATE corp_sessions SET status = 'Held' WHERE id = $1", [session.id]);
@@ -458,5 +493,5 @@ function periodFromQuery(q, today = R.todayLocal()) {
 
 module.exports = {
   noExperience, noExpTag, DEFAULT_COMPANIES, KINDS, RIDE, COMMUNITIES, ACTIVE_WINDOW, ACTIVE_MIN, token, nameKey, weekdayShort, isRideDay, pidQr, pidFromScan,
-  seedCompanies, companies, companiesFor, corpScan, WEEKDAYS_LONG, WEEKS, occursOn, scheduleText, schedName, schedules, seedSchedules, seedLimadTuesday, parseSlots, slotLabel, seedNmdcSlots, seedNmdcMeet, NMDC_MEET, occurrences, sessionValue, resolveSession, createParticipant, findParticipant, heightCm, needsHeight, saveHeight, heightField, HEIGHT_MIN, HEIGHT_MAX, walkIn, seasons, currentSeason, seasonOn, openSeason, defaultSeason, enrol, seedSeasons, seedLimadSeasons, backfillSeasonAttendees, LIMAD_NEW, cqSig, cqPath, ensureSession, markAttendance, todaysSessions, sessionName, stats, periodFromQuery,
+  seedCompanies, companies, companiesFor, corpScan, WEEKDAYS_LONG, WEEKS, occursOn, scheduleText, schedName, schedules, seedSchedules, seedLimadTuesday, parseSlots, slotLabel, seedNmdcSlots, seedNmdcMeet, NMDC_MEET, dedupeRides, fullKey, occurrences, sessionValue, resolveSession, createParticipant, findParticipant, heightCm, needsHeight, saveHeight, heightField, HEIGHT_MIN, HEIGHT_MAX, walkIn, seasons, currentSeason, seasonOn, openSeason, defaultSeason, enrol, seedSeasons, seedLimadSeasons, backfillSeasonAttendees, LIMAD_NEW, cqSig, cqPath, ensureSession, markAttendance, todaysSessions, sessionName, stats, periodFromQuery,
 };

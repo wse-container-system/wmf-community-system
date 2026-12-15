@@ -22,8 +22,12 @@ const LEVELS = ["Curious", "Try", "Ride", "Develop"];
 /** Who has checked in (QR scan or staff tick) for this ride: participant id -> "HH:MM". Same company, day and kind of session. */
 async function arrivals(co, ride) {
   if (!ride) return {};
-  const r = (await pool.query(`SELECT a.participant_id, to_char(min(a.at), 'HH24:MI') t FROM corp_attendance a JOIN corp_sessions s ON s.id = a.session_id
-    WHERE s.company = $1 AND s.session_date = $2 AND ($3::text IS NULL OR s.kind = $3) GROUP BY 1`, [co.code, ride.date, ride.kind || null])).rows;
+  // a check-in under another record with the same full name ticks the name on the list (no name twice)
+  const r = (await pool.query(`SELECT coalesce(su.participant_id, a.participant_id) participant_id, to_char(min(a.at), 'HH24:MI') t FROM corp_attendance a JOIN corp_sessions s ON s.id = a.session_id
+    JOIN corp_participants p ON p.id = a.participant_id
+    LEFT JOIN LATERAL (SELECT x.participant_id FROM corp_signups x JOIN corp_participants q ON q.id = x.participant_id WHERE x.company = s.company AND x.ride_key = $4 AND x.status = 'Coming'
+      AND (q.id = p.id OR (position(' ' in p.name_key) > 0 AND q.name_key = p.name_key)) ORDER BY (q.id = p.id) DESC LIMIT 1) su ON true
+    WHERE s.company = $1 AND s.session_date = $2 AND ($3::text IS NULL OR s.kind = $3) GROUP BY 1`, [co.code, ride.date, ride.kind || null, ride.key || ""])).rows;
   return Object.fromEntries(r.map((x) => [x.participant_id, x.t]));
 }
 
@@ -80,7 +84,7 @@ ${showC ? "" : '<p class="hint wc-noc">Phone numbers are hidden on this scanner 
   };
   const top = scan ? "" : track ? `<div class="wc-arr" data-live="${h(live)}" aria-live="polite"><span class="wc-ok" aria-hidden="true"></span><span><b class="wc-an">${nf(here(list))}</b> of ${nf(list.length)} arrived</span><span class="muted wc-upd">Ticks appear as people scan their QR</span></div>` : "";
   const gcount = (l) => (track ? `<span class="wc-gc"><b class="wc-an">${nf(here(l))}</b>/${nf(l.length)} here</span>` : `<span class="muted">${nf(l.length)}</span>`);
-  const dl = share ? "" : `<datalist id="bike-types">${["Road", "Hybrid", "Mountain", "Gravel", "City", "E-bike"].map((t) => `<option value="${t}">`).join("")}</datalist><datalist id="bike-sizes">${["XS", "S", "M", "L", "XL"].map((t) => `<option value="${t}">`).join("")}</datalist>`;
+  const dl = share ? "" : `<datalist id="bike-types">${["Road", "Hybrid", "Mountain", "Gravel", "City", "E-bike"].map((t) => `<option value="${t}">`).join("")}</datalist><datalist id="bike-sizes">${["XXS", "XS", "S", "M", "L", "XL"].map((t) => `<option value="${t}">`).join("")}</datalist>`;
   if (!slots.length) return `${dl}${top}<div class="wc-group"><div class="wc-list">${list.map(one).join("")}</div></div>`;
   const groups = [...slots.map((sl) => [C.slotLabel(sl), list.filter((x) => x.slot === sl)]), ["Timing not chosen", list.filter((x) => !slots.includes(x.slot))]].filter(([, l], i) => i < slots.length || l.length);
   return dl + top + groups.map(([lb, l]) => `<div class="wc-group"><div class="wc-gh"><span>${h(lb)}</span>${gcount(l)}</div>${l.length ? `<div class="wc-list">${l.map(one).join("")}</div>` : '<p class="muted wc-empty">Nobody yet</p>'}</div>`).join("");

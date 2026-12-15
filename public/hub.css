@@ -705,6 +705,12 @@ a.btn.done { opacity: .7; }
 .rs-slot p { margin: 2px 0 0; font-size: 14px; line-height: 1.6; }
 .rs-who .me { font-weight: 700; color: var(--accent, #4a5bc4); }
 .rs-switch { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 10px; font-size: 14px; }
+/* one timing per ride: the booked one ticked, the other greyed out and not bookable */
+.rs-lock { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 10px; }
+.rs-lk { padding: 4px 10px; border-radius: 999px; font-size: 13px; border: 1px solid var(--line, #d9d4cc); }
+.rs-lk.on { background: var(--accent-wash); color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.rs-lk.off { color: var(--muted, #999); text-decoration: line-through; opacity: .6; cursor: not-allowed; }
+.rs-lock .hint { flex-basis: 100%; margin: 2px 0 0; font-size: 12px; }
 .sh-size { display: flex; gap: 6px; align-items: center; } .sh-size .inp { width: 110px; min-height: 36px; }
 .sh-size .sh-type { width: 120px; }
 .sh-size .btn { white-space: nowrap; } .card:has(.sh-size) td:nth-child(2), .card:has(.sh-size) td:nth-child(3) { white-space: nowrap; }
