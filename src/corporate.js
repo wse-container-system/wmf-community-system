@@ -444,7 +444,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
         <label>Full name<input name="full_name" required maxlength="120"></label><label>Work email<input type="email" name="email" maxlength="160"></label>
         <div class="row2"><label>Community<select name="community"><option value="">Not recorded</option>${C.COMMUNITIES.map((x) => opt(x, x, "")).join("")}<option>Other</option></select></label>
         <label>Gender<select name="gender"><option value="">Not recorded</option><option>Female</option><option>Male</option></select></label></div>
-        <label>Bike size<input name="bike_size" maxlength="30" placeholder="Own bike, XS, S, M, L"></label>
+        <label>Bike size<input name="bike_size" maxlength="30" placeholder="Own bike, XXS, XS, S, M, L"></label>
         <label>Mobile<input name="mobile" maxlength="30" inputmode="tel" autocomplete="off" placeholder="05x xxx xxxx"></label>
         <div class="row2"><label>Emergency contact name<input name="emergency_contact_name" maxlength="120" autocomplete="off"></label><label>Emergency contact phone<input name="emergency_contact_phone" maxlength="30" inputmode="tel" autocomplete="off" placeholder="05x xxx xxxx"></label></div>
         <button class="btn primary">Add participant</button></form></section></div>`, { active: "/corporate/participants", scripts: '<script src="/qrcopy.js"></script>' }));

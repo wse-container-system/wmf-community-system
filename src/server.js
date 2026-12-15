@@ -783,6 +783,8 @@ async function init() {
   await require("./corpdata").seedLimadTuesday();
   await require("./corpdata").seedNmdcSlots();
   await require("./corpdata").seedNmdcMeet();
+  const dd = await require("./db").tx((c) => require("./corpdata").dedupeRides(c)); // no name twice on a ride or a session
+  if (dd.signups || dd.attendance) console.log(`Removed ${dd.signups} duplicate ride sign-ups and ${dd.attendance} duplicate check-ins.`);
   await require("./deptschedule").seedTeam();
   const merged = await require("./dupes").autoMergeEmails("system"); // same email = same person
   if (merged) console.log(`Merged ${merged} duplicate member records (same email).`);

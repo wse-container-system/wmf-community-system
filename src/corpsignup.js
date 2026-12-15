@@ -145,8 +145,11 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
       const whoList = slotted ? `<div class="rs-who rs-slots"><b>Who's coming (${who.length})</b>${slotted.map(([lb, l]) => `<div class="rs-slot"><div class="rs-sh"><span>${h(lb)}</span><span class="muted">${l.length}</span></div>${l.length ? `<p>${names(l)}</p>` : '<p class="muted">Nobody yet</p>'}</div>`).join("")}</div>`
         : who.length ? `<p class="rs-who"><b>Who's coming (${who.length})</b><br>${names(who)}</p>` : '<p class="muted">Nobody yet. Be the first!</p>';
       const keepSlot = mine && mine.slot ? `<input type="hidden" name="slot" value="${h(mine.slot)}">` : "";
-      const slotSwitch = mine && sel.slots.length > 1 ? `<form class="rs-switch" method="post" action="${base}/signup"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}"><input type="hidden" name="rent" value="${mine.rent ? "1" : "0"}">
-          <span class="muted">${mine.slot ? "Change timing:" : "Choose your timing:"}</span>${sel.slots.filter((sl) => sl !== mine.slot).map((sl) => `<button class="btn tblbtn" name="slot" value="${h(sl)}">${h(SL(sl))}</button>`).join("")}</form>` : "";
+      // one timing per ride (Rona, 15 Dec 2026): once booked, the other timing is shown but can't be booked; to change, cancel first
+      const hasSlot = !!(mine && mine.slot && sel.slots.includes(mine.slot));
+      const slotSwitch = !mine || sel.slots.length < 2 ? "" : hasSlot ? `<div class="rs-lock" aria-label="Your timing">${sel.slots.map((sl) => sl === mine.slot ? `<span class="rs-lk on">✓ ${h(SL(sl))}</span>` : `<span class="rs-lk off" aria-disabled="true">${h(SL(sl))}</span>`).join("")}<span class="hint">One timing per ride. To change it, cancel your place and sign up again.</span></div>`
+        : `<form class="rs-switch" method="post" action="${base}/signup"><input type="hidden" name="k" value="${h(sel.key)}"><input type="hidden" name="who" value="${h(me.pid)}"><input type="hidden" name="rent" value="${mine.rent ? "1" : "0"}">
+          <span class="muted">Choose your timing:</span>${sel.slots.map((sl) => `<button class="btn tblbtn" name="slot" value="${h(sl)}">${h(SL(sl))}</button>`).join("")}</form>`;
       const slotPick = sel.slots.length ? `<fieldset class="rs-bike rs-pick"><legend>Which timing?</legend>${sel.slots.map((sl, i) => { const n = who.filter((x) => x.slot === sl).length;
         return `<label class="check"><input type="radio" name="slot" value="${h(sl)}" required ${v.slot === sl || (!v.slot && sel.slots.length === 1 && i === 0) ? "checked" : ""}> <span>${h(SL(sl))}</span><span class="muted">${n ? `${n} coming` : ""}</span></label>`; }).join("")}</fieldset>` : "";
       const rentLine = rt && (rt.price || rt.closes_at) ? `<p class="hint" style="margin:0">${[rt.price ? `AED ${nf(+rt.price)}` : "", rt.closes_at ? `book by ${h(dayLabel(rt.closes_at.slice(0, 10)))} ${h(t12(rt.closes_at.slice(11, 16)))}` : ""].filter(Boolean).join(" · ")}</p>` : "";
@@ -208,7 +211,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     if (!co) return res.status(404).send(page(req, "Ride sign-up", `<section class="card"><h2>This link doesn't work</h2><p class="lead">Ask the programme team for the new link.</p></section>`, { wide: false }));
     let key = R.clean(req.query.k);
     if (!key) { const t = R.todayLocal(), next = (await ridesFor(co, t, addDays(t, AHEAD))).find((x) => !x.cancelled && !x.closed); if (next && !req.query.m) key = next.key; }
-    await publicPage(req, res, co, { key, done: req.query.done === "1" ? `You're signed up. See you on the ride!${req.query.mail === "1" ? " A confirmation is on its way to your email." : ""}` : req.query.done === "0" ? "Your place is cancelled." : req.query.sd === "1" ? "Saddle height saved. It's kept for your next rides." : "" });
+    await publicPage(req, res, co, { key, err: req.query.bk === "1" ? "You already have a timing for this ride. One timing per ride: to change it, cancel your place and sign up again." : "", done: req.query.done === "1" ? `You're signed up. See you on the ride!${req.query.mail === "1" ? " A confirmation is on its way to your email." : ""}` : req.query.done === "0" ? "Your place is cancelled." : req.query.sd === "1" ? "Saddle height saved. It's kept for your next rides." : "" });
   }));
   app.get("/ride/:token/forget", wrap(async (req, res) => {
     const co = await companyByToken(req.params.token); if (!co) return res.redirect("/");
@@ -237,6 +240,12 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
       if (doms.length && !doms.some((d) => mail.endsWith("@" + d))) return again(`Use your ${co.name} work email (${doms.join(", ")}).`);
       if (co.qr_access === "list") return again(`You're not on the ${co.name} list yet. Please ask the programme team to add you.`);
       if (R.clean(b.full_name).length < 3) return again("", true);
+      // no second record for a name already on the list (Rona, 15 Dec 2026): use that record when it has no email yet
+      const nk = C.fullKey(C.nameKey(b.full_name)), twin = nk ? (await pool.query("SELECT * FROM corp_participants WHERE company = $1 AND name_key = $2 ORDER BY id LIMIT 1", [co.code, nk])).rows[0] : null;
+      if (twin && twin.email) return again(`${twin.full_name} is already on the ${co.name} list with another email. Sign up with that email or your ID (${co.code}-…), or ask the programme team.`, true);
+      if (twin) p = (await pool.query("UPDATE corp_participants SET email = $2, mobile = coalesce(mobile, $3), updated_at = now() WHERE id = $1 RETURNING *", [twin.id, mail, R.normPhone(b.mobile) || null])).rows[0];
+    }
+    if (!p) {
       if (!C.heightCm(b.height_cm)) return again(b.height_cm ? "Enter your height in cm, for example 165." : "Please add your height.", true);
       p = await tx(async (c) => {
         const np = await C.createParticipant(c, { company: co.code, full_name: b.full_name, email: mail }, "Ride sign-up", "Ride sign-up");
@@ -258,8 +267,15 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
       const cur = (await c.query("SELECT * FROM corp_signups WHERE ride_key = $1 AND participant_id = $2", [key, p.id])).rows[0];
       const taken = (await c.query("SELECT count(*)::int n FROM corp_signups WHERE company = $1 AND ride_key = $2 AND status = 'Coming' AND rent AND participant_id <> $3", [co.code, key, p.id])).rows[0].n;
       if (rent && !viaLink && !(cur && cur.rent && cur.status === "Coming") && !rentalOpen(rt, taken)) return { err: "Booking for rental bikes has closed for this ride. You can still come on your own bike." };
-      const slot = ride.slots.length ? slotIn || (cur && ride.slots.includes(cur.slot) ? cur.slot : null) : null;
+      const booked = cur && cur.status === "Coming" && ride.slots.includes(cur.slot) ? cur.slot : null;
+      if (booked && slotIn && slotIn !== booked) return { booked: true };
+      const slot = ride.slots.length ? booked || slotIn : null;
       if (ride.slots.length && !slot) return { err: "Choose which timing you're coming to." };
+      // no name twice on a ride date: not on another ride that day, and not under another record with the same full name
+      const other = (await c.query(`SELECT su.ride_key, su.slot, q.id = $4 AS self FROM corp_signups su JOIN corp_participants q ON q.id = su.participant_id
+        WHERE su.company = $1 AND su.ride_date = $2 AND su.status = 'Coming' AND ((q.id = $4 AND su.ride_key <> $3) OR (q.id <> $4 AND $5::text <> '' AND q.name_key = $5)) LIMIT 1`,
+      [co.code, ride.date, key, p.id, C.fullKey(p.name_key)])).rows[0];
+      if (other) return { err: other.self ? "You already have a place on a ride this day." : `${p.full_name} is already booked on this ride${other.slot ? ` (${SL(other.slot)})` : ""}. Ask the programme team if that isn't you.` };
       let ref = cur && cur.ref;
       if (rent && !viaLink && !ref) { const n = (await c.query("SELECT count(*)::int n FROM corp_signups WHERE company = $1 AND ride_key = $2 AND ref IS NOT NULL", [co.code, key])).rows[0].n + 1; ref = `${co.code}-${ride.date.slice(5, 7)}${ride.date.slice(8)}-${String(n).padStart(2, "0")}`; }
       await c.query(`INSERT INTO corp_signups (company, ride_key, ride_date, participant_id, rent, height_cm, ref, status, slot) VALUES ($1,$2,$3,$4,$5,$6,$7,'Coming',$8)
@@ -270,6 +286,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
       const fresh = !cur || cur.status !== "Coming", moved = !fresh && ride.slots.length > 1 && cur.slot !== slot;
       return { mail: fresh || moved ? { updated: moved, slot, rent, ref } : null };
     });
+    if (out.booked) { remember(res, co, p); return res.redirect(303, `/ride/${encodeURIComponent(co.signup_token)}?k=${encodeURIComponent(key)}&bk=1#signup`); } // her place, with the note
     if (out.err) return again(out.err);
     remember(res, co, p);
     const willMail = !!(out.mail && MAIL.configured() && R.EMAIL_RE.test(p.email || ""));
@@ -452,7 +469,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
         <form class="rl-form sh-log" method="get" action="${base}/log.xlsx"><select class="inp" name="month" aria-label="Month">${monthOpts(today, today.slice(0, 7))}</select><button class="btn tblbtn">⬇ Excel</button></form></section>
       ${req.query.saved ? `<div class="flash ok" role="status">Saved.</div>` : ""}
       <div class="sh-rides">${html || '<section class="card"><p class="muted" style="margin:0">No rental bikes booked for the coming rides yet.</p></section>'}</div>
-      <datalist id="types">${["Road", "Hybrid", "Mountain", "Gravel", "City", "E-bike"].map((x) => `<option value="${x}">`).join("")}</datalist><datalist id="sizes">${["XS", "S", "M", "L", "XL"].map((x) => `<option value="${x}">`).join("")}</datalist>`, { wide: true, scripts: '<script src="/shoplive.js" defer></script>' }));
+      <datalist id="types">${["Road", "Hybrid", "Mountain", "Gravel", "City", "E-bike"].map((x) => `<option value="${x}">`).join("")}</datalist><datalist id="sizes">${["XXS", "XS", "S", "M", "L", "XL"].map((x) => `<option value="${x}">`).join("")}</datalist>`, { wide: true, scripts: '<script src="/shoplive.js" defer></script>' }));
   }));
   app.post("/shop/:token/size", rl, wrap(async (req, res) => {
     const sh = await shopByToken(req.params.token); if (!sh) return res.status(404).send("Not found");

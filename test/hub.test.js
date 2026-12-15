@@ -433,6 +433,7 @@ test("cycling development hub", async (t) => {
   });
 
   await t.test("NMDC Thursday rides: two timings (6–7 PM, 7–8 PM), who's coming per timing", async () => {
+    const CD = require("../src/corpdata");
     const nmdc = (await pool.query("SELECT * FROM corp_companies WHERE code = 'NMDC'")).rows[0];
     const nsc = (await pool.query("SELECT slots FROM corp_schedules WHERE company = 'NMDC' ORDER BY id LIMIT 1")).rows[0];
     await pool.query("UPDATE corp_schedules SET weekday = 4, week = 0 WHERE company = 'NMDC'"); // an earlier test moved it to today
@@ -450,14 +451,38 @@ test("cycling development hub", async (t) => {
     const nB = client();
     assert.equal((await nB(`/ride/${tokN}/signup`, { method: "POST", form: { k: thuR.key, who: "timing.two@nmdc.ae", full_name: "Timing Two", rent: "0", slot: "18:00-19:00", height_cm: "170" } })).status, 303);
     const nIn = ok200(await nA(`/ride/${tokN}?k=${thuR.key}`), "NMDC you're in").text;
-    assert.match(nIn, /<b>7–8 PM<\/b>/); assert.match(nIn, /Change timing:/);
+    assert.match(nIn, /<b>7–8 PM<\/b>/); assert.doesNotMatch(nIn, /Change timing:/);
+    assert.match(nIn, /rs-lk off" aria-disabled="true">6–7 PM<\/span><span class="rs-lk on">✓ 7–8 PM/, "the other timing can't be booked");
     assert.match(nIn, /<span>6–7 PM<\/span><span class="muted">1<\/span>[\s\S]*Timing T\.[\s\S]*<span>7–8 PM<\/span><span class="muted">1<\/span>/, "who's coming per timing");
-    // switch timing from the confirmation (keeps the bike choice)
-    const pA = (await pool.query("SELECT id, pid FROM corp_participants WHERE email = 'timing.one@nmdc.ae'")).rows[0];
+    // one timing per ride: the other one is refused; cancel and sign up again to change it
+    const pA = (await pool.query("SELECT id, pid, name_key FROM corp_participants WHERE email = 'timing.one@nmdc.ae'")).rows[0];
+    const sec = await nA(`/ride/${tokN}/signup`, { method: "POST", form: { k: thuR.key, who: pA.pid, rent: "0", slot: "18:00-19:00" } });
+    assert.match(sec.location, /bk=1/); assert.match(ok200(await nA(sec.location), "second timing").text, /One timing per ride: to change it/);
+    assert.equal((await pool.query("SELECT slot FROM corp_signups WHERE ride_key = $1 AND participant_id = $2", [thuR.key, pA.id])).rows[0].slot, "19:00-20:00");
+    await nA(`/ride/${tokN}/cancel`, { method: "POST", form: { k: thuR.key } });
     await nA(`/ride/${tokN}/signup`, { method: "POST", form: { k: thuR.key, who: pA.pid, rent: "0", slot: "18:00-19:00" } });
     assert.equal((await pool.query("SELECT slot FROM corp_signups WHERE ride_key = $1 AND participant_id = $2", [thuR.key, pA.id])).rows[0].slot, "18:00-19:00");
     assert.equal((await nA(`/ride/${tokN}/signup`, { method: "POST", form: { k: thuR.key, who: pA.pid, rent: "0", slot: "05:00-06:00" } })).status, 303, "unknown timing keeps hers");
     assert.equal((await pool.query("SELECT slot FROM corp_signups WHERE ride_key = $1 AND participant_id = $2", [thuR.key, pA.id])).rows[0].slot, "18:00-19:00");
+    // no name twice: a new email with a name already on the list (with an email) is refused; a list name without email is reused
+    const nC = client();
+    assert.match(ok200(await nC(`/ride/${tokN}/signup`, { method: "POST", form: { k: thuR.key, who: "timing.one.two@nmdc.ae", full_name: "one timing", rent: "0", slot: "19:00-20:00", height_cm: "160" } }), "same name").text, /Timing One is already on the NMDC list with another email/);
+    const noMail = await CD.createParticipant(pool, { company: "NMDC", full_name: "Listed Lady" }, "test", "test");
+    assert.equal((await client()(`/ride/${tokN}/signup`, { method: "POST", form: { k: thuR.key, who: "listed.lady@nmdc.ae", full_name: "Lady Listed", rent: "0", slot: "19:00-20:00", height_cm: "160" } })).status, 303);
+    assert.equal((await pool.query("SELECT count(*)::int n FROM corp_participants WHERE company = 'NMDC' AND name_key = 'lady listed'")).rows[0].n, 1, "no second record");
+    assert.equal((await pool.query("SELECT email FROM corp_participants WHERE id = $1", [noMail.id])).rows[0].email, "listed.lady@nmdc.ae");
+    // existing duplicates (an older second record with the same name) are cleaned up at start-up, kept for Undo
+    const twin = (await pool.query("INSERT INTO corp_participants (pid, company, full_name, name_key, status, joined, source) VALUES ('NMDC-9901', 'NMDC', 'Timing One', $1, 'Active', $2, 'test') RETURNING id", [pA.name_key, today])).rows[0];
+    await pool.query("INSERT INTO corp_signups (company, ride_key, ride_date, participant_id, rent, status, slot) VALUES ('NMDC', $1, $2, $3, TRUE, 'Coming', '19:00-20:00')", [thuR.key, thuR.date, twin.id]);
+    const dd = await tx((c) => CD.dedupeRides(c));
+    assert.equal(dd.signups, 1);
+    assert.equal((await pool.query("SELECT count(*)::int n FROM corp_signups su JOIN corp_participants p ON p.id = su.participant_id WHERE su.ride_key = $1 AND su.status = 'Coming' AND p.name_key = $2", [thuR.key, pA.name_key])).rows[0].n, 1, "one place left");
+    assert.equal((await pool.query("SELECT participant_id FROM corp_signups WHERE ride_key = $1 AND status = 'Coming' AND rent", [thuR.key])).rows[0].participant_id, twin.id, "the bike booking is the one kept");
+    assert.match((await pool.query("SELECT label FROM undo_log ORDER BY id DESC LIMIT 1")).rows[0].label, /Removed 1 duplicate ride sign-up/);
+    assert.equal((await tx((c) => CD.dedupeRides(c))).signups, 0, "safe to run again");
+    await pool.query("UPDATE corp_signups SET status = 'Cancelled', rent = FALSE WHERE participant_id = $1", [twin.id]);
+    await pool.query("UPDATE corp_signups SET status = 'Coming' WHERE ride_key = $1 AND participant_id = $2", [thuR.key, pA.id]);
+    await pool.query("DELETE FROM corp_signups WHERE participant_id = $1", [noMail.id]);
     const nStaff = ok200(await admin(`/corporate/signups/NMDC/${thuR.key}`), "NMDC staff ride").text;
     assert.match(nStaff, /2 coming \(2 at 6–7 PM, 0 at 7–8 PM\)/); assert.match(nStaff, />Timing</);
     // Who's coming (staff): tap a name for contact and emergency details; summary per timing; never on the public page
@@ -532,18 +557,18 @@ test("cycling development hub", async (t) => {
       assert.match(m.text, /Bike: /);
       const after = ok200(await a(`/ride/${tokN}?k=${ride.key}&done=1&mail=1`), "you're in").text;
       assert.match(after, /confirmation is on its way/); assert.match(after, /rs-meet/);
-      // bike switch: no new email; timing change: an updated one
+      // bike switch: no new email; another timing is refused (one timing per ride), no email
       await a(`/ride/${tokN}/signup`, { method: "POST", form: { k: ride.key, who: "", rent: "0" } }); await wait(2); assert.equal(sent.length, 1, "no email for a bike switch");
-      await a(`/ride/${tokN}/signup`, { method: "POST", form: { k: ride.key, who: "", rent: "0", slot: "19:00-20:00" } }); await wait(2);
-      assert.equal(sent.length, 2); assert.match(sent[1].subject, /^Updated: .*7–8 PM$/);
+      assert.match((await a(`/ride/${tokN}/signup`, { method: "POST", form: { k: ride.key, who: "", rent: "0", slot: "19:00-20:00" } })).location, /bk=1/, "other timing refused"); await wait(2);
+      assert.equal(sent.length, 1, "no email for a refused timing");
       // the cancel link works without the cookie, once, with undo
-      const path = /href="https?:\/\/[^/"]+(\/ride\/[^"]+\/x\/[^"]+)"/.exec(sent[1].html)[1], anon = client();
+      const path = /href="https?:\/\/[^/"]+(\/ride\/[^"]+\/x\/[^"]+)"/.exec(sent[0].html)[1], anon = client();
       assert.match(ok200(await anon(path), "cancel page").text, /Yes, cancel my place/);
       const pid = (await pool.query("SELECT id FROM corp_participants WHERE email = 'mail.rider@nmdc.ae'")).rows[0].id, st = async () => (await pool.query("SELECT status, slot FROM corp_signups WHERE ride_key = $1 AND participant_id = $2", [ride.key, pid])).rows[0];
       assert.equal((await anon(path, { method: "POST", form: { action: "cancel" } })).status, 303); assert.equal((await st()).status, "Cancelled");
       assert.ok(!(await require("../src/corpsignup").signups(nmdc, ride.key)).some((x) => x.participant_id === pid), "off the who's-coming list");
       assert.match(ok200(await anon(path), "cancelled page").text, /Undo: sign me up again/);
-      await anon(path, { method: "POST", form: { action: "undo" } }); assert.deepEqual(await st(), { status: "Coming", slot: "19:00-20:00" });
+      await anon(path, { method: "POST", form: { action: "undo" } }); assert.deepEqual(await st(), { status: "Coming", slot: "18:00-19:00" });
       assert.equal((await anon(path.replace(/\.[\w-]{22}$/, ".AAAAAAAAAAAAAAAAAAAAAA"))).status, 404, "guessed link");
       assert.equal((await anon(path.replace(/\/x\/(\d+)\./, (_, id) => `/x/${+id + 1}.`))).status, 404, "another sign-up");
       // a mail failure never blocks the sign-up
