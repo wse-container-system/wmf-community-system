@@ -1659,7 +1659,7 @@ test("cycling development hub", async (t) => {
     const anon = client(), sp = ok200(await anon(shopUrl), "shop link, no sign-in").text;
     assert.match(sp, /data-live="\/shop\//); assert.match(sp, /\/shoplive\.js/, "refreshes itself");
     const card = sp.slice(sp.indexOf(`NMDC · `));
-    assert.match(card, /Shop Alpha<\/span><\/td><td[^>]*>6–7 PM<\/td>/, "timing per rider (no ID column: Rona asked for less info)");
+    assert.match(card, /Shop Alpha<\/span>(?:<button[^>]*>[^<]*<\/button>)?<\/td><td[^>]*>6–7 PM<\/td>/, "timing per rider (no ID column: Rona asked for less info)");
     assert.match(card, /<b>2<\/b> × Hybrid <b>S<\/b>/, "Prepare counts sizes case-insensitively"); assert.match(card, /1 not set yet/);
     // a new rental sign-up shows on the next load (the page polls it)
     const p5 = await tx((c) => C.createParticipant(c, { company: "NMDC", full_name: "Shop Late", email: "shop.late@nmdc.example" }, "test", "test"));
@@ -1679,6 +1679,15 @@ test("cycling development hub", async (t) => {
     assert.doesNotMatch(ok200(await anon(shopUrl)).text, /Scan check-ins/, "switched off: no button, not made again");
     assert.match(ok200(await admin("/corporate/signups?company=NMDC")).text, /Switched off/);
     await pool.query("UPDATE scanner_links SET active = true WHERE id = $1", [sl.id]);
+    // the rider signs with her finger when she collects the bike (ride day only)
+    const su = (await pool.query("SELECT id, ride_date::text d FROM corp_signups WHERE participant_id = $1", [ppl[0].id])).rows[0];
+    const sg = await anon(shopUrl + "/sign", { method: "POST", json: { id: su.id, png: "data:image/png;base64,iVBORw0KGgo=" } });
+    if (su.d <= today) {
+      assert.equal(sg.status, 200);
+      assert.match(ok200(await anon(shopUrl)).text, /✓ Signed \d\d:\d\d/);
+      assert.match(ok200(await admin(`/corporate/signups/NMDC/${encodeURIComponent(ride.key)}`)).text, /class="sg-img" src="data:image\/png/, "staff see the signature");
+    } else assert.equal(sg.status, 404, "only on the ride day");
+    assert.equal((await anon(shopUrl + "/sign", { method: "POST", json: { id: su.id, png: "javascript:alert(1)" } })).status, 400);
     await pool.query("DELETE FROM corp_participants WHERE id = ANY($1)", [[...ppl, p5].map((p) => p.id)]);
   });
   await t.test("Participant list and profile show the mobile and emergency contact; staff can edit them by hand", async () => {

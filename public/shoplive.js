@@ -18,7 +18,7 @@
     pick[cards.indexOf(b.closest(".sh-ride"))] = b.getAttribute("data-slot"); apply();
   });
   document.addEventListener("input", function (e) { if (e.target.closest && e.target.closest(".sh-size")) dirty = true; });
-  function busy() { var a = document.activeElement; return dirty || (a && a.closest && a.closest(".sh-size")); }
+  function busy() { var a = document.activeElement; return window.__shopBusy || dirty || (a && a.closest && a.closest(".sh-size")); }
   function swap(html) {
     var doc = new DOMParser().parseFromString(html, "text/html");
     var now = document.querySelector(".sh-rides"), next = doc.querySelector(".sh-rides");

@@ -1607,3 +1607,16 @@ a.pn-why { cursor: pointer; }
 .wc-late { margin: 10px 0 0; font-size: 12px; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
 .wc-lx { color: var(--crit-ink); font-size: 10px; }
 .sc-wc > .flash { margin: 0 0 10px; font-size: 13px; }
+/* Wolfi's link: the rider signs with her finger when she collects her rental bike */
+.sh-sign { margin-left: 8px; padding: 2px 9px; font-size: 11px; font-weight: 600; border-radius: 999px; border: 1px solid var(--accent); background: transparent; color: var(--accent); cursor: pointer; white-space: nowrap; }
+.sh-sign.done { border-color: transparent; background: var(--accent-wash, rgba(26,127,75,.12)); color: var(--good, #1a7f4b); }
+.sg-dlg { border: 0; border-radius: 14px; padding: 0; width: min(560px, 94vw); background: var(--surface, #fff); color: var(--ink, #1b1f3b); }
+.sg-dlg::backdrop { background: rgba(20, 22, 40, .45); }
+.sg-box { padding: 14px; display: grid; gap: 8px; }
+.sg-head { font-size: 14px; } .sg-head .muted { font-size: 12px; }
+.sg-text { margin: 0; font-size: 12px; line-height: 1.45; color: var(--ink, #1b1f3b); }
+.sg-pad { width: 100%; height: auto; aspect-ratio: 600 / 220; background: #fff; border: 1px dashed var(--line, #c9c2bc); border-radius: 10px; touch-action: none; }
+.sg-hint { margin: -4px 0 0; font-size: 11px; color: var(--muted, #6b6f80); text-align: center; }
+.sg-btns { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; } .sg-btns .primary { font-size: 13px; }
+.sg-err { margin: 0; font-size: 12px; color: var(--crit-ink, #b42318); }
+.sg-img { height: 34px; width: auto; background: #fff; border-radius: 4px; border: 1px solid var(--line, #e5e0db); }
