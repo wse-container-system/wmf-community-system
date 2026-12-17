@@ -10,7 +10,7 @@ const QRCode = require("qrcode");
 const { pool, tx, audit } = require("./db");
 const R = require("./rules");
 const C = require("./corpdata");
-const { h, fmtDate, monLabel, nf, table, raw } = require("./views");
+const { h, fmtDate, fmtTs, monLabel, nf, table, raw } = require("./views");
 const { addDays, addMonths } = require("./engine").helpers;
 const MAIL = require("./mailer");
 const { confirmEmail, mapHref } = require("./ridemail");
@@ -101,6 +101,8 @@ const meetBox = (x) => (x.where ? `<a class="rs-meet" href="${h(mapHref(x.where,
 const cancelCode = (id) => `${id}.${crypto.createHmac("sha256", process.env.SESSION_SECRET || "dev-only-secret").update("cx|" + id).digest("base64url").slice(0, 22)}`;
 const fromCancelCode = (code) => { const m = /^(\d+)\.[\w-]{22}$/.exec(String(code || "")); return m && cancelCode(+m[1]) === code ? +m[1] : null; };
 const baseUrl = (req) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
+const SIGN_TEXT = "I have received my rental bike in good condition. I ride at my own risk and will return the bike in the same condition.";
+const signText = (sh) => R.clean(sh && sh.signText) || SIGN_TEXT;
 const shopOf = async () => { const r = (await pool.query("SELECT value FROM settings WHERE key = 'rentalShop'")).rows[0]; return (r && r.value) || { name: "Wolfi's", phone: "" }; };
 
 module.exports = function corpSignup(app, { need, page, setFlash, actor, user, wrap, limit }) {
@@ -451,6 +453,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
           <label>Shop name<input name="name" maxlength="60" value="${h(shop.name || "")}"></label>
           <label>Booking link <span class="hint">(when set, the ladies book their own bike on it)</span><input name="link" type="url" maxlength="400" value="${h(shop.link || "")}" placeholder="https://…"></label>
           <label>WhatsApp number <span class="hint">(the rental list goes straight to this chat)</span><input name="phone" maxlength="30" inputmode="tel" value="${h(shop.phone || "")}" placeholder="+971 5x xxx xxxx"></label>
+          <label>Text riders sign when they collect a rental bike <span class="hint">(they sign with a finger on ${h(shop.name || "the shop")}'s link)</span><textarea class="inp" name="signText" rows="3" maxlength="400">${h(signText(shop))}</textarea></label>
           <button class="btn">Save</button></form></section></div>`, { active: "/corporate/signups" }));
   }));
   // ---------- the bike shop's own page (no sign-in): upcoming rental bookings with height; they set the bike size
@@ -467,7 +470,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     const sh = await shopByToken(req.params.token);
     if (!sh) return res.status(404).send(page(req, "Bike rentals", `<section class="card"><h2>This link doesn't work</h2><p class="lead">Ask the Cycling Development team for the new link.</p></section>`, { wide: false }));
     const today = R.todayLocal(), cos = await C.companies(pool), base = `/shop/${encodeURIComponent(req.params.token)}`, scan = await shopScanner(true);
-    const rows = (await pool.query(`SELECT su.ride_key, su.ride_date::text AS d, su.company, su.ref, su.slot, su.participant_id, p.pid, p.full_name, p.bike_size, p.bike_type, p.saddle_cm, p.cycling_answer, coalesce(p.height_cm, su.height_cm) AS height_cm
+    const rows = (await pool.query(`SELECT su.id, su.ride_key, su.ride_date::text AS d, su.company, su.ref, su.slot, su.participant_id, to_char(su.signed_at AT TIME ZONE 'Asia/Dubai', 'HH24:MI') AS signed, p.pid, p.full_name, p.bike_size, p.bike_type, p.saddle_cm, p.cycling_answer, coalesce(p.height_cm, su.height_cm) AS height_cm
       FROM corp_signups su JOIN corp_participants p ON p.id = su.participant_id WHERE su.rent AND su.status = 'Coming' AND su.ride_date >= $1 ORDER BY su.ride_date, su.company, su.slot NULLS LAST, p.full_name`, [today])).rows;
     const groups = new Map(); for (const r of rows) { const k = r.company + "|" + r.ride_key; (groups.get(k) || groups.set(k, []).get(k)).push(r); }
     let html = "";
@@ -475,12 +478,14 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
       const co = cos.find((x) => x.code === list[0].company) || { code: list[0].company, name: list[0].company }, ride = await rideByKey(co, list[0].ride_key);
       // on the day: who has arrived (QR scanned or ticked at check-in), so the shop sees which booked bikes were used
       const onDay = !!(ride && !ride.cancelled && ride.date <= today), arr = onDay ? await require("./whoscoming").arrivals(co, ride) : {}, here = list.filter((x) => arr[x.participant_id]).length;
+      // on the day: she signs with her finger when she collects the bike
+      const signBtn = (x) => `<button type="button" class="sh-sign${x.signed ? " done" : ""}" data-id="${h(x.id)}" data-name="${h(x.full_name)}" data-bike="${h([x.bike_type, x.bike_size].filter(Boolean).join(" "))}">${x.signed ? `✓ Signed ${h(x.signed)}` : "✍ Sign"}</button>`;
       const arrCell = (x) => raw(arr[x.participant_id] ? `<span class="sh-in"><span class="wc-ok" aria-hidden="true"></span>${h(arr[x.participant_id])}</span>` : '<span class="sh-notyet">—</span>');
       const slots = ride && ride.slots && ride.slots.length ? ride.slots : [], tm = (x) => (x.slot && slots.includes(x.slot) ? SL(x.slot) : slots.length ? "Not chosen" : ride && ride.time ? t12(ride.time) : "—");
       html += `<section class="card sh-ride"><h2>${h(co.name)} · ${h(dayLabel(list[0].d))}${ride && whenTxt(ride) ? " · " + h(whenTxt(ride)) : ""}</h2>
         <div class="bk-top"><span class="bk-total"><b>${nf(list.length)}</b> bike${list.length === 1 ? "" : "s"}</span>${slots.length > 1 ? `<span class="sh-tabs" role="tablist" aria-label="Timing"><button type="button" class="sh-tab on" data-slot="">All ${nf(list.length)}</button>${slots.map((sl) => `<button type="button" class="sh-tab" data-slot="${h(sl)}">${h(SL(sl))} ${nf(list.filter((x) => x.slot === sl).length)}</button>`).join("")}</span>` : ""}${onDay ? `<span class="sh-arr"><span class="wc-ok" aria-hidden="true"></span>${nf(here)}/${nf(list.length)} arrived</span>` : ""}</div>
         ${prepareRow(list, "")}${slots.length > 1 ? slots.map((sl) => prepareRow(list.filter((x) => x.slot === sl), sl)).join("") : ""}
-        ${table([...(onDay ? ["Arrived"] : []), "Name", ...(slots.length ? ["Timing"] : []), "Height", "Saddle", "Bike"], list.map((x) => [...(onDay ? [arrCell(x)] : []), raw(`<span class="sh-nm" data-slot="${h(x.slot && slots.includes(x.slot) ? x.slot : "-")}">${h(x.full_name)}</span>${C.noExpTag(x, h)}`), ...(slots.length ? [tm(x)] : []), raw(`<span class="sh-lb">Height </span>${x.height_cm ? `${h(x.height_cm)} cm` : "—"}`), raw(`<span class="sh-lb">Saddle </span>${x.saddle_cm != null ? `<b>${h(+x.saddle_cm)} cm</b>` : "—"}`),
+        ${table([...(onDay ? ["Arrived"] : []), "Name", ...(slots.length ? ["Timing"] : []), "Height", "Saddle", "Bike"], list.map((x) => [...(onDay ? [arrCell(x)] : []), raw(`<span class="sh-nm" data-slot="${h(x.slot && slots.includes(x.slot) ? x.slot : "-")}">${h(x.full_name)}</span>${C.noExpTag(x, h)}${onDay ? signBtn(x) : ""}`), ...(slots.length ? [tm(x)] : []), raw(`<span class="sh-lb">Height </span>${x.height_cm ? `${h(x.height_cm)} cm` : "—"}`), raw(`<span class="sh-lb">Saddle </span>${x.saddle_cm != null ? `<b>${h(+x.saddle_cm)} cm</b>` : "—"}`),
           raw(`<form class="sh-size" method="post" action="${base}/size"><input type="hidden" name="pid" value="${h(x.pid)}"><input class="inp sh-type" name="bike_type" value="${h(x.bike_type || "")}" maxlength="30" placeholder="Type" list="types" aria-label="Bike type for ${h(x.full_name)}"><input class="inp" name="bike_size" value="${h(x.bike_size || "")}" maxlength="20" placeholder="Size" list="sizes" aria-label="Bike size for ${h(x.full_name)}"><button class="btn tblbtn">Save</button></form>`)]))}</section>`;
     }
     res.set("Cache-Control", "no-store").send(page(req, "Bike rentals", `<section class="card"><h2 style="margin:0">${h(sh.name || "Bike")} rentals</h2>
@@ -489,7 +494,13 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
         <form class="rl-form sh-log" method="get" action="${base}/log.xlsx"><select class="inp" name="month" aria-label="Month">${monthOpts(today, today.slice(0, 7))}</select><button class="btn tblbtn">⬇ Excel</button></form></section>
       ${req.query.saved ? `<div class="flash ok" role="status">Saved.</div>` : ""}
       <div class="sh-rides">${html || '<section class="card"><p class="muted" style="margin:0">No rental bikes booked for the coming rides yet.</p></section>'}</div>
-      <datalist id="types">${["Road", "Hybrid", "Mountain", "Gravel", "City", "E-bike"].map((x) => `<option value="${x}">`).join("")}</datalist><datalist id="sizes">${["XXS", "XS", "S", "M", "L", "XL"].map((x) => `<option value="${x}">`).join("")}</datalist>`, { wide: true, scripts: '<script src="/shoplive.js" defer></script>' }));
+      <dialog class="sg-dlg" id="signDlg" data-post="${h(base)}/sign"><form method="dialog" class="sg-box"><div class="sg-head"><b id="sgName"></b><span id="sgBike" class="muted"></span></div>
+        <p class="sg-text">${h(signText(sh))}</p>
+        <canvas id="sgPad" class="sg-pad" width="600" height="220" aria-label="Sign here with your finger"></canvas>
+        <p class="sg-hint">Sign above with your finger</p>
+        <div class="sg-btns"><button type="button" class="btn tblbtn" id="sgClear">Clear</button><button type="button" class="btn tblbtn" id="sgCancel">Cancel</button><button type="button" class="btn primary" id="sgSave" disabled>Save signature</button></div>
+        <p class="sg-err" id="sgErr" hidden></p></form></dialog>
+      <datalist id="types">${["Road", "Hybrid", "Mountain", "Gravel", "City", "E-bike"].map((x) => `<option value="${x}">`).join("")}</datalist><datalist id="sizes">${["XXS", "XS", "S", "M", "L", "XL"].map((x) => `<option value="${x}">`).join("")}</datalist>`, { wide: true, scripts: '<script src="/shoplive.js" defer></script><script src="/shopsign.js" defer></script>' }));
   }));
   app.post("/shop/:token/size", rl, wrap(async (req, res) => {
     const sh = await shopByToken(req.params.token); if (!sh) return res.status(404).send("Not found");
@@ -499,8 +510,18 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     if (p) { await pool.query("UPDATE corp_participants SET bike_size = $2, bike_type = $3, updated_at = now() WHERE id = $1", [p.id, size, type]); await audit(pool, `Bike shop (${sh.name || "shop"})`, "corp.bikeSize", "corp_participant", p.pid, { bike_size: p.bike_size, bike_type: p.bike_type }, { bike_size: size, bike_type: type }); }
     res.redirect(303, `/shop/${encodeURIComponent(req.params.token)}?saved=1`);
   }));
+  // the rider signs on the shop's phone when she collects her rental bike (only on the ride day, only a rental booking)
+  app.post("/shop/:token/sign", rl, wrap(async (req, res) => {
+    const sh = await shopByToken(req.params.token); if (!sh) return res.status(404).json({ ok: false });
+    const b = req.body || {}, png = String(b.png || "");
+    if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(png) || png.length > 150000) return res.status(400).json({ ok: false, message: "The signature didn't come through. Try again." });
+    const r = (await pool.query("UPDATE corp_signups SET sign_png = $2, signed_at = now(), updated_at = now() WHERE id = $1 AND rent AND status = 'Coming' AND ride_date <= $3 RETURNING id, company, ride_key, to_char(signed_at AT TIME ZONE 'Asia/Dubai', 'HH24:MI') AS at", [+b.id || 0, png, R.todayLocal()])).rows[0];
+    if (!r) return res.status(404).json({ ok: false, message: "This booking can't be signed (not today's ride, or no rental bike)." });
+    await audit(pool, `Bike shop (${sh.name || "shop"})`, "corp.rental.sign", "corp_signup", String(r.id), null, { ride: r.ride_key });
+    res.json({ ok: true, at: r.at });
+  }));
   app.post("/corporate/signups/shop", S, wrap(async (req, res) => {
-    const b = req.body || {}, old = await shopOf(), v = { token: old.token, scannerId: old.scannerId, name: R.clean(b.name).slice(0, 60) || "Wolfi's", phone: R.normPhone(b.phone) || "", link: /^https:\/\/\S+$/i.test(R.clean(b.link)) ? R.clean(b.link).slice(0, 400) : "" };
+    const b = req.body || {}, old = await shopOf(), v = { token: old.token, scannerId: old.scannerId, signText: R.clean(b.signText).slice(0, 400) || old.signText || "", name: R.clean(b.name).slice(0, 60) || "Wolfi's", phone: R.normPhone(b.phone) || "", link: /^https:\/\/\S+$/i.test(R.clean(b.link)) ? R.clean(b.link).slice(0, 400) : "" };
     if (R.clean(b.link) && !v.link) { setFlash(req, "err", "The booking link must start with https://"); return res.redirect("/corporate/signups?company=" + encodeURIComponent(R.clean(b.company))); }
     await pool.query("INSERT INTO settings (key, value) VALUES ('rentalShop', $1) ON CONFLICT (key) DO UPDATE SET value = $1", [JSON.stringify(v)]);
     await audit(pool, actor(req), "corp.rentalShop", "settings", "rentalShop", null, v);
@@ -527,8 +548,9 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
           <label>Booking closes <span class="hint">(optional)</span><input type="datetime-local" name="closes_at" value="${h(rt && rt.closes_at ? rt.closes_at : "")}"></label>
           <button class="btn primary">Save</button></form></section>`}
       <section class="card c8"><div class="si-top"><h2>Rental list for ${h(shop.name || "the shop")} (${nf(bikes.length)})</h2>
-        <div class="toolbar" style="margin:0"><a class="btn" href="/shop/${encodeURIComponent(await shopToken())}" target="_blank" rel="noopener" title="The live list for ${h(shop.name || "the shop")}: copy this page's link to share it">${h(shop.name || "Shop")}'s live link ↗</a>${bikes.length ? `<a class="btn" href="${base}/rentals.xlsx">Download Excel</a><a class="btn" href="/corporate/signups/rentals-log.xlsx?company=${encodeURIComponent(L.co.code)}">All rides log</a><a class="btn primary" href="https://wa.me/${h(shop.phone || "")}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Send to ${h(shop.name || "shop")} on WhatsApp</a>` : ""}</div></div>
-        ${table(["Ref", "Name", "ID", "Height", "Bike type and size"], bikes.map((x) => [x.ref || "—", x.full_name, x.pid, x.height_cm ? `${nf(x.height_cm)} cm` : "—",
+        <div class="toolbar" style="margin:0"><a class="btn" href="/shop/${encodeURIComponent(await shopToken())}" target="_blank" rel="noopener" title="The live list for ${h(shop.name || "the shop")}: copy this page's link to share it">${h(/'s$/i.test(shop.name || "") ? shop.name : (shop.name || "Shop") + "'s")} live link ↗</a>${bikes.length ? `<a class="btn" href="${base}/rentals.xlsx">Download Excel</a><a class="btn" href="/corporate/signups/rentals-log.xlsx?company=${encodeURIComponent(L.co.code)}">All rides log</a><a class="btn primary" href="https://wa.me/${h(shop.phone || "")}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Send to ${h(shop.name || "shop")} on WhatsApp</a>` : ""}</div></div>
+        ${table(["Ref", "Name", "ID", "Height", "Signed", "Bike type and size"], bikes.map((x) => [x.ref || "—", x.full_name, x.pid, x.height_cm ? `${nf(x.height_cm)} cm` : "—",
+          raw(x.sign_png ? `<img class="sg-img" src="${h(x.sign_png)}" alt="Signature of ${h(x.full_name)}" title="Signed ${h(fmtTs(x.signed_at))}">` : '<span class="muted">—</span>'),
           raw(`<form class="sh-size" method="post" action="/corporate/participants/${encodeURIComponent(x.pid)}/bike"><input type="hidden" name="back" value="${h(base)}"><input class="inp sh-type" name="bike_type" value="${h(x.bike_type || "")}" maxlength="30" placeholder="Type" list="bike-types" aria-label="Bike type for ${h(x.full_name)}"><input class="inp" name="bike_size" value="${h(x.bike_size || "")}" maxlength="20" placeholder="Size" list="bike-sizes" aria-label="Bike size for ${h(x.full_name)}"><button class="btn tblbtn">Save</button></form>`)]), { empty: "No rental bikes booked yet." })}
         ${bikes.length ? `<p class="hint" style="margin:6px 0 0">Type and size are saved on the person and show again when she signs up for the next ride.</p>` : ""}
         ${bikes.length ? `<details style="margin-top:10px"><summary class="hint">See the WhatsApp message</summary><pre class="rs-msg">${h(msg)}</pre></details>` : ""}${shop.phone ? "" : `<p class="hint">Add the shop's WhatsApp number on <a href="/corporate/signups?company=${h(co.code)}">Ride sign-ups</a> so the message opens in their chat.</p>`}</section>
@@ -577,17 +599,17 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     return { mo, from: mo ? mo + "-01" : ok(q.from) ? q.from : "2000-01-01", to: mo ? addDays(addMonths(mo, 1) + "-01", -1) : ok(q.to) ? q.to : addDays(R.todayLocal(), AHEAD) }; };
   async function rentalLog(cos, from, to) {
     const rows = (await pool.query(`SELECT su.company, su.ride_key, su.ride_date::text AS d, su.slot, su.ref, su.created_at, p.pid, p.full_name, p.department, coalesce(p.height_cm, su.height_cm) AS height_cm, p.saddle_cm, p.bike_type, p.bike_size,
-        (SELECT to_char(min(a.at), 'HH24:MI') FROM corp_attendance a JOIN corp_sessions s ON s.id = a.session_id WHERE s.company = su.company AND s.session_date = su.ride_date AND a.participant_id = su.participant_id) AS arrived
+        CASE WHEN su.signed_at IS NOT NULL THEN 'Yes ' || to_char(su.signed_at AT TIME ZONE 'Asia/Dubai', 'HH24:MI') END AS signed, (SELECT to_char(min(a.at), 'HH24:MI') FROM corp_attendance a JOIN corp_sessions s ON s.id = a.session_id WHERE s.company = su.company AND s.session_date = su.ride_date AND a.participant_id = su.participant_id) AS arrived
       FROM corp_signups su JOIN corp_participants p ON p.id = su.participant_id
       WHERE su.company = ANY($1) AND su.rent AND su.status = 'Coming' AND su.ride_date BETWEEN $2 AND $3 ORDER BY su.ride_date DESC, su.company, su.slot NULLS LAST, p.full_name`, [cos.map((c) => c.code), from, to])).rows;
     const today = R.todayLocal(), ExcelJS = require("exceljs"), wb = new ExcelJS.Workbook(), many = cos.length > 1 && new Set(rows.map((x) => x.company)).size > 1;
     const name = (code) => (cos.find((c) => c.code === code) || {}).name || code;
     const s2 = wb.addWorksheet("Rental bikes");
-    s2.addRow([...(many ? ["Company"] : []), "Ride date", "Timing", "Booking ref", "Name", "ID", "Department", "Height (cm)", "Saddle (cm)", "Bike type", "Bike size", "Arrived", "Arrival time", "Booked on"]).font = { bold: true };
+    s2.addRow([...(many ? ["Company"] : []), "Ride date", "Timing", "Booking ref", "Name", "ID", "Department", "Height (cm)", "Saddle (cm)", "Bike type", "Bike size", "Arrived", "Arrival time", "Signed", "Booked on"]).font = { bold: true };
     for (const x of rows) s2.addRow([...(many ? [name(x.company)] : []), x.d, x.slot ? SL(x.slot) : "", x.ref || "", x.full_name, x.pid, x.department || "", x.height_cm || "", x.saddle_cm != null ? +x.saddle_cm : "", x.bike_type || "", x.bike_size || "",
-      x.d > today ? "" : x.arrived ? "Yes" : "No", x.arrived || "", x.created_at ? new Date(x.created_at).toISOString().slice(0, 10) : ""]);
+      x.d > today ? "" : x.arrived ? "Yes" : "No", x.arrived || "", x.signed || "", x.created_at ? new Date(x.created_at).toISOString().slice(0, 10) : ""]);
     s2.eachRow((row, i) => { if (i > 1) tint(row, many ? 12 : 11); });
-    s2.columns = [...(many ? [{ width: 12 }] : []), { width: 12 }, { width: 11 }, { width: 16 }, { width: 26 }, { width: 13 }, { width: 16 }, { width: 12 }, { width: 12 }, { width: 12 }, { width: 10 }, { width: 9 }, { width: 12 }, { width: 12 }];
+    s2.columns = [...(many ? [{ width: 12 }] : []), { width: 12 }, { width: 11 }, { width: 16 }, { width: 26 }, { width: 13 }, { width: 16 }, { width: 12 }, { width: 12 }, { width: 12 }, { width: 10 }, { width: 9 }, { width: 12 }, { width: 11 }, { width: 12 }];
     s2.views = [{ state: "frozen", ySplit: 1 }]; s2.autoFilter = { from: "A1", to: many ? "N1" : "M1" };
     return { rows: rows.length, buf: Buffer.from(await wb.xlsx.writeBuffer()) };
   }
