@@ -24,6 +24,7 @@
     p.classList.add("in", "just"); setTimeout(function () { p.classList.remove("just"); }, 1600);
     var dd = p.querySelector(".wc-at"); if (dd) dd.textContent = "Checked in " + (t || new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }));
     var b = p.querySelector("[data-checkin]"); if (b) b.remove();
+    var r = p.querySelector("[data-rm]"); if (r) r.remove();
   }
   function apply(arrived) {
     box.querySelectorAll(".wc-p[data-p]").forEach(function (p) {
@@ -52,11 +53,12 @@
     var o = Array.prototype.find.call(sel.options, function (x) { return x.dataset.co === q.get("company"); });
     if (o) sel.value = o.value;
   }
-  function load(q) {
+  function current() { var c = box.querySelector(".sc-rides [aria-current]"); return c ? c.dataset.q : ""; }
+  function load(q, then) {
     box.setAttribute("aria-busy", "true");
     fetch(box.dataset.src + "?" + q, { credentials: "same-origin" })
       .then(function (r) { return r.ok ? r.text() : null; })
-      .then(function (html) { if (html != null) { box.innerHTML = html; setFilter(filter); recount(); follow(); } })
+      .then(function (html) { if (html != null) { box.innerHTML = html; setFilter(filter); recount(); follow(); } if (then) then(); })
       .catch(function () {})
       .finally(function () { box.removeAttribute("aria-busy"); });
   }
@@ -72,6 +74,31 @@
       inp.value = c.dataset.checkin; c.disabled = true; c.textContent = "Checking in…";
       if (form.requestSubmit) form.requestSubmit(); else form.dispatchEvent(new Event("submit", { cancelable: true }));
     }
+  });
+  // staff: she cancelled last minute, take her off the list without leaving the scanner (Undo shown on top)
+  box.addEventListener("submit", function (e) {
+    var f = e.target.closest("form[data-rm]"); if (!f) return;
+    e.preventDefault(); e.stopPropagation();
+    var b = f.querySelector("button"), msg = b && b.getAttribute("data-confirm");
+    if (msg && !window.confirm(msg)) return;
+    if (b) { b.disabled = true; b.textContent = "Removing…"; }
+    var back = f.querySelector('[name="back"]'), q = current();
+    fetch(f.action, { method: "POST", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(new FormData(f)).toString() })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (!j) { if (b) { b.disabled = false; b.textContent = "Try again"; } return; }
+        load(q || (back ? back.value.split("?")[1] || "" : ""), function () {
+          var d = document.createElement("div"); d.className = "flash " + (j.ok ? "ok" : "err") + (j.undo ? " has-undo" : ""); d.setAttribute("role", "status");
+          var t = document.createElement("span"); t.textContent = j.msg; d.appendChild(t);
+          if (j.undo) {
+            var u = document.createElement("form"); u.method = "post"; u.action = "/undo/" + j.undo; u.className = "undo-form";
+            var hb = document.createElement("input"); hb.type = "hidden"; hb.name = "back"; hb.value = back ? back.value : "/corporate/scan"; u.appendChild(hb);
+            var ub = document.createElement("button"); ub.className = "btn tblbtn undo-btn"; ub.textContent = "↶ Undo"; u.appendChild(ub); d.appendChild(u);
+          }
+          box.insertBefore(d, box.firstChild);
+        });
+      })
+      .catch(function () { if (b) { b.disabled = false; b.textContent = "Try again"; } });
   });
   // a scan on this phone: tick at once, then confirm with the server
   document.addEventListener("cd:scanned", function (e) {
