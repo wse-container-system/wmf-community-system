@@ -101,7 +101,7 @@ const meetBox = (x) => (x.where ? `<a class="rs-meet" href="${h(mapHref(x.where,
 const cancelCode = (id) => `${id}.${crypto.createHmac("sha256", process.env.SESSION_SECRET || "dev-only-secret").update("cx|" + id).digest("base64url").slice(0, 22)}`;
 const fromCancelCode = (code) => { const m = /^(\d+)\.[\w-]{22}$/.exec(String(code || "")); return m && cancelCode(+m[1]) === code ? +m[1] : null; };
 const baseUrl = (req) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
-const SIGN_TEXT = "I have received my rental bike in good condition. I ride at my own risk and will return the bike in the same condition.";
+const SIGN_TEXT = "I attended the ride.";
 const signText = (sh) => R.clean(sh && sh.signText) || SIGN_TEXT;
 const shopOf = async () => { const r = (await pool.query("SELECT value FROM settings WHERE key = 'rentalShop'")).rows[0]; return (r && r.value) || { name: "Wolfi's", phone: "" }; };
 
@@ -453,7 +453,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
           <label>Shop name<input name="name" maxlength="60" value="${h(shop.name || "")}"></label>
           <label>Booking link <span class="hint">(when set, the ladies book their own bike on it)</span><input name="link" type="url" maxlength="400" value="${h(shop.link || "")}" placeholder="https://…"></label>
           <label>WhatsApp number <span class="hint">(the rental list goes straight to this chat)</span><input name="phone" maxlength="30" inputmode="tel" value="${h(shop.phone || "")}" placeholder="+971 5x xxx xxxx"></label>
-          <label>Text riders sign when they collect a rental bike <span class="hint">(they sign with a finger on ${h(shop.name || "the shop")}'s link)</span><textarea class="inp" name="signText" rows="3" maxlength="400">${h(signText(shop))}</textarea></label>
+          <label>Text riders sign <span class="hint">(they sign with a finger on ${h(shop.name || "the shop")}'s link)</span><textarea class="inp" name="signText" rows="3" maxlength="400">${h(signText(shop))}</textarea></label>
           <button class="btn">Save</button></form></section></div>`, { active: "/corporate/signups" }));
   }));
   // ---------- the bike shop's own page (no sign-in): upcoming rental bookings with height; they set the bike size
@@ -478,7 +478,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
       const co = cos.find((x) => x.code === list[0].company) || { code: list[0].company, name: list[0].company }, ride = await rideByKey(co, list[0].ride_key);
       // on the day: who has arrived (QR scanned or ticked at check-in), so the shop sees which booked bikes were used
       const onDay = !!(ride && !ride.cancelled && ride.date <= today), arr = onDay ? await require("./whoscoming").arrivals(co, ride) : {}, here = list.filter((x) => arr[x.participant_id]).length;
-      // on the day: she signs with her finger when she collects the bike
+      // on the day: she signs with her finger to confirm she attended the ride
       const signBtn = (x) => `<button type="button" class="sh-sign${x.signed ? " done" : ""}" data-id="${h(x.id)}" data-name="${h(x.full_name)}" data-bike="${h([x.bike_type, x.bike_size].filter(Boolean).join(" "))}">${x.signed ? `✓ Signed ${h(x.signed)}` : "✍ Sign"}</button>`;
       const arrCell = (x) => raw(arr[x.participant_id] ? `<span class="sh-in"><span class="wc-ok" aria-hidden="true"></span>${h(arr[x.participant_id])}</span>` : '<span class="sh-notyet">—</span>');
       const slots = ride && ride.slots && ride.slots.length ? ride.slots : [], tm = (x) => (x.slot && slots.includes(x.slot) ? SL(x.slot) : slots.length ? "Not chosen" : ride && ride.time ? t12(ride.time) : "—");
@@ -510,7 +510,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     if (p) { await pool.query("UPDATE corp_participants SET bike_size = $2, bike_type = $3, updated_at = now() WHERE id = $1", [p.id, size, type]); await audit(pool, `Bike shop (${sh.name || "shop"})`, "corp.bikeSize", "corp_participant", p.pid, { bike_size: p.bike_size, bike_type: p.bike_type }, { bike_size: size, bike_type: type }); }
     res.redirect(303, `/shop/${encodeURIComponent(req.params.token)}?saved=1`);
   }));
-  // the rider signs on the shop's phone when she collects her rental bike (only on the ride day, only a rental booking)
+  // the rider signs on the shop's phone to confirm she attended the ride (only on the ride day, only a rental booking)
   app.post("/shop/:token/sign", rl, wrap(async (req, res) => {
     const sh = await shopByToken(req.params.token); if (!sh) return res.status(404).json({ ok: false });
     const b = req.body || {}, png = String(b.png || "");
