@@ -1666,6 +1666,19 @@ test("cycling development hub", async (t) => {
     await pool.query("INSERT INTO corp_signups (company, ride_key, ride_date, participant_id, rent, status, slot) VALUES ('NMDC', $1, $2, $3, true, 'Coming', $4)", [ride.key, ride.date, p5.id, ride.slots[1]]);
     assert.match(ok200(await anon(shopUrl), "again").text, /Shop Late/);
     assert.equal((await anon("/shop/wrong-token")).status, 404);
+    // the shop's own corporate check-in scanner: a button on its link, names only, switched off from Admin → Scanner links
+    const scanUrl = /href="(\/s\/[^"]+)"[^>]*>📷 Scan check-ins/.exec(sp)[1];
+    const sc = ok200(await anon(scanUrl), "shop scanner, no sign-in").text;
+    assert.match(sc, /Corporate session/); assert.doesNotMatch(sc, /WMF ride today/, "corporate only");
+    const sl = (await pool.query("SELECT * FROM scanner_links WHERE token = $1", [scanUrl.slice(3)])).rows[0];
+    assert.equal(sl.scope, "corporate"); assert.equal(sl.show_contacts, false);
+    const signups = ok200(await admin("/corporate/signups?company=NMDC"), "ride sign-ups").text;
+    assert.ok(signups.includes(scanUrl), "staff can copy and send the same scanner link");
+    assert.equal(ok200(await anon(shopUrl)).text.match(/href="\/s\//g).length, 1, "made once, not again on every visit");
+    await pool.query("UPDATE scanner_links SET active = false WHERE id = $1", [sl.id]);
+    assert.doesNotMatch(ok200(await anon(shopUrl)).text, /Scan check-ins/, "switched off: no button, not made again");
+    assert.match(ok200(await admin("/corporate/signups?company=NMDC")).text, /Switched off/);
+    await pool.query("UPDATE scanner_links SET active = true WHERE id = $1", [sl.id]);
     await pool.query("DELETE FROM corp_participants WHERE id = ANY($1)", [[...ppl, p5].map((p) => p.id)]);
   });
   await t.test("Participant list and profile show the mobile and emergency contact; staff can edit them by hand", async () => {
