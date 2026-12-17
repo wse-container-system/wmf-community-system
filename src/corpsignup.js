@@ -279,7 +279,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
       let ref = cur && cur.ref;
       if (rent && !viaLink && !ref) { const n = (await c.query("SELECT count(*)::int n FROM corp_signups WHERE company = $1 AND ride_key = $2 AND ref IS NOT NULL", [co.code, key])).rows[0].n + 1; ref = `${co.code}-${ride.date.slice(5, 7)}${ride.date.slice(8)}-${String(n).padStart(2, "0")}`; }
       await c.query(`INSERT INTO corp_signups (company, ride_key, ride_date, participant_id, rent, height_cm, ref, status, slot) VALUES ($1,$2,$3,$4,$5,$6,$7,'Coming',$8)
-        ON CONFLICT (ride_key, participant_id) DO UPDATE SET rent = $5, height_cm = $6, ref = coalesce(corp_signups.ref, $7), status = 'Coming', slot = $8, updated_at = now()`,
+        ON CONFLICT (ride_key, participant_id) DO UPDATE SET rent = $5, height_cm = $6, ref = coalesce(corp_signups.ref, $7), status = 'Coming', slot = $8, cancel_kind = NULL, updated_at = now()`,
       [co.code, key, ride.date, p.id, rent, rent && height ? height : null, rent && !viaLink ? ref : null, slot]);
       await audit(c, "Ride sign-up", "corp.signup", "corp_participant", p.pid, null, { ride: key, rent, slot });
       // confirmation email: on a new sign-up (or coming back after cancelling), and an updated one when the timing changes; not for a bike switch
@@ -327,7 +327,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     const co = await companyByToken(req.params.token); if (!co) return res.status(404).send("Not found");
     const key = R.clean((req.body || {}).k), me = await whoFromCookie(req, co);
     if (me) {
-      await pool.query("UPDATE corp_signups SET status = 'Cancelled', rent = FALSE, updated_at = now() WHERE company = $1 AND ride_key = $2 AND participant_id = $3", [co.code, key, me.id]);
+      await pool.query("UPDATE corp_signups SET status = 'Cancelled', rent = FALSE, cancel_kind = NULL, updated_at = now() WHERE company = $1 AND ride_key = $2 AND participant_id = $3", [co.code, key, me.id]);
       await audit(pool, "Ride sign-up", "corp.signup.cancel", "corp_participant", me.pid, null, { ride: key });
     }
     res.redirect(303, `/ride/${encodeURIComponent(co.signup_token)}?k=${encodeURIComponent(key)}&done=0#signup`);
@@ -375,7 +375,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
       await audit(pool, "Ride sign-up", "corp.signup.cancel", "corp_participant", su.pid, null, { ride: su.ride_key, via: "email link" });
     } else if (open && act === "undo" && su.status !== "Coming") {
       const slot = ride.slots.length ? (ride.slots.includes(su.slot) ? su.slot : null) : su.slot;
-      await pool.query("UPDATE corp_signups SET status = 'Coming', slot = $2, updated_at = now() WHERE id = $1", [su.id, slot]);
+      await pool.query("UPDATE corp_signups SET status = 'Coming', slot = $2, cancel_kind = NULL, updated_at = now() WHERE id = $1", [su.id, slot]);
       await audit(pool, "Ride sign-up", "corp.signup.undo_cancel", "corp_participant", su.pid, null, { ride: su.ride_key, via: "email link" });
     }
     res.redirect(303, `/ride/${encodeURIComponent(co.signup_token)}/x/${encodeURIComponent(req.params.code)}?done=${act === "undo" ? 2 : 1}`);
@@ -515,7 +515,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
       <section class="card c12" id="who"><div class="si-top"><h2>Who's coming (${nf(who.length)})</h2><a class="btn primary" href="/corporate/coming?${h(new URLSearchParams({ company: co.code, ride: ride.key }))}">Open Who's coming</a></div>
         ${ride.slots.length ? `<div class="wc-sum">${ride.slots.map((sl) => `<span class="wc-chip"><b>${h(SL(sl))}</b> (${nf(who.filter((x) => x.slot === sl).length)})</span>`).join("")}</div>` : ""}
         ${who.length ? `<p class="hint wc-hint" style="margin:0 0 10px">Tap a name for her mobile, email and emergency contact${ride.bikes || bikes.length ? ", or to change whether she used a rental bike" : ""}.</p>` : ""}
-        <div class="wc">${require("./whoscoming").cards(who, { slots: ride.slots, removeBase: base, back: base, shop: shop.name || "the shop", ...(await require("./whoscoming").tracking(co, ride)) })}</div></section></div><script src="/whoscoming.js" defer></script><script src="/saddle.js" defer></script>`, { active: "/corporate/signups" }));
+        <div class="wc">${require("./whoscoming").cards(who, { slots: ride.slots, removeBase: base, back: base, shop: shop.name || "the shop", ...(await require("./whoscoming").tracking(co, ride)) })}</div>${require("./whoscoming").lateLine(await require("./whoscoming").lateCancels(co, ride))}</section></div><script src="/whoscoming.js" defer></script><script src="/saddle.js" defer></script>`, { active: "/corporate/signups" }));
   }));
   app.post("/corporate/signups/:code/:key/rental", S, wrap(async (req, res) => {
     const L = await loadRide(req); if (!L) return res.redirect("/corporate/signups");

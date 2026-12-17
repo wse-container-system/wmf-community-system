@@ -302,6 +302,7 @@ CREATE TABLE IF NOT EXISTS corp_signups (
 CREATE INDEX IF NOT EXISTS corp_signups_ride ON corp_signups (company, ride_key);
 ALTER TABLE corp_signups ADD COLUMN IF NOT EXISTS slot TEXT;
 ALTER TABLE corp_signups ADD COLUMN IF NOT EXISTS confirm_sent_at TIMESTAMPTZ;
+ALTER TABLE corp_signups ADD COLUMN IF NOT EXISTS cancel_kind TEXT; -- 'late': staff took her off Who's coming after a last-minute cancel
 CREATE TABLE IF NOT EXISTS corp_seasons (
   id SERIAL PRIMARY KEY,
   company TEXT NOT NULL,

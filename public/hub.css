@@ -1597,3 +1597,10 @@ a.pn-why { cursor: pointer; }
 .rif-sign { text-align: center; margin: 0; font-size: 14px; color: var(--ink-2); }
 .rif-drop { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--accent-wash, rgba(74,79,181,.08)); font-size: 14px; color: var(--ink); }
 .rif-drop b { display: block; font-size: 13px; }
+
+/* Who's coming: staff take a last-minute cancel off the list */
+.wc-rmb { color: var(--crit-ink); border-color: transparent; background: transparent; }
+.wc-rmb:hover { background: var(--crit-wash); }
+.wc-late { margin: 10px 0 0; font-size: 12px; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.wc-lx { color: var(--crit-ink); font-size: 10px; }
+.sc-wc > .flash { margin: 0 0 10px; font-size: 13px; }
