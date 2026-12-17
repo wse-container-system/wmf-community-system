@@ -1597,6 +1597,9 @@ a.pn-why { cursor: pointer; }
 .rif-sign { text-align: center; margin: 0; font-size: 14px; color: var(--ink-2); }
 .rif-drop { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--accent-wash, rgba(74,79,181,.08)); font-size: 14px; color: var(--ink); }
 .rif-drop b { display: block; font-size: 13px; }
+.sh-scan { margin: 10px 0 0; display: inline-flex; align-items: center; gap: 6px; }
+.card:has(.sh-scan) .sh-log { display: inline-flex; margin-left: 8px; vertical-align: middle; }
+@media (max-width: 600px) { .sh-scan { width: 100%; justify-content: center; } .card:has(.sh-scan) .sh-log { display: flex; margin-left: 0; } }
 
 /* Who's coming: staff take a last-minute cancel off the list */
 .wc-rmb { color: var(--crit-ink); border-color: transparent; background: transparent; }
