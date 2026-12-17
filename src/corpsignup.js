@@ -85,12 +85,18 @@ async function shopToken() {
   return (await shopOf()).token;
 }
 /** The shop's own attendance scanner: a corporate-only scanner link (names only, managed on Admin → Scanner links), made once and kept on the shop settings. */
+const SHOP_COS = ["NMDC"];
 async function shopScanner(create) {
   const sh = await shopOf();
   let l = sh.scannerId ? (await pool.query("SELECT * FROM scanner_links WHERE id = $1", [sh.scannerId])).rows[0] : null;
+  // Rona (2026-12-17): the shop's scanner is for NMDC only; set once on the link made before that (an admin can change it later)
+  if (l && !sh.scannerCos) {
+    l = (await pool.query("UPDATE scanner_links SET companies = $2 WHERE id = $1 RETURNING *", [l.id, SHOP_COS])).rows[0];
+    await pool.query("UPDATE settings SET value = value || $1 WHERE key = 'rentalShop'", [JSON.stringify({ scannerCos: 1 })]);
+  }
   if (!l && create) {
-    l = (await pool.query("INSERT INTO scanner_links (token, label, scope, created_by) VALUES ($1,$2,'corporate',$3) RETURNING *", [crypto.randomBytes(12).toString("base64url"), sh.name || "Wolfi's", "Bike rental shop"])).rows[0];
-    await pool.query("INSERT INTO settings (key, value) VALUES ('rentalShop', $1) ON CONFLICT (key) DO UPDATE SET value = settings.value || $1", [JSON.stringify({ scannerId: l.id })]);
+    l = (await pool.query("INSERT INTO scanner_links (token, label, scope, created_by, companies) VALUES ($1,$2,'corporate',$3,$4) RETURNING *", [crypto.randomBytes(12).toString("base64url"), sh.name || "Wolfi's", "Bike rental shop", SHOP_COS])).rows[0];
+    await pool.query("INSERT INTO settings (key, value) VALUES ('rentalShop', $1) ON CONFLICT (key) DO UPDATE SET value = settings.value || $1", [JSON.stringify({ scannerId: l.id, scannerCos: 1 })]);
     await audit(pool, "Cycling Development", "scanner.create", "scanner_link", String(l.id), null, { label: l.label, scope: "corporate", for: "rental shop" });
   }
   return l;
@@ -443,7 +449,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
         <div class="sc-row"><input class="inp" value="${h(shopLink)}" readonly aria-label="Shop link"><button class="btn" type="button" data-copy="${h(shopLink)}">Copy</button></div>
         <div class="toolbar" style="margin:8px 0 12px"><a class="btn" href="https://wa.me/${h(shop.phone || "")}?text=${encodeURIComponent(`Hi ${shop.name || "team"}! Here is the list of ladies booking rental bikes for our corporate rides, with their height. Please add the bike type and size for each one, so it's ready for next time: ${shopLink}`)}" target="_blank" rel="noopener">Send to ${h(shop.name || "shop")} on WhatsApp</a><a class="btn" href="${h(shopLink)}" target="_blank" rel="noopener">Open</a></div>
         <h2 style="margin-top:6px">Check-in scanner for ${h(shop.name || "the shop")}</h2>
-        ${scanLink ? `<p class="lead" style="margin:0 0 6px">${h(shop.name || "The shop")} scans the riders' QR codes at corporate rides. No sign-in; Who's coming shows names only.</p>
+        ${scanLink ? `<p class="lead" style="margin:0 0 6px">${h(shop.name || "The shop")} scans the riders' QR codes at NMDC rides. No sign-in; Who's coming shows names only.</p>
         <div class="sc-row"><input class="inp" value="${h(scanLink)}" readonly aria-label="Scanner link"><button class="btn" type="button" data-copy="${h(scanLink)}">Copy</button></div>
         <div class="toolbar" style="margin:8px 0 0"><a class="btn" href="https://wa.me/${h(shop.phone || "")}?text=${encodeURIComponent(`Hi ${shop.name || "team"}! Here is your attendance scanner for our corporate rides. Open it on the phone at the ride and tap Start scanning to check the ladies in with their QR code: ${scanLink}`)}" target="_blank" rel="noopener">Send on WhatsApp</a><a class="btn" href="${h(scanLink)}" target="_blank" rel="noopener">Open</a></div>
         <p class="hint" style="margin:8px 0 0">Also a button on the shop link above.${user(req).role === "admin" ? ` Switch it off or show contacts on <a href="/admin/scanners">Admin → Scanner links</a>.` : ""}</p>`
@@ -521,7 +527,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
     res.json({ ok: true, at: r.at });
   }));
   app.post("/corporate/signups/shop", S, wrap(async (req, res) => {
-    const b = req.body || {}, old = await shopOf(), v = { token: old.token, scannerId: old.scannerId, signText: R.clean(b.signText).slice(0, 400) || old.signText || "", name: R.clean(b.name).slice(0, 60) || "Wolfi's", phone: R.normPhone(b.phone) || "", link: /^https:\/\/\S+$/i.test(R.clean(b.link)) ? R.clean(b.link).slice(0, 400) : "" };
+    const b = req.body || {}, old = await shopOf(), v = { token: old.token, scannerId: old.scannerId, scannerCos: old.scannerCos, signText: R.clean(b.signText).slice(0, 400) || old.signText || "", name: R.clean(b.name).slice(0, 60) || "Wolfi's", phone: R.normPhone(b.phone) || "", link: /^https:\/\/\S+$/i.test(R.clean(b.link)) ? R.clean(b.link).slice(0, 400) : "" };
     if (R.clean(b.link) && !v.link) { setFlash(req, "err", "The booking link must start with https://"); return res.redirect("/corporate/signups?company=" + encodeURIComponent(R.clean(b.company))); }
     await pool.query("INSERT INTO settings (key, value) VALUES ('rentalShop', $1) ON CONFLICT (key) DO UPDATE SET value = $1", [JSON.stringify(v)]);
     await audit(pool, actor(req), "corp.rentalShop", "settings", "rentalShop", null, v);

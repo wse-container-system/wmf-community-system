@@ -19,6 +19,8 @@ const newToken = () => crypto.randomBytes(12).toString("base64url");
 /** Typed WMF IDs: "WMF-000123", "wmf 123" or just "123". */
 const wmfIdFromText = (t) => R.memberIdFromScan(t) || (/^\s*(?:wmf[\s-]*)?(\d{1,6})\s*$/i.exec(String(t || "")) ? "WMF-" + /(\d{1,6})\s*$/.exec(String(t))[1].padStart(6, "0") : null);
 
+/** The companies a link may scan and see: all, or only the ones set on the link (e.g. Wolfi's: NMDC only). */
+async function cosFor(l) { const all = await C.companies(); return l && l.companies && l.companies.length ? all.filter((x) => l.companies.includes(x.code)) : all; }
 async function linkByToken(t) {
   return (await pool.query("SELECT * FROM scanner_links WHERE token = $1 AND active", [String(t || "")])).rows[0];
 }
@@ -53,13 +55,14 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
         ${onCal.length ? `<p class="sc-note">On the calendar today: ${onCal.map((o) => `${o.time ? h(o.time) + " " : ""}${h(o.title)}`).join(" · ")}</p>` : ""}`;
     }
     if (showC) {
-      const opts = [["ride:AUTO", "Today's session (any company)"]];
-      for (const co of await C.companies()) {
+      const cos = await cosFor(l), one = cos.length === 1 ? cos[0] : null;
+      const opts = [["ride:AUTO", one ? `Today's ${one.name} session` : "Today's session (any company)"]];
+      for (const co of cos) {
         const ss = await C.todaysSessions(pool, co);
         for (const s of ss) opts.push([C.sessionValue(s), `${co.name} · ${C.sessionName(s, co)}${s.start_time ? " · " + s.start_time : ""}`]);
       }
       corp = `<label class="sc-field"><span>Corporate session</span><select id="corpSession" class="inp">${opts.map(([v, t], i) => `<option value="${h(v)}" ${i === 0 ? "selected" : ""}>${h(t)}</option>`).join("")}</select></label>
-        <p class="sc-note">Leave it on “Today's session”: each person goes into their own company's session for today. Pick a session from the list only when a company has two sessions on the same day.</p>`;
+        ${one ? "" : `<p class="sc-note">Leave it on “Today's session”: each person goes into their own company's session for today. Pick a session from the list only when a company has two sessions on the same day.</p>`}`;
     }
     const coming = showC ? (await comingFor(l, req.query)).html : "";
     await pool.query("UPDATE scanner_links SET last_opened = now() WHERE id = $1", [l.id]);
@@ -96,7 +99,7 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
         <div id="newDone" hidden></div></details></section>` : ""}
       ${showC ? `<section class="card sc-card" data-panel="corp" ${showW ? "hidden" : ""}><details id="corpNew"><summary><h2 style="display:inline">New rider? Register</h2></summary>
         <form id="corpWalkin" class="form" style="margin-top:10px">
-          <label>Company<select name="company">${(await C.companies(pool)).map((co) => `<option value="${h(co.code)}">${h(co.name)}</option>`).join("")}</select></label>
+          <label>Company<select name="company">${(await cosFor(l)).map((co) => `<option value="${h(co.code)}">${h(co.name)}</option>`).join("")}</select></label>
           <label>Full name<input name="full_name" required maxlength="120" autocomplete="off"></label>
           <label>Mobile <span class="hint">(to send the QR code on WhatsApp)</span><input name="mobile" maxlength="30" inputmode="tel" autocomplete="off" placeholder="05x xxx xxxx"></label>
           <label>Work email <span class="hint">(optional)</span><input name="email" type="email" maxlength="160" autocomplete="off"></label>
@@ -109,7 +112,7 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
   /** Who's coming for this link: names only unless the link has contact details switched on (those views are logged). */
   async function comingFor(l, q) {
     const tok = encodeURIComponent(l.token);
-    const v = await WC.scanBlock(await C.companies(), q, { base: `/s/${tok}/coming`, live: `/s/${tok}/arrived`, contacts: !!l.show_contacts });
+    const v = await WC.scanBlock(await cosFor(l), q, { base: `/s/${tok}/coming`, live: `/s/${tok}/arrived`, contacts: !!l.show_contacts });
     if (l.show_contacts && v.who.length) await audit(pool, "Scanner link: " + l.label, "corp.coming.view", "corp_ride", `${v.co.code}:${v.ride.key}`, null, null, `Viewed who's coming with contact details on a scanner link (${v.who.length})`);
     return v;
   }
@@ -125,7 +128,7 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
     const l = await linkByToken(req.params.token);
     res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
     if (!l || l.scope === "wmf") return res.status(404).json({ arrived: {} });
-    const co = (await C.companies()).find((x) => x.code === req.query.company);
+    const co = (await cosFor(l)).find((x) => x.code === req.query.company);
     const ride = co ? await require("./corpsignup").rideByKey(co, req.query.ride) : null;
     res.json({ arrived: ride ? await WC.arrivals(co, ride) : {} });
   }));
@@ -172,7 +175,7 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
   app.post("/s/:token/corpwalkin", limit("scanwalkin", 60, 60 * 60e3), wrap(async (req, res) => {
     const l = await linkByToken(req.params.token);
     if (!l || l.scope === "wmf") return res.status(403).json({ status: "error", message: "This scanner is for WMF only." });
-    const b = req.body || {}, list = await C.companies(pool), co = list.find((x) => x.code === b.company);
+    const b = req.body || {}, list = await cosFor(l), co = list.find((x) => x.code === b.company);
     const doms = co ? String(co.email_domain || "").toLowerCase().split(/[\s,;]+/).map((d) => d.replace(/^@/, "")).filter(Boolean) : [];
     if (co && b.email && doms.length && !doms.some((d) => R.normEmail(b.email).endsWith("@" + d))) return res.json({ status: "error", message: `Use their ${co.name} work email (${doms.join(", ")}), or leave email empty.` });
     const out = await tx((c) => C.walkIn(c, { ...b, by: "Scanner link: " + l.label, codes: list.map((x) => x.code), method: "Scanner link" }));
@@ -192,7 +195,7 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
     let out;
     if (isCorp) {
       if (l.scope === "wmf") out = { status: "error", message: "This scanner is for WMF only." };
-      else out = await tx(async (c) => C.corpScan(c, { code, session: b.session, by, codes: (await C.companies(c)).map((x) => x.code), method: "Scanner link" }));
+      else out = await tx(async (c) => C.corpScan(c, { code, session: b.session, by, codes: (await cosFor(l)).map((x) => x.code), method: "Scanner link" }));
       if (out.status !== "error") out = { status: out.status, name: out.name, id: out.pid, detail: `${out.company} · session ${out.total}` };
     } else {
       const memberId = wmfIdFromText(code);
@@ -217,18 +220,20 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
   app.get("/admin/scanners", A, wrap(async (req, res) => {
     const rows = (await pool.query("SELECT * FROM scanner_links ORDER BY active DESC, created_at DESC")).rows;
     const fresh = req.session.newScanner; delete req.session.newScanner;
+    const allCos = await C.companies();
     const cards = await Promise.all(rows.map(async (l) => {
       const url = linkUrl(req, l), img = l.active ? await QRCode.toDataURL(url, { margin: 1, width: 240 }) : null;
       const wa = "https://wa.me/?text=" + encodeURIComponent(`Attendance scanner for ${l.label}: ${url}\nOpen it on your phone, choose the ride and tap Start scanning.`);
       return `<section class="card c6" style="display:grid;gap:8px;${l.active ? "" : "opacity:.6"}${fresh === l.id ? ";border-color:var(--accent)" : ""}">
         <div class="card-head"><div><h2>${h(l.label)} ${l.active ? `<span class="badge good">On</span>` : `<span class="badge">Off</span>`}</h2>
-          <p class="lead" style="margin:2px 0 0">${h(SCOPES[l.scope])} · ${l.scans} check-in${l.scans === 1 ? "" : "s"} · last used ${fmtTs(l.last_used)}</p></div>
+          <p class="lead" style="margin:2px 0 0">${h(SCOPES[l.scope])}${l.scope !== "wmf" && l.companies && l.companies.length ? ` (${h(l.companies.join(", "))} only)` : ""} · ${l.scans} check-in${l.scans === 1 ? "" : "s"} · last used ${fmtTs(l.last_used)}</p></div>
           ${img ? `<img src="${img}" alt="QR code to open this scanner" width="96" height="96" style="border-radius:6px;background:#fff;padding:4px">` : ""}</div>
         ${l.active ? `<p class="muted" style="font-size:13px;overflow-wrap:anywhere;margin:0">${h(url)}</p>
           <div class="toolbar" style="margin:0"><button class="btn primary" data-copy="${h(url)}">Copy link</button><a class="btn" href="${h(wa)}" target="_blank" rel="noopener">Send on WhatsApp</a><a class="btn" href="${h(url)}" target="_blank" rel="noopener">Open</a></div>` : ""}
         <form class="inline-form" method="post" action="/admin/scanners/${l.id}">
           <input class="inp" name="label" value="${h(l.label)}" maxlength="60" aria-label="Name">
           <select class="inp" name="scope" aria-label="Programmes">${Object.entries(SCOPES).map(([k, v]) => `<option value="${k}" ${l.scope === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+          ${l.scope === "wmf" ? "" : `<select class="inp" name="company" aria-label="Companies"><option value="">All companies</option>${allCos.map((co) => `<option value="${h(co.code)}" ${l.companies && l.companies.length === 1 && l.companies[0] === co.code ? "selected" : ""}>${h(co.name)} only</option>`).join("")}</select>`}
           <button class="btn tblbtn">Save</button>
           <button class="btn tblbtn ${l.active ? "danger" : ""}" name="active" value="${l.active ? "0" : "1"}">${l.active ? "Switch off" : "Switch on"}</button></form>
         ${l.scope === "wmf" ? "" : `<form method="post" action="/admin/scanners/${l.id}/contacts" class="wc-switch"${l.show_contacts ? "" : ' data-confirm="Show mobile, email and emergency contacts to anyone with this scanner link?"'}><input type="hidden" name="on" value="${l.show_contacts ? "" : "1"}">
@@ -267,9 +272,10 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
     const l = (await pool.query("SELECT * FROM scanner_links WHERE id = $1", [+req.params.id])).rows[0];
     if (!l) return res.redirect("/admin/scanners");
     const upd = { label: R.clean(req.body.label) || l.label, scope: SCOPES[req.body.scope] ? req.body.scope : l.scope, active: req.body.active === undefined ? l.active : req.body.active === "1" };
+    if (req.body.company !== undefined) upd.companies = (await C.companies()).some((x) => x.code === req.body.company) ? [req.body.company] : null; else upd.companies = l.companies;
     // switching a link back on gives it a new address, so an old copy that was passed around stays dead
     const token = !l.active && upd.active ? newToken() : l.token;
-    await pool.query("UPDATE scanner_links SET label = $2, scope = $3, active = $4, token = $5 WHERE id = $1", [l.id, upd.label, upd.scope, upd.active, token]);
+    await pool.query("UPDATE scanner_links SET label = $2, scope = $3, active = $4, token = $5, companies = $6 WHERE id = $1", [l.id, upd.label, upd.scope, upd.active, token, upd.companies]);
     await audit(pool, actor(req), upd.active === l.active ? "scanner.update" : upd.active ? "scanner.on" : "scanner.off", "scanner_link", String(l.id), { label: l.label, scope: l.scope, active: l.active }, upd);
     setFlash(req, "ok", upd.active === l.active ? "Saved." : upd.active ? "Switched on with a new link. Send the new link." : "Switched off. That link no longer works.");
     res.redirect("/admin/scanners");
