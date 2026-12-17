@@ -640,6 +640,7 @@ CREATE TABLE IF NOT EXISTS ride_cancellations (
 ALTER TABLE surveys ADD COLUMN IF NOT EXISTS questions JSONB;
 -- scanner links: show mobile, email and emergency contact in Who's coming (off unless an administrator turns it on)
 ALTER TABLE scanner_links ADD COLUMN IF NOT EXISTS show_contacts BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE scanner_links ADD COLUMN IF NOT EXISTS companies TEXT[]; -- corporate links only: these company codes (NULL = every company)
 ALTER TABLE survey_responses ADD COLUMN IF NOT EXISTS answers JSONB;
 -- photos in newsletters: served from /nl/img/<token> so they show in the sent email
 CREATE TABLE IF NOT EXISTS newsletter_images (

@@ -1672,6 +1672,10 @@ test("cycling development hub", async (t) => {
     assert.match(sc, /Corporate session/); assert.doesNotMatch(sc, /WMF ride today/, "corporate only");
     const sl = (await pool.query("SELECT * FROM scanner_links WHERE token = $1", [scanUrl.slice(3)])).rows[0];
     assert.equal(sl.scope, "corporate"); assert.equal(sl.show_contacts, false);
+    assert.deepEqual(sl.companies, ["NMDC"], "Rona: the shop's scanner is NMDC only");
+    assert.doesNotMatch(sc.replace("Powered by Aurora", ""), /Aurora|L&#39;IMAD|L'IMAD/i, "no other company on it");
+    const other = (await pool.query("SELECT pid FROM corp_participants WHERE company <> 'NMDC' LIMIT 1")).rows[0];
+    if (other) assert.equal((await anon(scanUrl + "/scan", { method: "POST", json: { code: other.pid, session: "ride:AUTO" } })).json().status, "error", "another company's QR is refused");
     const signups = ok200(await admin("/corporate/signups?company=NMDC"), "ride sign-ups").text;
     assert.ok(signups.includes(scanUrl), "staff can copy and send the same scanner link");
     assert.equal(ok200(await anon(shopUrl)).text.match(/href="\/s\//g).length, 1, "made once, not again on every visit");
