@@ -1600,3 +1600,10 @@ a.pn-why { cursor: pointer; }
 .sh-scan { margin: 10px 0 0; display: inline-flex; align-items: center; gap: 6px; }
 .card:has(.sh-scan) .sh-log { display: inline-flex; margin-left: 8px; vertical-align: middle; }
 @media (max-width: 600px) { .sh-scan { width: 100%; justify-content: center; } .card:has(.sh-scan) .sh-log { display: flex; margin-left: 0; } }
+
+/* Who's coming: staff take a last-minute cancel off the list */
+.wc-rmb { color: var(--crit-ink); border-color: transparent; background: transparent; }
+.wc-rmb:hover { background: var(--crit-wash); }
+.wc-late { margin: 10px 0 0; font-size: 12px; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.wc-lx { color: var(--crit-ink); font-size: 10px; }
+.sc-wc > .flash { margin: 0 0 10px; font-size: 13px; }
