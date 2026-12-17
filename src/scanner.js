@@ -105,9 +105,15 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
           <label>Work email <span class="hint">(optional)</span><input name="email" type="email" maxlength="160" autocomplete="off"></label>
           <button class="btn primary big">Register and check in</button></form>
         <div id="corpDone" hidden></div></details></section>` : ""}
+      ${l.require_sign && showC ? `<dialog class="sg-dlg" id="signDlg" data-post="/s/${h(encodeURIComponent(l.token))}/sign"><form method="dialog" class="sg-box"><div class="sg-head"><b id="sgName"></b><span id="sgBike" class="muted"></span></div>
+        <p class="sg-text">${h(await require("./corpsignup").signTextOf())}</p>
+        <canvas id="sgPad" class="sg-pad" width="600" height="220" aria-label="Sign here with your finger"></canvas>
+        <p class="sg-hint">Sign above with your finger</p>
+        <div class="sg-btns"><button type="button" class="btn tblbtn" id="sgClear">Clear</button><button type="button" class="btn tblbtn" id="sgCancel">Skip</button><button type="button" class="btn primary" id="sgSave" disabled>Save signature</button></div>
+        <p class="sg-err" id="sgErr" hidden></p></form></dialog>` : ""}
       <section class="card sc-card"><div class="sc-count"><h2>Checked in on this phone</h2><b id="count">0</b></div><ul class="log" id="log"><li class="muted">Nobody yet.</li></ul></section>
       <p class="sc-foot">Tip: add this page to your home screen. Cycling Development · Powered by Aurora</p>`,
-    { manifest: `/s/${encodeURIComponent(l.token)}/manifest.webmanifest`, scripts: `<script src="/ui.js"></script><script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/corpqr.js"></script><script src="/scanner.js"></script><script src="/scanwc.js"></script>` }));
+    { manifest: `/s/${encodeURIComponent(l.token)}/manifest.webmanifest`, scripts: `<script src="/ui.js"></script><script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/corpqr.js"></script><script src="/scanner.js"></script><script src="/scanwc.js"></script>${l.require_sign && showC ? '<script src="/shopsign.js"></script>' : ""}` }));
   }));
   /** Who's coming for this link: names only unless the link has contact details switched on (those views are logged). */
   async function comingFor(l, q) {
@@ -196,7 +202,11 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
     if (isCorp) {
       if (l.scope === "wmf") out = { status: "error", message: "This scanner is for WMF only." };
       else out = await tx(async (c) => C.corpScan(c, { code, session: b.session, by, codes: (await cosFor(l)).map((x) => x.code), method: "Scanner link" }));
-      if (out.status !== "error") out = { status: out.status, name: out.name, id: out.pid, detail: `${out.company} · session ${out.total}` };
+      if (out.status !== "error") {
+        const pidv = out.pid, signed = l.require_sign ? (await pool.query(`SELECT a.signed_at FROM corp_attendance a JOIN corp_sessions s ON s.id = a.session_id JOIN corp_participants p ON p.id = a.participant_id
+          WHERE p.pid = $1 AND s.session_date = $2 ORDER BY a.signed_at NULLS LAST LIMIT 1`, [pidv, R.todayLocal()])).rows[0] : null;
+        out = { status: out.status, name: out.name, id: pidv, detail: `${out.company} · session ${out.total}`, ...(l.require_sign && signed && !signed.signed_at ? { sign: true } : {}) };
+      }
     } else {
       const memberId = wmfIdFromText(code);
       if (l.scope === "corporate") out = { status: "error", message: memberId ? "This scanner is for corporate staff only." : "This is not a corporate QR code or ID." };
@@ -214,6 +224,19 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
     }
     await pool.query("UPDATE scanner_links SET last_used = now(), scans = scans + $2 WHERE id = $1", [l.id, out.status === "ok" ? 1 : 0]);
     res.json(out);
+  }));
+
+  // the rider signs with a finger right after her scan (links with "signature after each scan" on)
+  app.post("/s/:token/sign", limit("scansign", 600, 60 * 60e3), wrap(async (req, res) => {
+    const l = await linkByToken(req.params.token);
+    if (!l || l.scope === "wmf") return res.status(403).json({ ok: false });
+    const S = require("./corpsignup"), b = req.body || {}, png = String(b.png || "");
+    if (!S.SIGN_PNG.test(png) || png.length > 150000) return res.status(400).json({ ok: false, message: "The signature didn't come through. Try again." });
+    const p = (await pool.query("SELECT id, pid, company FROM corp_participants WHERE pid = $1 AND company = ANY($2)", [C.pidFromScan(b.pid) || "", (await cosFor(l)).map((x) => x.code)])).rows[0];
+    const at = p ? await S.saveSign(p.id, R.todayLocal(), png) : null;
+    if (!at) return res.status(404).json({ ok: false, message: "Scan her QR code first, then sign." });
+    await audit(pool, "Scanner link: " + l.label, "corp.checkin.sign", "corp_participant", p.pid, null, { date: R.todayLocal() });
+    res.json({ ok: true, at });
   }));
 
   // ===================================================== admin: make and manage links
@@ -236,6 +259,9 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
           ${l.scope === "wmf" ? "" : `<select class="inp" name="company" aria-label="Companies"><option value="">All companies</option>${allCos.map((co) => `<option value="${h(co.code)}" ${l.companies && l.companies.length === 1 && l.companies[0] === co.code ? "selected" : ""}>${h(co.name)} only</option>`).join("")}</select>`}
           <button class="btn tblbtn">Save</button>
           <button class="btn tblbtn ${l.active ? "danger" : ""}" name="active" value="${l.active ? "0" : "1"}">${l.active ? "Switch off" : "Switch on"}</button></form>
+        ${l.scope === "wmf" ? "" : `<form method="post" action="/admin/scanners/${l.id}/sign" class="wc-switch"><input type="hidden" name="on" value="${l.require_sign ? "" : "1"}">
+          <span><b>Signature after each scan</b> <span class="badge${l.require_sign ? " good" : ""}">${l.require_sign ? "On" : "Off"}</span><br><span class="hint">On: after a corporate QR scan the rider signs with a finger on the phone.</span></span>
+          <button class="btn tblbtn">${l.require_sign ? "Turn off" : "Turn on"}</button></form>`}
         ${l.scope === "wmf" ? "" : `<form method="post" action="/admin/scanners/${l.id}/contacts" class="wc-switch"${l.show_contacts ? "" : ' data-confirm="Show mobile, email and emergency contacts to anyone with this scanner link?"'}><input type="hidden" name="on" value="${l.show_contacts ? "" : "1"}">
           <span><b>Contact details in Who's coming</b> <span class="badge${l.show_contacts ? " warn" : ""}">${l.show_contacts ? "On" : "Off"}</span><br><span class="hint">Off: names, timings and ticks only. On: tapping a name shows mobile, email and emergency contact.</span></span>
           <button class="btn tblbtn">${l.show_contacts ? "Turn off" : "Turn on"}</button></form>`}</section>`;
@@ -257,6 +283,15 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
     await audit(pool, actor(req), "scanner.create", "scanner_link", String(r.id), null, { label, scope });
     req.session.newScanner = r.id;
     setFlash(req, "ok", `Scanner link made for ${label}. Copy it or send it on WhatsApp.`);
+    res.redirect("/admin/scanners");
+  }));
+  app.post("/admin/scanners/:id/sign", A, wrap(async (req, res) => {
+    const l = (await pool.query("SELECT * FROM scanner_links WHERE id = $1", [+req.params.id])).rows[0];
+    if (!l) return res.redirect("/admin/scanners");
+    const on = req.body.on === "1";
+    await pool.query("UPDATE scanner_links SET require_sign = $2 WHERE id = $1", [l.id, on]);
+    await audit(pool, actor(req), "scanner.sign", "scanner_link", String(l.id), { require_sign: l.require_sign }, { require_sign: on });
+    setFlash(req, "ok", on ? `${l.label}'s scanner now asks for a signature after each scan.` : `${l.label}'s scanner no longer asks for a signature.`);
     res.redirect("/admin/scanners");
   }));
   app.post("/admin/scanners/:id/contacts", A, wrap(async (req, res) => {
