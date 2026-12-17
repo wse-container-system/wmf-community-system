@@ -1683,6 +1683,17 @@ test("cycling development hub", async (t) => {
     assert.doesNotMatch(ok200(await anon(shopUrl)).text, /Scan check-ins/, "switched off: no button, not made again");
     assert.match(ok200(await admin("/corporate/signups?company=NMDC")).text, /Switched off/);
     await pool.query("UPDATE scanner_links SET active = true WHERE id = $1", [sl.id]);
+    // Rona: on the shop's scanner the rider signs right after her scan
+    assert.equal(sl.require_sign, true); assert.match(sc, /id="signDlg"/);
+    if (ride.date === today) {
+      const r1 = (await anon(scanUrl + "/scan", { method: "POST", json: { code: "CORP-" + ppl[1].pid, session: "ride:AUTO" } })).json();
+      assert.equal(r1.status, "ok"); assert.equal(r1.sign, true, "asks for her signature");
+      const s1 = (await anon(scanUrl + "/sign", { method: "POST", json: { pid: ppl[1].pid, png: "data:image/png;base64,iVBORw0KGgo=" } })).json();
+      assert.equal(s1.ok, true); assert.match(s1.at, /^\d\d:\d\d$/);
+      assert.ok((await pool.query("SELECT a.sign_png FROM corp_attendance a WHERE a.participant_id = $1", [ppl[1].id])).rows[0].sign_png, "kept on her check-in");
+      assert.equal((await anon(scanUrl + "/scan", { method: "POST", json: { code: "CORP-" + ppl[1].pid, session: "ride:AUTO" } })).json().sign, undefined, "signed already: not asked again");
+    }
+    assert.equal((await anon(scanUrl + "/sign", { method: "POST", json: { pid: ppl[3].pid, png: "data:image/png;base64,iVBORw0KGgo=" } })).status, ride.date === today ? 200 : 404);
     // the rider signs with her finger when she collects the bike (ride day only)
     const su = (await pool.query("SELECT id, ride_date::text d FROM corp_signups WHERE participant_id = $1", [ppl[0].id])).rows[0];
     const sg = await anon(shopUrl + "/sign", { method: "POST", json: { id: su.id, png: "data:image/png;base64,iVBORw0KGgo=" } });

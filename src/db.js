@@ -382,6 +382,8 @@ CREATE TABLE IF NOT EXISTS corp_attendance (
   UNIQUE (session_id, participant_id)
 );
 CREATE INDEX IF NOT EXISTS corp_attendance_participant ON corp_attendance (participant_id);
+ALTER TABLE corp_attendance ADD COLUMN IF NOT EXISTS sign_png TEXT; -- signed on a scanner link right after the scan
+ALTER TABLE corp_attendance ADD COLUMN IF NOT EXISTS signed_at TIMESTAMPTZ;
 
 -- ----- Cycling Development department (staff admin) -----
 CREATE TABLE IF NOT EXISTS dept_staff (
@@ -640,6 +642,7 @@ CREATE TABLE IF NOT EXISTS ride_cancellations (
 ALTER TABLE surveys ADD COLUMN IF NOT EXISTS questions JSONB;
 -- scanner links: show mobile, email and emergency contact in Who's coming (off unless an administrator turns it on)
 ALTER TABLE scanner_links ADD COLUMN IF NOT EXISTS show_contacts BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE scanner_links ADD COLUMN IF NOT EXISTS require_sign BOOLEAN NOT NULL DEFAULT FALSE; -- after each scan the rider signs with a finger (Wolfi's)
 ALTER TABLE scanner_links ADD COLUMN IF NOT EXISTS companies TEXT[]; -- corporate links only: these company codes (NULL = every company)
 ALTER TABLE survey_responses ADD COLUMN IF NOT EXISTS answers JSONB;
 -- photos in newsletters: served from /nl/img/<token> so they show in the sent email

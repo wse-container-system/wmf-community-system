@@ -60,6 +60,7 @@
     beep(r.status !== "error");
     if (r.status !== "error") remember(r, code);
     if (r.status === "ok" || r.status === "duplicate") document.dispatchEvent(new CustomEvent("cd:scanned", { detail: { id: r.id } }));
+    if (r.sign) document.dispatchEvent(new CustomEvent("cd:sign", { detail: { pid: r.id, name: r.name } })); // Wolfi's: she signs right after the scan
   }
 
   // ---------- sending, with a queue for no signal
@@ -84,7 +85,7 @@
   var scanner = null, last = "", lastAt = 0, busy = false;
   function onScan(text) {
     var now = Date.now();
-    if (busy || (text === last && now - lastAt < 4000)) return; // the same code held in view: ignore repeats
+    if (busy || window.__shopBusy || (text === last && now - lastAt < 4000)) return; // the same code held in view: ignore repeats
     last = text; lastAt = now; busy = true;
     send(text).finally(function () { setTimeout(function () { busy = false; }, 900); });
   }

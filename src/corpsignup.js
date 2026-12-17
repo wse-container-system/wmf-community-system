@@ -85,6 +85,14 @@ async function shopToken() {
   return (await shopOf()).token;
 }
 /** The shop's own attendance scanner: a corporate-only scanner link (names only, managed on Admin → Scanner links), made once and kept on the shop settings. */
+/** Save a rider's finger signature for a ride day: on her check-in (if any) and on her sign-up (if any). Returns HH:MM, or null when there is nothing to sign. */
+async function saveSign(participantId, date, png) {
+  const a = await pool.query(`UPDATE corp_attendance a SET sign_png = $3, signed_at = now() FROM corp_sessions s WHERE s.id = a.session_id AND a.participant_id = $1 AND s.session_date = $2 RETURNING a.id`, [participantId, date, png]);
+  const su = await pool.query("UPDATE corp_signups SET sign_png = $3, signed_at = now(), updated_at = now() WHERE participant_id = $1 AND ride_date = $2 AND status = 'Coming' RETURNING id", [participantId, date, png]);
+  if (!a.rowCount && !su.rowCount) return null;
+  return (await pool.query("SELECT to_char(now() AT TIME ZONE 'Asia/Dubai', 'HH24:MI') t")).rows[0].t;
+}
+const SIGN_PNG = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
 const SHOP_COS = ["NMDC"];
 async function shopScanner(create) {
   const sh = await shopOf();
@@ -94,9 +102,14 @@ async function shopScanner(create) {
     l = (await pool.query("UPDATE scanner_links SET companies = $2 WHERE id = $1 RETURNING *", [l.id, SHOP_COS])).rows[0];
     await pool.query("UPDATE settings SET value = value || $1 WHERE key = 'rentalShop'", [JSON.stringify({ scannerCos: 1 })]);
   }
+  // Rona (2026-12-17): on the shop's scanner every scan asks for the rider's signature; set once (an admin can switch it off)
+  if (l && !sh.scannerSign) {
+    l = (await pool.query("UPDATE scanner_links SET require_sign = TRUE WHERE id = $1 RETURNING *", [l.id])).rows[0];
+    await pool.query("UPDATE settings SET value = value || $1 WHERE key = 'rentalShop'", [JSON.stringify({ scannerSign: 1 })]);
+  }
   if (!l && create) {
-    l = (await pool.query("INSERT INTO scanner_links (token, label, scope, created_by, companies) VALUES ($1,$2,'corporate',$3,$4) RETURNING *", [crypto.randomBytes(12).toString("base64url"), sh.name || "Wolfi's", "Bike rental shop", SHOP_COS])).rows[0];
-    await pool.query("INSERT INTO settings (key, value) VALUES ('rentalShop', $1) ON CONFLICT (key) DO UPDATE SET value = settings.value || $1", [JSON.stringify({ scannerId: l.id, scannerCos: 1 })]);
+    l = (await pool.query("INSERT INTO scanner_links (token, label, scope, created_by, companies, require_sign) VALUES ($1,$2,'corporate',$3,$4,TRUE) RETURNING *", [crypto.randomBytes(12).toString("base64url"), sh.name || "Wolfi's", "Bike rental shop", SHOP_COS])).rows[0];
+    await pool.query("INSERT INTO settings (key, value) VALUES ('rentalShop', $1) ON CONFLICT (key) DO UPDATE SET value = settings.value || $1", [JSON.stringify({ scannerId: l.id, scannerCos: 1, scannerSign: 1 })]);
     await audit(pool, "Cycling Development", "scanner.create", "scanner_link", String(l.id), null, { label: l.label, scope: "corporate", for: "rental shop" });
   }
   return l;
@@ -520,14 +533,15 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
   app.post("/shop/:token/sign", rl, wrap(async (req, res) => {
     const sh = await shopByToken(req.params.token); if (!sh) return res.status(404).json({ ok: false });
     const b = req.body || {}, png = String(b.png || "");
-    if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(png) || png.length > 150000) return res.status(400).json({ ok: false, message: "The signature didn't come through. Try again." });
-    const r = (await pool.query("UPDATE corp_signups SET sign_png = $2, signed_at = now(), updated_at = now() WHERE id = $1 AND rent AND status = 'Coming' AND ride_date <= $3 RETURNING id, company, ride_key, to_char(signed_at AT TIME ZONE 'Asia/Dubai', 'HH24:MI') AS at", [+b.id || 0, png, R.todayLocal()])).rows[0];
+    if (!SIGN_PNG.test(png) || png.length > 150000) return res.status(400).json({ ok: false, message: "The signature didn't come through. Try again." });
+    const r = (await pool.query("SELECT id, company, ride_key, participant_id, ride_date::text AS d FROM corp_signups WHERE id = $1 AND rent AND status = 'Coming' AND ride_date <= $2", [+b.id || 0, R.todayLocal()])).rows[0];
+    if (r) r.at = await saveSign(r.participant_id, r.d, png);
     if (!r) return res.status(404).json({ ok: false, message: "This booking can't be signed (not today's ride, or no rental bike)." });
     await audit(pool, `Bike shop (${sh.name || "shop"})`, "corp.rental.sign", "corp_signup", String(r.id), null, { ride: r.ride_key });
     res.json({ ok: true, at: r.at });
   }));
   app.post("/corporate/signups/shop", S, wrap(async (req, res) => {
-    const b = req.body || {}, old = await shopOf(), v = { token: old.token, scannerId: old.scannerId, scannerCos: old.scannerCos, signText: R.clean(b.signText).slice(0, 400) || old.signText || "", name: R.clean(b.name).slice(0, 60) || "Wolfi's", phone: R.normPhone(b.phone) || "", link: /^https:\/\/\S+$/i.test(R.clean(b.link)) ? R.clean(b.link).slice(0, 400) : "" };
+    const b = req.body || {}, old = await shopOf(), v = { token: old.token, scannerId: old.scannerId, scannerCos: old.scannerCos, scannerSign: old.scannerSign, signText: R.clean(b.signText).slice(0, 400) || old.signText || "", name: R.clean(b.name).slice(0, 60) || "Wolfi's", phone: R.normPhone(b.phone) || "", link: /^https:\/\/\S+$/i.test(R.clean(b.link)) ? R.clean(b.link).slice(0, 400) : "" };
     if (R.clean(b.link) && !v.link) { setFlash(req, "err", "The booking link must start with https://"); return res.redirect("/corporate/signups?company=" + encodeURIComponent(R.clean(b.company))); }
     await pool.query("INSERT INTO settings (key, value) VALUES ('rentalShop', $1) ON CONFLICT (key) DO UPDATE SET value = $1", [JSON.stringify(v)]);
     await audit(pool, actor(req), "corp.rentalShop", "settings", "rentalShop", null, v);
@@ -653,3 +667,6 @@ module.exports.ridesFor = ridesFor;
 module.exports.signups = signups;
 module.exports.counts = counts;
 module.exports.rideByKey = rideByKey;
+module.exports.saveSign = saveSign;
+module.exports.signTextOf = async () => signText(await shopOf());
+module.exports.SIGN_PNG = SIGN_PNG;

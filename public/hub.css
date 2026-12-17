@@ -1620,3 +1620,4 @@ a.pn-why { cursor: pointer; }
 .sg-btns { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; } .sg-btns .primary { font-size: 13px; }
 .sg-err { margin: 0; font-size: 12px; color: var(--crit-ink, #b42318); }
 .sg-img { height: 34px; width: auto; background: #fff; border-radius: 4px; border: 1px solid var(--line, #e5e0db); }
+.scan-result .sg-done { display: block; font-size: 12px; font-weight: 600; margin-top: 2px; }
