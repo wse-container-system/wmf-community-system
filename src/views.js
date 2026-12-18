@@ -13,12 +13,12 @@ const SECTIONS = [
     ["/report/management", "Management", ["admin", "coordinator", "viewer"]], ["/report", "Performance report", ["admin", "coordinator", "viewer"]],
     ["/corporate/management", "Corporate report", ["admin", "coordinator", "viewer"]]] },
   // WMF: the same clickable tabs as Corporate. Related pages sit together; a grouped tab opens a second row of tabs.
-  { key: "wmf", label: "WMF", home: "/wmf", roles: ALL, scoped: false, match: /^\/(wmf|ride-it-forward|overview|scan|members|activities|activations|partners|rides|newsletter|calendar|dashboard|surveys|social|dubai)(\/|$)/, links: [
+  { key: "wmf", label: "WMF", home: "/wmf", roles: ALL, scoped: false, match: /^\/(wmf|ride-it-forward|mystery-box|overview|scan|members|activities|activations|partners|rides|newsletter|calendar|dashboard|surveys|social|dubai)(\/|$)/, links: [
     ["/wmf", "Home", STAFF],
     ["/overview", "Overview", ALL, [["/overview", "Overview", ALL], ["/dashboard", "Full dashboard", ALL]]],
     ["/wmf/rides", "Rides", ["admin", "coordinator", "viewer"], [["/wmf/rides", "Performance", ["admin", "coordinator", "viewer"]], ["/rides", "Attendance per ride", STAFF], ["/scan", "Scan QR", STAFF], ["/dubai", "Dubai rides", STAFF]]],
     ["/members", "Members", STAFF],
-    ["/activities", "Events", ["admin", "coordinator", "viewer"], [["/activities", "Events & sign-ups", STAFF], ["/activations", "Activations", ["admin", "coordinator", "viewer"]], ["/partners", "Partners", ["admin", "coordinator", "viewer"]], ["/ride-it-forward/manage", "Ride It Forward", STAFF]]],
+    ["/activities", "Events", ["admin", "coordinator", "viewer"], [["/activities", "Events & sign-ups", STAFF], ["/activations", "Activations", ["admin", "coordinator", "viewer"]], ["/partners", "Partners", ["admin", "coordinator", "viewer"]], ["/ride-it-forward/manage", "Ride It Forward", STAFF], ["/mystery-box/manage", "Mystery box", STAFF]]],
     ["/calendar", "Calendar", ALL, [["/calendar", "Calendar", ALL], ["/calendar/manage", "Share", STAFF], ["/calendar/races", "Race watch", STAFF]]],
     ["/social", "Growth", STAFF, [["/social", "Social growth", STAFF], ["/surveys", "Surveys", STAFF], ["/newsletter", "Newsletter", STAFF]]],
     ["/report", "Reports", ["admin", "coordinator", "viewer"]]] },
