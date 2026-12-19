@@ -658,6 +658,18 @@ CREATE TABLE IF NOT EXISTS activation_finance (
   budget NUMERIC(12,2), costs JSONB NOT NULL DEFAULT '[]'::jsonb, income JSONB NOT NULL DEFAULT '[]'::jsonb, notes TEXT,
   updated_by TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- mystery box guessing game (src/mysterybox.js): riders guess before the ride, staff reveal and pick the winner after it
+CREATE TABLE IF NOT EXISTS mystery_boxes (
+  id SERIAL PRIMARY KEY, title TEXT NOT NULL, box_date DATE, open BOOLEAN NOT NULL DEFAULT TRUE, answer TEXT, revealed_at TIMESTAMPTZ,
+  created_by TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS mystery_guesses (
+  id SERIAL PRIMARY KEY, box_id INTEGER NOT NULL REFERENCES mystery_boxes(id) ON DELETE CASCADE, name TEXT NOT NULL, mobile TEXT NOT NULL,
+  mobile_key TEXT NOT NULL, guess TEXT NOT NULL, winner BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ, UNIQUE (box_id, mobile_key)
+);
+-- the first box (ride on Sat 19 Dec 2026), so the guessing page works as soon as this is live
+INSERT INTO mystery_boxes (title, box_date, created_by) SELECT 'Mystery box', '2026-12-19', 'system' WHERE NOT EXISTS (SELECT 1 FROM mystery_boxes);
 -- special-day design on a calendar entry (festive, christmas, halloween, celebration); blank = the usual look
 ALTER TABLE calendar_items ADD COLUMN IF NOT EXISTS theme TEXT;
 -- once: give the festive, Christmas and Halloween entries their design and put Christmas Day on the calendar (staff can change either afterwards)

@@ -1621,3 +1621,27 @@ a.pn-why { cursor: pointer; }
 .sg-err { margin: 0; font-size: 12px; color: var(--crit-ink, #b42318); }
 .sg-img { height: 34px; width: auto; background: #fff; border-radius: 4px; border: 1px solid var(--line, #e5e0db); }
 .scan-result .sg-done { display: block; font-size: 12px; font-weight: 600; margin-top: 2px; }
+
+/* Mystery box guessing game */
+.mb-box { font-size: 56px; line-height: 1; animation: mb-wiggle 2.4s ease-in-out infinite; }
+@keyframes mb-wiggle { 0%, 70%, 100% { transform: rotate(0); } 76% { transform: rotate(-9deg); } 82% { transform: rotate(8deg); } 88% { transform: rotate(-5deg); } 94% { transform: rotate(3deg); } }
+@media (prefers-reduced-motion: reduce) { .mb-box { animation: none; } }
+.mb-big { font-size: 22px; font-weight: 700; margin: 0 0 6px; }
+.mb-label { margin: 0 0 4px; font-size: 12px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--accent, #4a4fb5); }
+.mb-answer { text-align: center; }
+.mb-answer .mb-big { font-size: clamp(24px, 7vw, 34px); margin-bottom: 14px; }
+.mb-winners { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 19px; font-weight: 600; }
+.mb-mine { margin: 14px 0 0; color: var(--ink-2); }
+.mb-done { border-color: var(--good-ink, #2e7d4f); background: var(--good-wash, #eaf6ef); }
+.mb-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: flex-start; }
+.mb-pick { display: flex; gap: 6px; }
+.mb-qr { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+.mb-qr img { border-radius: 10px; border: 1px solid var(--line); }
+.mb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.mb-row { display: grid; grid-template-columns: minmax(140px, 1fr) 2fr auto; gap: 4px 12px; align-items: center; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.mb-row.win { border-color: var(--good-ink, #2e7d4f); background: var(--good-wash, #eaf6ef); }
+.mb-who { display: grid; font-size: 14px; } .mb-who a { font-size: 13px; }
+.mb-guess { font-size: 14px; }
+.mb-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.mb-ts { grid-column: 1 / -1; font-size: 12px; }
+@media (max-width: 640px) { .mb-row { grid-template-columns: 1fr; } .mb-acts { justify-content: flex-start; } }

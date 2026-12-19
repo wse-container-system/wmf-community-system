@@ -683,6 +683,38 @@ test("cycling development hub", async (t) => {
     assert.match(lcsv.text, /Approved/);
   });
 
+  await t.test("mystery box: riders guess with name and mobile, staff reveal, winners get a WhatsApp link", async () => {
+    const MB = require("../src/mysterybox");
+    assert.ok(MB.matches("A bike helmet!", "Bike helmet")); assert.ok(MB.matches("helmets", "Kask helmet")); assert.equal(MB.matches("Socks", "Kask helmet"), false); assert.ok(MB.matches("Kask helmet", "helmet"));
+    const p1 = client(), p2 = client();
+    assert.match(ok200(await p1("/mystery-box"), "guess page").text, /What's in the mystery box/);
+    assert.match((await p1("/mystery-box", { method: "POST", form: { name: "Amal", mobile: "", guess: "Helmet" } })).location, /err=mobile/);
+    assert.equal((await p1("/mystery-box", { method: "POST", form: { name: "Amal Saeed", mobile: "050 111 2233", guess: "Water bottle" } })).location, "/mystery-box?done=1");
+    assert.match((await p1("/mystery-box?done=1")).text, /Your guess is in[\s\S]*Water bottle/);
+    await p1("/mystery-box", { method: "POST", form: { name: "Amal Saeed", mobile: "+971501112233", guess: "Bike helmet" } }); // same mobile: changes the guess
+    await p2("/mystery-box", { method: "POST", form: { name: "Bea Cruz", mobile: "0502223344", guess: "Socks" } });
+    const box = (await pool.query("SELECT id FROM mystery_boxes ORDER BY id DESC LIMIT 1")).rows[0].id;
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM mystery_guesses WHERE box_id = $1", [box])).rows[0].n, 2);
+    let man = ok200(await admin("/mystery-box/manage"), "manage").text;
+    assert.match(man, /Amal Saeed[\s\S]*Bike helmet/); assert.match(man, /0502223344/); assert.match(man, /data:image\/png/);
+    assert.equal((await p1("/mystery-box/manage")).status, 302); // staff only
+    await admin(`/mystery-box/${box}/reveal`, { method: "POST", form: { answer: "A helmet" } });
+    man = (await admin("/mystery-box/manage")).text;
+    assert.match(man, /wa\.me\/971501112233\?text=/);
+    assert.doesNotMatch(man, /wa\.me\/971502223344/);
+    const rev = (await p1("/mystery-box")).text;
+    assert.match(rev, /A helmet/); assert.match(rev, /Amal Saeed/); assert.match(rev, /That's you/); assert.doesNotMatch(rev, /0501112233/);
+    assert.match((await p2("/mystery-box")).text, /Your guess: <b>Socks/);
+    assert.equal((await p2("/mystery-box", { method: "POST", form: { name: "Late", mobile: "0503334455", guess: "Gloves" } })).location, "/mystery-box"); // closed
+    const bea = (await pool.query("SELECT id FROM mystery_guesses WHERE name = 'Bea Cruz'")).rows[0].id;
+    await admin(`/mystery-box/${box}/guess/${bea}/winner`, { method: "POST", form: { on: "1" } });
+    assert.match((await p2("/mystery-box")).text, /Bea Cruz/);
+    await admin(`/mystery-box/${box}/guess/${bea}/remove`, { method: "POST", form: {} });
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM mystery_guesses WHERE box_id = $1", [box])).rows[0].n, 1);
+    await admin("/mystery-box/new", { method: "POST", form: { title: "Next box", d: today } });
+    assert.match((await p1("/mystery-box")).text, /Send my guess/); // a new box starts empty
+  });
+
   await t.test("WMF Ride It Forward: landing page, donations, applications with sizes, selection, CSV", async () => {
     const pub = client(), id = "ACT-RIDE-IT-FORWARD-FESTIVE";
     // the festive round runs on 19 December 2026: keep it open whatever day the tests run
