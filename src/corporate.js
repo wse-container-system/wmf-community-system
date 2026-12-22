@@ -7,7 +7,6 @@ const QRCode = require("qrcode");
 const { pool, tx, audit } = require("./db");
 const R = require("./rules");
 const C = require("./corpdata");
-const SD = require("./scanned");
 const { h, fmtDate, monLabel, nf, tile, table, raw, STAFF, ALL, detailTiles, mini } = require("./views");
 const { columns, hbars } = require("./charts");
 const D = require("./corpdash");
@@ -986,9 +985,10 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
           <label>Mobile <span class="hint">(to send the QR code on WhatsApp)</span><input name="mobile" maxlength="30" inputmode="tel" autocomplete="off" placeholder="05x xxx xxxx"></label>
           <label>Work email <span class="hint">(optional)</span><input name="email" type="email" maxlength="160" autocomplete="off"></label>
           <button class="btn primary big">Register and check in</button></form>
-        <div id="newDone" hidden></div></details></section>` : ""}`.replace('<section class="card narrow"><h2>Forgot their QR code?</h2>',
-      `<section class="card narrow sc-card sc-wc" id="wcBox" data-src="/corporate/scan/coming">${coming.html}</section>${SD.box("/api/corp/scanned", { mode: "corp", cls: "narrow" })}<section class="card narrow"><h2>Forgot their QR code?</h2>`),
-    { active: "/corporate/scan", scripts: options.length ? `<script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/corpqr.js"></script><script src="/corp-scan.js"></script><script src="/scanwc.js"></script><script src="/scanned.js"></script><script src="/saddle.js"></script>` : "" }));
+        <div id="newDone" hidden></div></details></section>
+      <section class="card narrow"><h2>This session</h2><ul class="log" id="log"><li class="muted">No scans yet on this device.</li></ul></section>` : ""}`.replace('<section class="card narrow"><h2>Forgot their QR code?</h2>',
+      `<section class="card narrow sc-card sc-wc" id="wcBox" data-src="/corporate/scan/coming">${coming.html}</section><section class="card narrow"><h2>Forgot their QR code?</h2>`),
+    { active: "/corporate/scan", scripts: options.length ? `<script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/corpqr.js"></script><script src="/corp-scan.js"></script><script src="/scanwc.js"></script><script src="/saddle.js"></script>` : "" }));
   }));
   // Who's coming inside the staff scanner (signed-in staff: contact details on tap)
   const scanComing = async (req) => {
@@ -1010,8 +1010,6 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     if (out.status === "error") return res.json(out);
     res.json({ status: out.status, name: out.name, pid: out.pid, total: out.total, created: out.created, ...(await sendKit(req, out.participant, co)) });
   }));
-  // who is already checked in to the chosen session: the ticked list on the scanner
-  app.get("/api/corp/scanned", S, wrap(async (req, res) => res.set("Cache-Control", "no-store").json({ list: await SD.corporate(req.query.session, await C.companiesFor(user(req))) })));
   app.post("/api/corp/scan", S, wrap(async (req, res) => {
     const { code, session } = req.body || {};
     const codes = (await C.companiesFor(user(req))).map((x) => x.code);

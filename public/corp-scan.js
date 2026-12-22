@@ -12,9 +12,15 @@
     var el = $("#result"); el.hidden = false;
     el.className = "scan-result " + (r.status === "ok" ? "ok" : r.status === "duplicate" ? "dup" : "err");
     el.innerHTML = r.status === "ok" ? "<b>✓ " + esc(r.name) + "</b><span>" + esc(r.pid) + " · session " + esc(r.total) + "</span>"
-      : r.status === "duplicate" ? "<b>✓ Already scanned</b><span>" + esc(r.name) + (r.at ? " · at " + esc(r.at) : "") + "</span>" : "<b>Not checked in</b><span>" + esc(r.message || "Try again.") + "</span>";
+      : r.status === "duplicate" ? "<b>Already checked in</b><span>" + esc(r.name) + "</span>" : "<b>Not checked in</b><span>" + esc(r.message || "Try again.") + "</span>";
     beep(r.status !== "error");
-    if (r.status === "ok" || r.status === "duplicate") document.dispatchEvent(new CustomEvent("cd:scanned", { detail: { id: r.pid, name: r.name, at: r.at, status: r.status } }));
+    if (r.status === "ok" || r.status === "duplicate") document.dispatchEvent(new CustomEvent("cd:scanned", { detail: { id: r.pid } }));
+    if (r.status !== "error") {
+      var log = $("#log"); if (log.querySelector(".muted")) log.innerHTML = "";
+      var li = document.createElement("li");
+      li.innerHTML = "<span>" + esc(r.name) + ' <span class="muted">' + esc(r.pid) + '</span></span><span class="badge ' + (r.status === "ok" ? "good" : "") + '">' + (r.status === "ok" ? "Checked in" : "Already in") + "</span>";
+      log.prepend(li);
+    }
   }
   function onScan(text) {
     var now = Date.now();

@@ -136,9 +136,9 @@ async function markAttendance(c, session, participant, method, by) {
   if (session.status === "Cancelled") return { status: "error", message: "This session was cancelled." };
   // no name twice on a session (Rona, 15 Dec 2026): a second record with the same full name counts as already here
   if (fullKey(participant.name_key)) {
-    const twin = (await c.query(`SELECT to_char(a.at, 'HH24:MI') AS t FROM corp_attendance a JOIN corp_participants p ON p.id = a.participant_id
-      WHERE a.session_id = $1 AND p.name_key = $2 AND p.company = $3 AND p.id <> $4 LIMIT 1`, [session.id, participant.name_key, participant.company, participant.id])).rows[0];
-    if (twin) return { status: "duplicate", at: twin.t, total: Number((await c.query("SELECT count(*) n FROM corp_attendance WHERE participant_id = $1", [participant.id])).rows[0].n) };
+    const twin = (await c.query(`SELECT 1 FROM corp_attendance a JOIN corp_participants p ON p.id = a.participant_id
+      WHERE a.session_id = $1 AND p.name_key = $2 AND p.company = $3 AND p.id <> $4 LIMIT 1`, [session.id, participant.name_key, participant.company, participant.id])).rowCount;
+    if (twin) return { status: "duplicate", total: Number((await c.query("SELECT count(*) n FROM corp_attendance WHERE participant_id = $1", [participant.id])).rows[0].n) };
   }
   const r = await c.query(`INSERT INTO corp_attendance (session_id, participant_id, method, at, created_by) VALUES ($1,$2,$3,$4,$5)
     ON CONFLICT (session_id, participant_id) DO NOTHING RETURNING id`, [session.id, participant.id, method, R.nowLocal(), by]);
@@ -147,8 +147,7 @@ async function markAttendance(c, session, participant, method, by) {
   // coming to a session puts the person on that session's season list (seasons never copy people across on their own)
   if (r.rowCount) { const se = await seasonOn(c, session.company, String(session.session_date).slice(0, 10)); if (se) await enrol(c, se.id, participant.id, "Came to a session"); }
   const n = Number((await c.query("SELECT count(*) n FROM corp_attendance a JOIN corp_sessions s ON s.id = a.session_id WHERE a.participant_id = $1", [participant.id])).rows[0].n);
-  const at = (await c.query("SELECT to_char(at, 'HH24:MI') AS t FROM corp_attendance WHERE session_id = $1 AND participant_id = $2", [session.id, participant.id])).rows[0].t;
-  return { status: r.rowCount ? "ok" : "duplicate", at, total: n };
+  return { status: r.rowCount ? "ok" : "duplicate", total: n };
 }
 // ---------------------------------------------------------------- schedules
 /**
@@ -281,18 +280,6 @@ async function resolveSession(c, value, { by, company } = {}) {
   m = /^ride:([A-Z]+)$/.exec(v);
   if (m) return ensureSession(c, { company: m[1], date: today, kind: RIDE, status: "Held", by });
   return (await c.query("SELECT * FROM corp_sessions WHERE id = $1", [+v || 0])).rows[0] || null;
-}
-/** The session of this company that a scan with this value goes into, if it has been opened already (nothing is created). */
-async function openSessionId(c, value, co) {
-  const v = String(value || ""), ss = (await todaysSessions(c, co)).filter((s) => !s.virtual);
-  let s, m;
-  if (v === "ride:AUTO") { const all = await todaysSessions(c, co); s = all.find((x) => x.kind === RIDE) || all[0]; }
-  else if (v === "ride:" + co.code) s = ss.find((x) => x.kind === RIDE);
-  else if ((m = /^sched:(\d+)$/.exec(v))) {
-    const sc = (await c.query("SELECT * FROM corp_schedules WHERE id = $1 AND company = $2", [+m[1], co.code])).rows[0];
-    s = sc && ss.find((x) => x.kind === sc.kind && (x.title || "") === (sc.title || ""));
-  } else s = ss.find((x) => String(x.id) === v);
-  return s && !s.virtual ? s.id : null;
 }
 const sessionName = (s, co) => s.title || (s.kind === RIDE ? `${co ? co.name + " " : ""}weekly ride` : s.kind);
 
@@ -506,5 +493,5 @@ function periodFromQuery(q, today = R.todayLocal()) {
 
 module.exports = {
   noExperience, noExpTag, DEFAULT_COMPANIES, KINDS, RIDE, COMMUNITIES, ACTIVE_WINDOW, ACTIVE_MIN, token, nameKey, weekdayShort, isRideDay, pidQr, pidFromScan,
-  seedCompanies, companies, companiesFor, corpScan, WEEKDAYS_LONG, WEEKS, occursOn, scheduleText, schedName, schedules, seedSchedules, seedLimadTuesday, parseSlots, slotLabel, seedNmdcSlots, seedNmdcMeet, NMDC_MEET, dedupeRides, fullKey, occurrences, sessionValue, resolveSession, openSessionId, createParticipant, findParticipant, heightCm, needsHeight, saveHeight, heightField, HEIGHT_MIN, HEIGHT_MAX, walkIn, seasons, currentSeason, seasonOn, openSeason, defaultSeason, enrol, seedSeasons, seedLimadSeasons, backfillSeasonAttendees, LIMAD_NEW, cqSig, cqPath, ensureSession, markAttendance, todaysSessions, sessionName, stats, periodFromQuery,
+  seedCompanies, companies, companiesFor, corpScan, WEEKDAYS_LONG, WEEKS, occursOn, scheduleText, schedName, schedules, seedSchedules, seedLimadTuesday, parseSlots, slotLabel, seedNmdcSlots, seedNmdcMeet, NMDC_MEET, dedupeRides, fullKey, occurrences, sessionValue, resolveSession, createParticipant, findParticipant, heightCm, needsHeight, saveHeight, heightField, HEIGHT_MIN, HEIGHT_MAX, walkIn, seasons, currentSeason, seasonOn, openSeason, defaultSeason, enrol, seedSeasons, seedLimadSeasons, backfillSeasonAttendees, LIMAD_NEW, cqSig, cqPath, ensureSession, markAttendance, todaysSessions, sessionName, stats, periodFromQuery,
 };

@@ -6,7 +6,7 @@
   var card = document.querySelector("[data-token]");
   if (!card) return;
   var token = card.getAttribute("data-token");
-  var QKEY = "cd.scanQueue." + token, MKEY = "cd.scanMode";
+  var QKEY = "cd.scanQueue." + token, MKEY = "cd.scanMode", LKEY = "cd.scanLog." + token;
   var today = new Date().toISOString().slice(0, 10);
   var store = {
     get: function (k, d) { try { var v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; } catch (e) { return d; } },
@@ -32,20 +32,34 @@
   });
   var ctx = function () { return { activityId: $("#wmfRide") ? $("#wmfRide").value : "", session: $("#corpSession") ? $("#corpSession").value : "" }; };
 
-  // ---------- feedback (public/scanned.js keeps the Already scanned list)
+  // ---------- feedback and today's list
   function beep(ok) {
     try { var a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = ok ? 880 : 220; o.connect(g); g.connect(a.destination); g.gain.value = 0.15; o.start(); o.stop(a.currentTime + (ok ? 0.12 : 0.35)); } catch (e) { /* no audio */ }
     if (navigator.vibrate) navigator.vibrate(ok ? 80 : [60, 60, 60]);
+  }
+  var log = store.get(LKEY, { day: today, items: [] });
+  if (log.day !== today) log = { day: today, items: [] };
+  function drawLog() {
+    var ul = $("#log");
+    $("#count").textContent = log.items.filter(function (x) { return x.s === "ok"; }).length;
+    ul.innerHTML = log.items.length ? log.items.slice(0, 60).map(function (x) {
+      return "<li><span>" + esc(x.n) + ' <span class="muted">' + esc(x.i) + '</span></span><span class="badge ' + (x.s === "ok" ? "good" : x.s === "queued" ? "warn" : "") + '">' + (x.s === "ok" ? "In" : x.s === "queued" ? "Saved, not sent" : "Already in") + " · " + esc(x.t) + "</span></li>";
+    }).join("") : '<li class="muted">Nobody yet.</li>';
+  }
+  function remember(r, code) {
+    log.items.unshift({ n: r.name || code, i: r.id || "", s: r.status, t: new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) });
+    store.set(LKEY, log); drawLog();
   }
   function show(r, code) {
     var el = $("#result"); el.hidden = false;
     el.className = "scan-result " + (r.status === "ok" ? "ok" : r.status === "error" ? "err" : "dup");
     el.innerHTML = r.status === "ok" ? "<b>✓ " + esc(r.name) + "</b><span>" + esc(r.id) + " · " + esc(r.detail || "") + "</span>"
-      : r.status === "duplicate" ? "<b>✓ Already scanned</b><span>" + esc(r.name) + (r.at ? " · at " + esc(r.at) : "") + "</span>"
+      : r.status === "duplicate" ? "<b>Already checked in</b><span>" + esc(r.name) + "</span>"
       : r.status === "queued" ? "<b>Saved on this phone</b><span>" + esc(code) + ": no signal. It will be sent automatically.</span>"
       : "<b>Not checked in</b><span>" + esc(r.message || "Try again.") + "</span>";
     beep(r.status !== "error");
-    if (r.status !== "error") document.dispatchEvent(new CustomEvent("cd:scanned", { detail: { id: r.id, name: r.name, at: r.at, status: r.status } }));
+    if (r.status !== "error") remember(r, code);
+    if (r.status === "ok" || r.status === "duplicate") document.dispatchEvent(new CustomEvent("cd:scanned", { detail: { id: r.id } }));
     if (r.sign) document.dispatchEvent(new CustomEvent("cd:sign", { detail: { pid: r.id, name: r.name } })); // Wolfi's: she signs right after the scan
   }
 
@@ -62,10 +76,10 @@
   function flush() {
     var q = store.get(QKEY, []); if (!q.length) return;
     var left = [];
-    q.reduce(function (p, item) { return p.then(function () { return post(item).then(function () {}, function () { left.push(item); }); }); }, Promise.resolve())
-      .then(function () { store.set(QKEY, left); showQ(); document.dispatchEvent(new CustomEvent("cd:ride")); });
+    q.reduce(function (p, item) { return p.then(function () { return post(item).then(function (r) { if (r.status === "ok") remember(r, item.code); }, function () { left.push(item); }); }); }, Promise.resolve())
+      .then(function () { store.set(QKEY, left); showQ(); });
   }
-  window.addEventListener("online", flush); setInterval(flush, 20000); showQ(); flush();
+  window.addEventListener("online", flush); setInterval(flush, 20000); showQ(); flush(); drawLog();
 
   // ---------- camera
   var scanner = null, last = "", lastAt = 0, busy = false;
@@ -97,10 +111,10 @@
   var looksLikeId = function (v) { return /^\s*(?:wmf[\s-]*)?\d{1,6}\s*$/i.test(v) || /^\s*(corp-)?[a-z]{2,12}[\s-]?\d{1,5}\s*$/i.test(v) || /^\s*WMF-\d{6}\s*$/i.test(v); };
   var hits = $("#hits"), timer = null;
   function find(q) {
-    return fetch("/s/" + encodeURIComponent(token) + "/find", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: q, activityId: ctx().activityId }) })
+    return fetch("/s/" + encodeURIComponent(token) + "/find", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: q }) })
       .then(function (r) { return r.ok ? r.json() : []; }, function () { return []; })
       .then(function (list) {
-        hits.innerHTML = list.length ? list.map(function (m) { return '<li><span><b>' + esc(m.name) + '</b> <span class="muted">' + esc(m.id) + (m.hint ? " · " + esc(m.hint) : "") + '</span></span>' + (m.scanned ? '<span class="sd-in">Scanned ' + esc(m.at) + '<i class="sd-tick"></i></span>' : '<button class="btn tblbtn primary" data-id="' + esc(m.id) + '">Check in</button>') + "</li>"; }).join("")
+        hits.innerHTML = list.length ? list.map(function (m) { return '<li><span><b>' + esc(m.name) + '</b> <span class="muted">' + esc(m.id) + (m.hint ? " · " + esc(m.hint) : "") + '</span></span><button class="btn tblbtn primary" data-id="' + esc(m.id) + '">Check in</button></li>'; }).join("")
           : '<li class="muted">No match. Register them below as a new rider.</li>';
       });
   }
