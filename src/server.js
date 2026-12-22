@@ -295,7 +295,7 @@ app.get("/scan", need(...STAFF), wrap(async (req, res) => {
     </section>
     <p class="muted narrow" style="font-size:13px;margin:0">After the ride: <a href="/rides">check the attendance list</a> for usual riders who weren't scanned.</p>
     <section class="card narrow"><h2>This session</h2><ul class="log" id="log"><li class="muted">No check-ins yet on this device.</li></ul></section>`,
-  { active: "/scan", scripts: `<script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/scan.js"></script>` }));
+  { active: "/scan", scripts: `<script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/scancheck.js"></script><script src="/scan.js"></script>` }));
 }));
 
 /** Check one member in to a ride. Shared by camera scans, name search and walk-ins. */

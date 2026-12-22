@@ -113,7 +113,7 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
         <p class="sg-err" id="sgErr" hidden></p></form></dialog>` : ""}
       <section class="card sc-card"><div class="sc-count"><h2>Checked in on this phone</h2><b id="count">0</b></div><ul class="log" id="log"><li class="muted">Nobody yet.</li></ul></section>
       <p class="sc-foot">Tip: add this page to your home screen. Cycling Development · Powered by Aurora</p>`,
-    { manifest: `/s/${encodeURIComponent(l.token)}/manifest.webmanifest`, scripts: `<script src="/ui.js"></script><script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/corpqr.js"></script><script src="/scanner.js"></script><script src="/scanwc.js"></script>${l.require_sign && showC ? '<script src="/shopsign.js"></script>' : ""}` }));
+    { manifest: `/s/${encodeURIComponent(l.token)}/manifest.webmanifest`, scripts: `<script src="/ui.js"></script><script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/corpqr.js"></script><script src="/scancheck.js"></script><script src="/scanner.js"></script><script src="/scanwc.js"></script>${l.require_sign && showC ? '<script src="/shopsign.js"></script>' : ""}` }));
   }));
   /** Who's coming for this link: names only unless the link has contact details switched on (those views are logged). */
   async function comingFor(l, q) {

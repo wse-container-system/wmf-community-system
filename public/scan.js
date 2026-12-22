@@ -24,7 +24,7 @@
     else if (r.status === "queued") el.innerHTML = `<b>Saved on this phone</b><span>${esc(r.code)}: no connection. It will be sent automatically.</span>`;
     else el.innerHTML = `<b>Not checked in</b><span>${esc(r.message || "Try again.")}</span>`;
     beep(r.status === "ok" || r.status === "duplicate" || r.status === "queued");
-    if (r.status === "ok" || r.status === "duplicate") addLog(r);
+    if (r.status === "ok" || r.status === "duplicate") { addLog(r); document.dispatchEvent(new CustomEvent("cd:scanned", { detail: { id: r.memberId, name: r.name || r.memberId, status: r.status } })); }
   }
   function addLog(r) {
     const log = $("#log"); if (log.querySelector(".muted")) log.innerHTML = "";

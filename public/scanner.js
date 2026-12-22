@@ -59,8 +59,11 @@
       : "<b>Not checked in</b><span>" + esc(r.message || "Try again.") + "</span>";
     beep(r.status !== "error");
     if (r.status !== "error") remember(r, code);
-    if (r.status === "ok" || r.status === "duplicate") document.dispatchEvent(new CustomEvent("cd:scanned", { detail: { id: r.id } }));
-    if (r.sign) document.dispatchEvent(new CustomEvent("cd:sign", { detail: { pid: r.id, name: r.name } })); // Wolfi's: she signs right after the scan
+    if (r.status === "ok" || r.status === "duplicate") document.dispatchEvent(new CustomEvent("cd:scanned", { detail: { id: r.id, name: r.name, status: r.status } }));
+    if (r.sign) { // Wolfi's: she signs right after the scan, once the check on the camera has been seen
+      var live = !!document.querySelector("#reader video"); if (live) window.__shopBusy = true; // no other scan in between
+      setTimeout(function () { document.dispatchEvent(new CustomEvent("cd:sign", { detail: { pid: r.id, name: r.name } })); }, live ? 1200 : 0);
+    }
   }
 
   // ---------- sending, with a queue for no signal
