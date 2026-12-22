@@ -311,7 +311,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
       let ref = cur && cur.ref;
       if (rent && !viaLink && !ref) { const n = (await c.query("SELECT count(*)::int n FROM corp_signups WHERE company = $1 AND ride_key = $2 AND ref IS NOT NULL", [co.code, key])).rows[0].n + 1; ref = `${co.code}-${ride.date.slice(5, 7)}${ride.date.slice(8)}-${String(n).padStart(2, "0")}`; }
       await c.query(`INSERT INTO corp_signups (company, ride_key, ride_date, participant_id, rent, height_cm, ref, status, slot) VALUES ($1,$2,$3,$4,$5,$6,$7,'Coming',$8)
-        ON CONFLICT (ride_key, participant_id) DO UPDATE SET rent = $5, height_cm = $6, ref = coalesce(corp_signups.ref, $7), status = 'Coming', slot = $8, cancel_kind = NULL, updated_at = now()`,
+        ON CONFLICT (ride_key, participant_id) DO UPDATE SET rent = $5, height_cm = $6, ref = coalesce(corp_signups.ref, $7), status = 'Coming', slot = $8, cancel_kind = NULL, noshow_reason = NULL, noshow_note = NULL, updated_at = now()`,
       [co.code, key, ride.date, p.id, rent, rent && height ? height : null, rent && !viaLink ? ref : null, slot]);
       await audit(c, "Ride sign-up", "corp.signup", "corp_participant", p.pid, null, { ride: key, rent, slot });
       // confirmation email: on a new sign-up (or coming back after cancelling), and an updated one when the timing changes; not for a bike switch
@@ -407,7 +407,7 @@ module.exports = function corpSignup(app, { need, page, setFlash, actor, user, w
       await audit(pool, "Ride sign-up", "corp.signup.cancel", "corp_participant", su.pid, null, { ride: su.ride_key, via: "email link" });
     } else if (open && act === "undo" && su.status !== "Coming") {
       const slot = ride.slots.length ? (ride.slots.includes(su.slot) ? su.slot : null) : su.slot;
-      await pool.query("UPDATE corp_signups SET status = 'Coming', slot = $2, cancel_kind = NULL, updated_at = now() WHERE id = $1", [su.id, slot]);
+      await pool.query("UPDATE corp_signups SET status = 'Coming', slot = $2, cancel_kind = NULL, noshow_reason = NULL, noshow_note = NULL, updated_at = now() WHERE id = $1", [su.id, slot]);
       await audit(pool, "Ride sign-up", "corp.signup.undo_cancel", "corp_participant", su.pid, null, { ride: su.ride_key, via: "email link" });
     }
     res.redirect(303, `/ride/${encodeURIComponent(co.signup_token)}/x/${encodeURIComponent(req.params.code)}?done=${act === "undo" ? 2 : 1}`);

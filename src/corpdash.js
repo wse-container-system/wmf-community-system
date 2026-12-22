@@ -141,7 +141,7 @@ function overviewTab({ co, se, D, today, named, up, extra = "", tagUp, PN }) {
 }
 
 /** Attendance, minimal: one card per session (who came), or one line per person (a dot per session). */
-function attendanceTab({ co, se, D, today, named, view, month, base, todayBox }) {
+function attendanceTab({ co, se, D, today, named, view, month, base, todayBox, missed = [] }) {
   const months = [...new Set(D.sessions.filter((s) => s.d <= today).map((s) => s.d.slice(0, 7)))];
   const mSel = months.includes(month) ? month : "";
   const list = D.sessions.filter((s) => s.d <= today && (!mSel || s.d.startsWith(mSel))).reverse();
@@ -163,13 +163,16 @@ function attendanceTab({ co, se, D, today, named, view, month, base, todayBox })
       ${held.some((s) => !s.named) ? '<p class="hint" style="margin:8px 0 0">Some sessions only have a headcount (no names), so nobody has a dot for them.</p>' : ""}</section>`;
   }
   const max = Math.max(1, D.k.list, ...list.map((s) => s.attendance));
+  // signed up but didn't come: opens the page where staff add the reasons
+  const missedLink = (s) => { const m = missed.find((x) => x.date === s.d && x.missed.length); if (!m) return ""; const left = m.missed.filter((x) => !x.reason).length;
+    return `<a class="cd-miss" href="${h(require("./noshows").href(co, m.key))}">${nf(m.missed.length)} didn't attend · ${left ? "add reasons" : "see reasons"} ›</a>`; };
   const card = (s) => {
     const ws = who(s), wd = DAY[new Date(s.d + "T12:00:00Z").getUTCDay()];
     const head = `<span class="cd-sd"><b>${+s.d.slice(8)}</b>${MON[+s.d.slice(5, 7) - 1]}</span><span class="cd-st"><b>${named && s.id ? `<a href="/corporate/session/${s.id}">${h(C.sessionName(s, co))}</a>` : h(C.sessionName(s, co))}</b><small>${wd}${s.start_time ? " · " + h(s.start_time) : ""}</small></span>`;
     if (s.status === "Cancelled") return `<article class="cd-sess off">${head}<span class="cd-n"><span class="status-chip st-Cancelled">Cancelled</span></span>${s.remarks ? `<p class="cd-who muted">${h(s.remarks)}</p>` : ""}</article>`;
     if (s.status !== "Held") return `<article class="cd-sess off">${head}<span class="cd-n"><span class="status-chip st-Scheduled">Nothing recorded</span></span></article>`;
     const names = named && ws.length ? `<p class="cd-who">${ws.slice(0, 14).map((p) => `<span>${h(first(p.full_name))}</span>`).join("")}${ws.length > 14 ? `<span class="more">+${ws.length - 14}</span>` : ""}</p>` : !s.named ? '<p class="cd-who muted">Headcount only</p>' : "";
-    return `<article class="cd-sess">${head}<span class="cd-n"><b>${nf(s.attendance)}</b><small>came</small></span><span class="cd-meter"><i style="--w:${Math.round((s.attendance / max) * 100)}%"></i></span>${names}</article>`;
+    return `<article class="cd-sess">${head}<span class="cd-n"><b>${nf(s.attendance)}</b><small>came</small></span><span class="cd-meter"><i style="--w:${Math.round((s.attendance / max) * 100)}%"></i></span>${names}${s.kind === C.RIDE ? missedLink(s) : ""}</article>`;
   };
   return `${todayBox || ""}${bar}<div class="cd-sessions">${list.map(card).join("")}</div>`;
 }
@@ -227,6 +230,7 @@ async function companyDashboard(req, { co, list, u, query, extraTabs = [], extra
     body = overviewTab({ ...ctx, PN, up: st.key === "end" ? [] : await upcoming(co, from, 21, 5, se ? se.end : null), extra: showExtra ? await extraOverview(ctx) : "", tagUp });
   }
   else if (tab === "attendance") {
+    const NS = require("./noshows");
     let todayBox = "";
     if (named && (!se || (se.start <= today && se.end >= today))) {
       const ts = await C.todaysSessions(pool, co);
@@ -234,7 +238,7 @@ async function companyDashboard(req, { co, list, u, query, extraTabs = [], extra
         ? `<form method="post" action="/corporate/sessions"><input type="hidden" name="company" value="${h(co.code)}"><input type="hidden" name="session_date" value="${today}"><input type="hidden" name="kind" value="${h(s.kind)}"><input type="hidden" name="title" value="${h(s.title)}"><input type="hidden" name="status" value="Held"><b>${h(C.sessionName(s, co))}${s.start_time ? " · " + h(s.start_time) : ""}</b> <button class="btn">Open to tick names</button></form>`
         : `<span><a href="/corporate/session/${s.id}"><b>${h(C.sessionName(s, co))}</b></a> <span class="status-chip st-${h(s.status)}">${h(s.status)}</span></span>`).join("")}<a class="btn ghost" href="/corporate/scan">Scan QR codes</a></div>` : "";
     }
-    body = attendanceTab({ ...ctx, view: query.view, month: query.month, todayBox });
+    body = attendanceTab({ ...ctx, view: query.view, month: query.month, todayBox, missed: named && NS.on(co.code) ? await NS.rides(co, D.start, D.to) : [] });
   } else if (tab === "reports") body = reportsTab(ctx);
   else body = await extraTabs.find(([k]) => k === tab)[2](ctx);
 

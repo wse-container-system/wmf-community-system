@@ -538,6 +538,46 @@ test("cycling development hub", async (t) => {
     assert.deepEqual(C.parseSlots("6:30-7:30, 19:00 – 20:00, junk"), ["06:30-07:30", "19:00-20:00"]);
     assert.equal(C.slotLabel("11:00-12:30"), "11 AM–12:30 PM");
   });
+
+  await t.test("NMDC: why riders didn't attend, recorded per person and shown in the reports", async () => {
+    const CD = require("../src/corpdata"), H = E.helpers;
+    const nmdc = (await pool.query("SELECT * FROM corp_companies WHERE code = 'NMDC'")).rows[0];
+    await pool.query("UPDATE corp_schedules SET starts = $1 WHERE company = 'NMDC'", [H.addDays(today, -30)]);
+    const past = (await require("../src/corpsignup").ridesFor(nmdc, H.addDays(today, -14), H.addDays(today, -1))).filter((x) => !x.cancelled && x.kind === CD.RIDE).pop();
+    assert.ok(past, "an NMDC ride in the last two weeks");
+    const P = {}, S = {};
+    for (const [k, name] of [["came", "Nora Came"], ["ill", "Nadia Ill"], ["late", "Lara Late"], ["own", "Olga Cancelled"]]) {
+      P[k] = await CD.createParticipant(pool, { company: "NMDC", full_name: name }, "test", "test");
+      S[k] = (await pool.query("INSERT INTO corp_signups (company, ride_key, ride_date, participant_id, status, cancel_kind, slot) VALUES ('NMDC', $1, $2, $3, $4, $5, '18:00-19:00') RETURNING id",
+        [past.key, past.date, P[k].id, k === "late" || k === "own" ? "Cancelled" : "Coming", k === "late" ? "late" : null])).rows[0].id;
+    }
+    const url = `/corporate/noshows?company=NMDC&ride=${encodeURIComponent(past.key)}`, rep = `/corporate/report?company=NMDC&period=custom&from=${past.date}&to=${past.date}`;
+    assert.match(ok200(await admin(url), "nobody scanned").text, /Nobody is checked in for this ride yet/);
+    assert.doesNotMatch(ok200(await admin(rep), "report before").text, /Why people didn't attend/, "a ride nobody scanned is not a list of no-shows");
+    const ses = (await pool.query("SELECT id FROM corp_sessions WHERE company = 'NMDC' AND session_date = $1 AND kind = $2", [past.date, CD.RIDE])).rows[0]
+      || (await pool.query("INSERT INTO corp_sessions (company, session_date, kind, title, status) VALUES ('NMDC', $1, $2, '', 'Held') RETURNING id", [past.date, CD.RIDE])).rows[0];
+    await pool.query("INSERT INTO corp_attendance (session_id, participant_id, method, at) VALUES ($1, $2, 'test', $3)", [ses.id, P.came.id, past.date + "T18:00:00"]);
+    const pg = ok200(await admin(url), "didn't attend").text;
+    assert.match(pg, /Nadia Ill/); assert.match(pg, /Lara Late[\s\S]*Cancelled late/); assert.doesNotMatch(pg, /Nora Came|Olga Cancelled/, "came, or cancelled in time");
+    const post = (o) => admin("/corporate/noshows", { method: "POST", form: { company: "NMDC", ride: past.key, ...o } });
+    assert.equal((await post({ [`r_${S.ill}`]: "Unwell", [`n_${S.ill}`]: "Flu <b>", [`r_${S.late}`]: "Made up", [`r_${S.came}`]: "Unwell" })).status, 303);
+    const got = async (k) => (await pool.query("SELECT noshow_reason r, noshow_note n FROM corp_signups WHERE id = $1", [S[k]])).rows[0];
+    assert.deepEqual(await got("ill"), { r: "Unwell", n: "Flu <b>" }); assert.equal((await got("late")).r, null, "only reasons on the list"); assert.equal((await got("came")).r, null, "not for someone who came");
+    assert.match(ok200(await admin(url), "saved").text, /<option selected>Unwell<\/option>[\s\S]*Flu &lt;b&gt;[\s\S]*undo-btn|undo-btn[\s\S]*<option selected>Unwell/);
+    const r1 = ok200(await admin(rep), "report").text;
+    assert.match(r1, /Why people didn't attend · NMDC/); assert.match(r1, /2 of 3 sign-ups didn't attend \(67%\), including 1 who cancelled late/); assert.match(r1, /Unwell \(1\), No reason recorded \(1\)/);
+    assert.doesNotMatch(r1, /Nadia Ill|Flu/, "no names or notes in the report");
+    const sp = ok200(await admin(`/corporate/management?period=month&p=${past.date.slice(0, 7)}`), "sponsor report").text; assert.match(sp, /Why people didn't attend · NMDC/); assert.doesNotMatch(sp, /Nadia Ill/);
+    const S2 = await require("../src/sponsorreport").sponsorData({ key: "x", label: "x", start: past.date, end: past.date }); assert.equal(S2.missed[0].missed, 2);
+    const wbS = await xlsx((await admin(rep.replace("report?", "report.xlsx?"), { raw: true })).text);
+    assert.equal(wbS.getWorksheet("Didn't attend").getCell("D2").value, 2); assert.equal(wbS.getWorksheet("Didn't attend (names)").getCell("G2").value !== undefined, true);
+    const plain = await xlsx(await require("../src/corpexport").reportWorkbook({ sc: { codes: ["NMDC"], byCode: { NMDC: nmdc }, sel: nmdc }, per: { start: past.date, end: past.date, label: "x" }, named: false }));
+    assert.ok(plain.getWorksheet("Didn't attend")); assert.equal(plain.getWorksheet("Didn't attend (names)"), undefined, "names only for staff");
+    const uid = (await pool.query("SELECT max(id) id FROM undo_log")).rows[0].id;
+    await admin("/undo/" + uid, { method: "POST", form: { back: "/corporate/noshows" } }); assert.deepEqual(await got("ill"), { r: null, n: null }, "Undo");
+    assert.notEqual((await client()(url)).status, 200, "staff only");
+    await pool.query("DELETE FROM corp_participants WHERE id = ANY($1)", [Object.values(P).map((x) => x.id)]);
+  });
   await t.test("Ride sign-up: meeting point with map link; confirmation email with a one-tap cancel link", async () => {
     const MAIL = require("../src/mailer"), sent = [], keep = { send: MAIL.send, configured: MAIL.configured };
     MAIL.configured = () => true; MAIL.send = async (m) => { sent.push(m); return true; }; // no real emails in tests

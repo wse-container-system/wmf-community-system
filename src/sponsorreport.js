@@ -49,7 +49,7 @@ async function sponsorData(per) {
   };
   T.avg = T.held ? T.attendance / T.held : null;
   const saved = (await pool.query("SELECT mgmt FROM report_notes WHERE period = $1", ["corp:" + per.key])).rows[0];
-  const S = { per, sponsors, monthly, funnel, mix: st.byKind, T, saved: (saved && saved.mgmt) || {}, upcoming: await upcoming(codes, byCode, per) };
+  const S = { per, sponsors, monthly, funnel, mix: st.byKind, T, saved: (saved && saved.mgmt) || {}, upcoming: await upcoming(codes, byCode, per), missed: await require("./noshows").summary(cos, per.start, per.end) };
   S.draft = drafts(S);
   S.text = Object.fromEntries(FIELDS.map(([f]) => [f, S.saved[f] != null && String(S.saved[f]).trim() !== "" ? S.saved[f] : S.draft[f]]));
   return S;
@@ -141,6 +141,7 @@ function sponsorHtml(S, { nav = "", pdf = "", edit = null, back = "" } = {}) {
       <section class="card c6 md-g"><h2>Activity mix</h2><p class="hint">Participations by activity</p>
         ${hbars(S.mix.map((x) => ({ name: x.name, value: x.value, color: "#5b7cf0" })), { empty: "No sessions in this period." })}</section>
     </div>
+    ${require("./noshows").cardHtml(S.missed)}
     <div class="grid">
       <section class="card c6"><h2>Highlights for our sponsors</h2>${bullets(S.text.highlights)}</section>
       <section class="card c6"><h2>Next month</h2>${bullets(S.text.next)}</section>
