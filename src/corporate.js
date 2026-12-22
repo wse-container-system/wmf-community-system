@@ -988,7 +988,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
         <div id="newDone" hidden></div></details></section>
       <section class="card narrow"><h2>This session</h2><ul class="log" id="log"><li class="muted">No scans yet on this device.</li></ul></section>` : ""}`.replace('<section class="card narrow"><h2>Forgot their QR code?</h2>',
       `<section class="card narrow sc-card sc-wc" id="wcBox" data-src="/corporate/scan/coming">${coming.html}</section><section class="card narrow"><h2>Forgot their QR code?</h2>`),
-    { active: "/corporate/scan", scripts: options.length ? `<script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/corpqr.js"></script><script src="/corp-scan.js"></script><script src="/scanwc.js"></script><script src="/saddle.js"></script>` : "" }));
+    { active: "/corporate/scan", scripts: options.length ? `<script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/corpqr.js"></script><script src="/scancheck.js"></script><script src="/corp-scan.js"></script><script src="/scanwc.js"></script><script src="/saddle.js"></script>` : "" }));
   }));
   // Who's coming inside the staff scanner (signed-in staff: contact details on tap)
   const scanComing = async (req) => {

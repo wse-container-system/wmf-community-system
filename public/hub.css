@@ -1645,3 +1645,12 @@ a.pn-why { cursor: pointer; }
 .mb-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .mb-ts { grid-column: 1 / -1; font-size: 12px; }
 @media (max-width: 640px) { .mb-row { grid-template-columns: 1fr; } .mb-acts { justify-content: flex-start; } }
+/* scanners: a check over the camera picture after each scan */
+.cam-wrap { position: relative; width: 100%; }
+.cam-ok { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 12px; border-radius: 12px; text-align: center; color: #fff; background: rgb(8 70 30 / .9); pointer-events: none; }
+.cam-ok svg { width: min(38%, 130px); margin-bottom: 8px; animation: cam-pop .25s ease-out; }
+.cam-ok circle { fill: #16a34a; } .cam-ok path { fill: none; stroke: #fff; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.cam-ok b { font-size: 16px; font-weight: 600; } .cam-ok span { font-size: 13px; }
+.cam-ok.dup { background: rgb(25 35 95 / .9); } .cam-ok.dup circle { fill: #4a5bc4; }
+@keyframes cam-pop { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .cam-ok svg { animation: none; } }
