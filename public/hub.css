@@ -1654,3 +1654,11 @@ a.pn-why { cursor: pointer; }
 .cam-ok.dup { background: rgb(25 35 95 / .9); } .cam-ok.dup circle { fill: #4a5bc4; }
 @keyframes cam-pop { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .cam-ok svg { animation: none; } }
+/* didn't attend: one line per person with a reason and a note */
+.ns-list { list-style: none; margin: 0; padding: 0; }
+.ns-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.3fr); gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.ns-row:first-child { border-top: 0; }
+.ns-who { display: grid; font-size: 14px; } .ns-who a { font-weight: 600; } .ns-who small { color: var(--muted); font-size: 12px; }
+.ns-row .inp { width: 100%; min-width: 0; }
+.cd-miss { grid-column: 1 / -1; font-size: 12.5px; }
+@media (max-width: 640px) { .ns-row { grid-template-columns: 1fr; gap: 6px; padding: 12px 0; } }

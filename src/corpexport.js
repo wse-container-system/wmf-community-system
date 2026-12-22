@@ -90,6 +90,17 @@ async function reportWorkbook({ sc, per, named }) {
   const ev = sheetTable(wb, "Sessions", ["Date", "Company", "Activity", "Title", "Status", "Attendance", "Named check-ins", "Headcount", "Remarks"],
     st.sessions.map((x) => [toDate(x.d), sc.byCode[x.company].name, x.kind, x.title || "", x.status, x.attendance, x.named, x.headcount, x.remarks || ""]), [12, 14, 14, 26, 11, 11, 14, 11, 40], { totals: [5] });
   ev.getColumn(1).numFmt = "d mmm yyyy";
+  // why people didn't attend: numbers for everyone, names and notes for staff
+  const NS = require("./noshows"), missed = await NS.summary(sc.codes.map((c) => sc.byCode[c]), per.start, per.end);
+  if (missed.length) {
+    const nr = sheetTable(wb, "Didn't attend", ["Date", "Company", "Signed up", "Didn't attend", "Reasons"], missed.flatMap((m) => m.rides.map((x) => [toDate(x.date), m.name, x.signed, x.missed, NS.reasonsTxt(x.reasons)])), [12, 14, 12, 14, 70], { totals: [2, 3] });
+    nr.getColumn(1).numFmt = "d mmm yyyy";
+    if (named) {
+      const nn = sheetTable(wb, "Didn't attend (names)", ["Date", "Company", "ID", "Name", "Timing", "What happened", "Reason", "Note"],
+        missed.flatMap((m) => m.rows.map((x) => [toDate(x.d), m.name, x.pid, x.full_name, x.slot ? C.slotLabel(x.slot) : "", x.late ? "Cancelled late" : "Not checked in", x.reason || "", x.note || ""])), [12, 14, 12, 28, 12, 16, 22, 40]);
+      nn.getColumn(1).numFmt = "d mmm yyyy";
+    }
+  }
   if (named) {
     const P = [...st.participants.values()].filter((p) => p.dates.some((d) => d >= per.start && d <= per.end) || p.status === "Active");
     sheetTable(wb, "Participants", ["ID", "Name", "Company", "Community", "Status", "Sessions in period", "Sessions all time", "First", "Last"],

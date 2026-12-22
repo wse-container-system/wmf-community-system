@@ -1023,6 +1023,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
     const st = await C.stats({ codes: sc.codes, start: per.start, end: per.end });
     const prevEnd = addDays(per.start, -1), days = Math.round((Date.parse(per.end) - Date.parse(per.start)) / 864e5) + 1;
     const pr = await C.stats({ codes: sc.codes, start: addDays(prevEnd, -(days - 1)), end: prevEnd });
+    const NS = require("./noshows"), missed = await NS.summary(sc.codes.map((c) => sc.byCode[c]), per.start, per.end);
     const k = st.k, kp = pr.k, who = sc.sel ? sc.sel.name : "All corporate partners";
     const ch = (a, b) => (b ? `${a - b >= 0 ? "+" : ""}${Math.round(((a - b) / b) * 100)}%` : a ? "New" : "—");
     const rowsK = [["Rides held", k.rideSessions, kp.rideSessions], ["Ride attendance", k.rideAttendance, kp.rideAttendance], ["Average riders per ride", k.avgPerRide, kp.avgPerRide, 1],
@@ -1054,6 +1055,7 @@ module.exports = function corporate(app, { need, page, setFlash, actor, user, wr
         <h3>Attendance by month</h3>${chart}
         ${table(["Month", "Rides", "Ride attendance", "Activities & events", "Their attendance", "Total", "Cancelled"], months.map((m) => [monLabel(m.month), m.rides, m.rideAttendance, m.events, m.eventAttendance, m.attendance, m.cancelled]), { num: [1, 2, 3, 4, 5, 6] })}
         ${sc.codes.length > 1 ? `<h3>By company</h3>${table(["Company", "Rides", "Avg per ride", "Activities & events", "Total attendance", "People", "Active now"], st.byCompany.map((b) => [sc.byCode[b.code].name, b.sessions, nf(b.avg, 1), b.events, b.attendance, b.people, b.active]), { num: [1, 2, 3, 4, 5, 6] })}` : ""}
+        ${NS.reportHtml(missed)}
         <h3>Activities and events</h3>${table(["Date", "Company", "Activity", "Attendance", "Notes"], evs.map((s) => [fmtDate(s.d), sc.byCode[s.company].name, s.title || s.kind, s.status === "Cancelled" ? "Cancelled" : s.attendance, s.remarks || ""]), { num: [3], empty: "No other activities in this period." })}
         <h3>Community</h3><p>Emirati: ${nf(k.emirati)} · Expat: ${nf(k.expat)} · Not recorded: ${nf(k.unknownCommunity)}</p>
         <p class="foot">Attendance counts each person once per session. Sessions recorded only as a headcount (${nf(k.headcountOnly)} in this period) count their headcount. Active participants attended 2 or more sessions in the 90 days to the end of the period. ${STAFF.includes(u.role) ? "" : "This report contains no names."}</p>

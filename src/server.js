@@ -735,6 +735,7 @@ require("./corporate")(app, { need, page, setFlash, actor, user, wrap, limit });
 require("./limad")(app, { need, page, setFlash, actor, user, wrap, limit });
 require("./corpsignup")(app, { need, page, setFlash, actor, user, wrap, limit });
 require("./whoscoming").routes(app, { need, page, wrap, actor, user, setFlash, limit });
+require("./noshows").routes(app, { need, page, wrap, actor, user, setFlash });
 require("./scanner")(app, { need, page, setFlash, actor, user, wrap, limit, checkIn, rideActivities, scanReply, calendar: require("./calendar"), qrSend, qrDataUrl });
 require("./department")(app, { need, page, setFlash, actor, user, wrap });
 require("./deptschedule")(app, { need, page, setFlash, actor, user, wrap });
