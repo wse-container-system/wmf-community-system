@@ -281,6 +281,7 @@ app.get("/scan", need(...STAFF), wrap(async (req, res) => {
       <div id="result" class="scan-result" hidden aria-live="assertive"></div>
       <p class="muted" id="queue" hidden></p>
     </section>
+    ${SD.box("/api/scanned", { mode: "wmf", queue: "wmf.scanQueue", cls: "narrow" })}
     <section class="card narrow"><h2>No QR code? Check in by name</h2>
       <p class="lead">Search by name, email, phone or Member ID.</p>
       <input id="q" class="inp" type="search" placeholder="Search members" autocomplete="off">
@@ -294,8 +295,8 @@ app.get("/scan", need(...STAFF), wrap(async (req, res) => {
         </form></details>
     </section>
     <p class="muted narrow" style="font-size:13px;margin:0">After the ride: <a href="/rides">check the attendance list</a> for usual riders who weren't scanned.</p>
-    <section class="card narrow"><h2>This session</h2><ul class="log" id="log"><li class="muted">No check-ins yet on this device.</li></ul></section>`,
-  { active: "/scan", scripts: `<script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/scan.js"></script>` }));
+`,
+  { active: "/scan", scripts: `<script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/scan.js"></script><script src="/scanned.js"></script>` }));
 }));
 
 /** Check one member in to a ride. Shared by camera scans, name search and walk-ins. */
@@ -307,18 +308,19 @@ async function checkIn(c, { member, activityId, date, source, scanned, by, maxDa
     return { status: "error", message: `Ride date must be within the last ${maxDays} days.` };
   const series = R.seriesFor(act, date);
   const prior = await R.alreadyRode(c, member, date, series);
-  if (prior) return { status: "duplicate", member, series, record: prior.record_id };
+  if (prior) return { status: "duplicate", member, series, record: prior.record_id, at: SD.hm(prior.record_date) };
   const time = date === today ? R.nowLocal() : date + "T00:00:00";
   const { row, duplicate } = await R.addParticipation(c, {
     member, recordType: "Attendance", date: time, activityId: act.activity_id, activityName: act.name, activityType: act.activity_type || "Community Ride",
     status: "Attended", source, formResponseId: source === "WMF QR Attendance Scanner" ? member.member_id : null,
     dedupeKey: `ride|${member.member_id}|${date}|${series}`, notes: scanned && scanned !== member.member_id ? "Scanned: " + scanned.slice(0, 80) : null,
   }, by);
-  if (duplicate) return { status: "duplicate", member, series, record: row.record_id };
+  if (duplicate) return { status: "duplicate", member, series, record: row.record_id, at: SD.hm(row.record_date) };
   const rides = (await c.query("SELECT count(DISTINCT record_date::date) AS n FROM participation WHERE voided_at IS NULL AND member_id = $1 AND record_type = 'Attendance' AND status = 'Attended'", [member.member_id])).rows[0].n;
-  return { status: "ok", member, series, record: row.record_id, rides: Number(rides) };
+  return { status: "ok", member, series, record: row.record_id, at: SD.hm(row.record_date), rides: Number(rides) };
 }
-const scanReply = (r) => r.member ? { status: r.status, message: r.message, memberId: r.member.member_id, name: r.member.full_name, series: r.series, record: r.record, rides: r.rides } : { status: r.status, message: r.message };
+const SD = require("./scanned");
+const scanReply = (r) => r.member ? { status: r.status, message: r.message, memberId: r.member.member_id, name: r.member.full_name, series: r.series, record: r.record, at: r.at, rides: r.rides } : { status: r.status, message: r.message };
 
 app.post("/api/scan", need(...STAFF), wrap(async (req, res) => {
   const { code, activityId, date } = req.body || {};
@@ -333,6 +335,8 @@ app.post("/api/scan", need(...STAFF), wrap(async (req, res) => {
     [actor(req), String(code || "").slice(0, 200), activityId || null, /^\d{4}-\d{2}-\d{2}$/.test(date || "") ? date : null, out.status, out.member ? out.member.member_id : memberId]);
   res.json(scanReply(out));
 }));
+// who is already checked in to this ride: the ticked list on the scanner
+app.get("/api/scanned", need(...STAFF), wrap(async (req, res) => res.set("Cache-Control", "no-store").json({ list: await SD.wmf(req.query.activityId, req.query.date) })));
 app.post("/api/checkin", need(...STAFF), wrap(async (req, res) => {
   const { memberId, activityId, date } = req.body || {};
   const out = await tx(async (c) => {
@@ -364,8 +368,9 @@ app.get("/api/members/search", need(...STAFF), browseLimit, wrap(async (req, res
   const r = await pool.query(`SELECT member_id, full_name, primary_email, mobile FROM members
      WHERE merged_into IS NULL AND (full_name ILIKE $1 OR primary_email ILIKE $1 OR mobile ILIKE $1 OR member_id ILIKE $1 OR alt_emails ILIKE $1)
      ORDER BY full_name LIMIT 12`, ["%" + q.replace(/[%_]/g, "") + "%"]);
+  const done = new Map(r.rows.length && req.query.activityId ? (await SD.wmf(req.query.activityId, req.query.date)).map((x) => [x.id, x.at]) : []);
   // show only enough of the email and phone to tell people apart
-  res.json(r.rows.map((m) => ({ memberId: m.member_id, name: m.full_name, hint: [m.primary_email ? m.primary_email.replace(/^(.{2}).*@/, "$1…@") : "", m.mobile ? "…" + String(m.mobile).slice(-3) : ""].filter(Boolean).join(" · ") })));
+  res.json(r.rows.map((m) => ({ memberId: m.member_id, name: m.full_name, scanned: done.has(m.member_id), at: done.get(m.member_id) || "", hint: [m.primary_email ? m.primary_email.replace(/^(.{2}).*@/, "$1…@") : "", m.mobile ? "…" + String(m.mobile).slice(-3) : ""].filter(Boolean).join(" · ") })));
 }));
 
 // ======================= QR images =======================

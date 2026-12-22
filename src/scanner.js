@@ -12,6 +12,7 @@ const R = require("./rules");
 const C = require("./corpdata");
 const { h, fmtDate, fmtTs } = require("./views");
 const WC = require("./whoscoming");
+const SD = require("./scanned");
 
 const SCOPES = { both: "WMF and Corporate", wmf: "WMF only", corporate: "Corporate only" };
 const WEEKDAY_DEFAULT = { Monday: "RIDE-MONDAY-MADNESS", Wednesday: "RIDE-WEDNESDAY-SOCIAL", Saturday: "RIDE-WEEKEND-LONG", Sunday: "RIDE-WEEKEND-LONG" };
@@ -83,6 +84,7 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
         <p class="sc-note" id="queue" hidden></p>
       </section>
       ${coming ? `<section class="card sc-card sc-wc" data-panel="corp" ${showW ? "hidden" : ""} id="wcBox" data-src="/s/${h(encodeURIComponent(l.token))}/coming">${coming}</section>` : ""}
+      ${SD.box(`/s/${h(encodeURIComponent(l.token))}/scanned`, { mode: showW ? "wmf" : "corp", queue: "cd.scanQueue." + h(l.token) })}
       <section class="card sc-card"><h2>No QR code?</h2>
         <p class="sc-note"><span data-panel="wmf" ${showW ? "" : "hidden"}>Search their name, email or phone, or type their Member ID.</span><span data-panel="corp" ${showW ? "hidden" : ""}>Type their ID, e.g. NMDC-0012 or nmdc 12.</span></p>
         <form id="byId" class="sc-row"><input class="inp" id="idInput" placeholder="Name, email, phone or ID" autocomplete="off" aria-label="Name, email, phone or ID"><button class="btn primary">Go</button></form>
@@ -111,9 +113,8 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
         <p class="sg-hint">Sign above with your finger</p>
         <div class="sg-btns"><button type="button" class="btn tblbtn" id="sgClear">Clear</button><button type="button" class="btn tblbtn" id="sgCancel">Skip</button><button type="button" class="btn primary" id="sgSave" disabled>Save signature</button></div>
         <p class="sg-err" id="sgErr" hidden></p></form></dialog>` : ""}
-      <section class="card sc-card"><div class="sc-count"><h2>Checked in on this phone</h2><b id="count">0</b></div><ul class="log" id="log"><li class="muted">Nobody yet.</li></ul></section>
       <p class="sc-foot">Tip: add this page to your home screen. Cycling Development · Powered by Aurora</p>`,
-    { manifest: `/s/${encodeURIComponent(l.token)}/manifest.webmanifest`, scripts: `<script src="/ui.js"></script><script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/corpqr.js"></script><script src="/scanner.js"></script><script src="/scanwc.js"></script>${l.require_sign && showC ? '<script src="/shopsign.js"></script>' : ""}` }));
+    { manifest: `/s/${encodeURIComponent(l.token)}/manifest.webmanifest`, scripts: `<script src="/ui.js"></script><script src="/vendor/html5-qrcode.min.js"></script><script src="/camhelp.js"></script><script src="/corpqr.js"></script><script src="/scanner.js"></script><script src="/scanwc.js"></script><script src="/scanned.js"></script>${l.require_sign && showC ? '<script src="/shopsign.js"></script>' : ""}` }));
   }));
   /** Who's coming for this link: names only unless the link has contact details switched on (those views are logged). */
   async function comingFor(l, q) {
@@ -138,6 +139,13 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
     const ride = co ? await require("./corpsignup").rideByKey(co, req.query.ride) : null;
     res.json({ arrived: ride ? await WC.arrivals(co, ride) : {} });
   }));
+  // everyone checked in to the ride chosen on this scanner, from any phone: names, IDs and times only, today only
+  app.get("/s/:token/scanned", limit("scanscanned", 1200, 60 * 60e3), wrap(async (req, res) => {
+    const l = await linkByToken(req.params.token), corp = req.query.mode === "corp";
+    res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
+    if (!l || l.scope === (corp ? "wmf" : "corporate")) return res.status(403).json({ list: [] });
+    res.json({ list: corp ? await SD.corporate(req.query.session, await cosFor(l)) : await SD.wmf(req.query.activityId, R.todayLocal()) });
+  }));
   app.get("/s/:token/manifest.webmanifest", wrap(async (req, res) => {
     const l = await linkByToken(req.params.token); if (!l) return res.status(404).end();
     res.type("application/manifest+json").send(JSON.stringify({ name: "Attendance scanner", short_name: "Scanner", start_url: `/s/${l.token}`, scope: `/s/${l.token}`, display: "standalone", background_color: "#fbf7f4", theme_color: "#4a5bc4",
@@ -153,7 +161,8 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
     const like = "%" + q.replace(/[%_]/g, "") + "%", digits = q.replace(/\D/g, "");
     const r = await pool.query(`SELECT member_id, full_name, primary_email, mobile FROM members WHERE merged_into IS NULL
       AND (full_name ILIKE $1 OR primary_email ILIKE $1 OR member_id ILIKE $1 ${digits.length >= 4 ? "OR regexp_replace(coalesce(mobile, ''), '\\D', '', 'g') LIKE $2" : ""}) ORDER BY full_name LIMIT 6`, digits.length >= 4 ? [like, "%" + digits + "%"] : [like]);
-    res.json(r.rows.map((m) => ({ id: m.member_id, name: m.full_name, hint: [m.primary_email ? R.maskEmail(m.primary_email) : "", m.mobile ? R.maskPhone(m.mobile) : ""].filter(Boolean).join(" · ") })));
+    const done = new Map(r.rows.length ? (await SD.wmf((req.body || {}).activityId, R.todayLocal())).map((x) => [x.id, x.at]) : []);
+    res.json(r.rows.map((m) => ({ id: m.member_id, name: m.full_name, scanned: done.has(m.member_id), at: done.get(m.member_id) || "", hint: [m.primary_email ? R.maskEmail(m.primary_email) : "", m.mobile ? R.maskPhone(m.mobile) : ""].filter(Boolean).join(" · ") })));
   }));
   // ----- WMF: register a new rider on the spot, check them in, and hand back their personal QR link to send
   app.post("/s/:token/walkin", limit("scanwalkin", 60, 60 * 60e3), wrap(async (req, res) => {
@@ -173,7 +182,7 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
     });
     if (out.r.status === "error") return res.json(out.r);
     const x = scanReply(out.r);
-    res.json({ status: out.r.status, name: x.name, id: x.memberId, detail: `${x.series || "WMF"}${out.created ? " · new member, welcome!" : " · already a member"}`, created: out.created,
+    res.json({ status: out.r.status, name: x.name, id: x.memberId, at: x.at, detail: `${x.series || "WMF"}${out.created ? " · new member, welcome!" : " · already a member"}`, created: out.created,
       qr: await qrDataUrl(out.member.qr_value || out.member.member_id), ...qrSend(req, out.member) });
   }));
 
@@ -188,7 +197,7 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
     if (out.status === "error") return res.json(out);
     await pool.query("UPDATE scanner_links SET last_used = now(), scans = scans + 1 WHERE id = $1", [l.id]);
     const p = out.participant;
-    res.json({ status: out.status, name: out.name, id: out.pid, pid: out.pid, detail: `${out.company} · ${out.created ? "new, welcome!" : "already on the list"}`, created: out.created,
+    res.json({ status: out.status, name: out.name, at: out.at, id: out.pid, pid: out.pid, detail: `${out.company} · ${out.created ? "new, welcome!" : "already on the list"}`, created: out.created,
       qr: await QRCode.toDataURL(C.pidQr(p.pid), { errorCorrectionLevel: "M", margin: 2, width: 420 }), qrUrl: `${req.protocol}://${req.get("host")}${C.cqPath(p.pid)}`,
       phone: p.mobile || "", email: p.email || "", first: String(p.full_name || "").split(" ")[0], coName: co ? co.name : p.company });
   }));
@@ -205,7 +214,7 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
       if (out.status !== "error") {
         const pidv = out.pid, signed = l.require_sign ? (await pool.query(`SELECT a.signed_at FROM corp_attendance a JOIN corp_sessions s ON s.id = a.session_id JOIN corp_participants p ON p.id = a.participant_id
           WHERE p.pid = $1 AND s.session_date = $2 ORDER BY a.signed_at NULLS LAST LIMIT 1`, [pidv, R.todayLocal()])).rows[0] : null;
-        out = { status: out.status, name: out.name, id: pidv, detail: `${out.company} · session ${out.total}`, ...(l.require_sign && signed && !signed.signed_at ? { sign: true } : {}) };
+        out = { status: out.status, name: out.name, at: out.at, id: pidv, detail: `${out.company} · session ${out.total}`, ...(l.require_sign && signed && !signed.signed_at ? { sign: true } : {}) };
       }
     } else {
       const memberId = wmfIdFromText(code);
@@ -219,7 +228,7 @@ module.exports = function scanner(app, { need, page, setFlash, actor, wrap, limi
         });
         await pool.query("INSERT INTO scan_log (actor, scanned, activity_id, session_date, result, member_id) VALUES ($1,$2,$3,$4,$5,$6)", [by, code, b.activityId || null, R.todayLocal(), r.status, r.member ? r.member.member_id : memberId]);
         const x = scanReply(r);
-        out = r.status === "error" ? x : { status: x.status, name: x.name, id: x.memberId, detail: `${x.series || "WMF"}${x.rides === 1 ? " · first ride, welcome!" : x.rides ? ` · ride ${x.rides}` : ""}` };
+        out = r.status === "error" ? x : { status: x.status, name: x.name, at: x.at, id: x.memberId, detail: `${x.series || "WMF"}${x.rides === 1 ? " · first ride, welcome!" : x.rides ? ` · ride ${x.rides}` : ""}` };
       }
     }
     await pool.query("UPDATE scanner_links SET last_used = now(), scans = scans + $2 WHERE id = $1", [l.id, out.status === "ok" ? 1 : 0]);

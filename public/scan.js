@@ -20,17 +20,11 @@
     const cls = r.status === "ok" ? "ok" : r.status === "duplicate" ? "dup" : r.status === "queued" ? "dup" : "err";
     el.className = "scan-result " + cls;
     if (r.status === "ok") el.innerHTML = `<b>✓ ${esc(r.name || r.memberId)}</b><span>${esc(r.memberId)} · ${esc(r.series)}${r.rides === 1 ? " · first ride, welcome!" : r.rides ? ` · ride ${r.rides}` : ""}</span>`;
-    else if (r.status === "duplicate") el.innerHTML = `<b>Already checked in</b><span>${esc(r.name || r.memberId)} · ${esc(r.series || "")}</span>`;
+    else if (r.status === "duplicate") el.innerHTML = `<b>✓ Already scanned</b><span>${esc(r.name || r.memberId)}${r.at ? ` · at ${esc(r.at)}` : ""}</span>`;
     else if (r.status === "queued") el.innerHTML = `<b>Saved on this phone</b><span>${esc(r.code)}: no connection. It will be sent automatically.</span>`;
     else el.innerHTML = `<b>Not checked in</b><span>${esc(r.message || "Try again.")}</span>`;
     beep(r.status === "ok" || r.status === "duplicate" || r.status === "queued");
-    if (r.status === "ok" || r.status === "duplicate") addLog(r);
-  }
-  function addLog(r) {
-    const log = $("#log"); if (log.querySelector(".muted")) log.innerHTML = "";
-    const li = document.createElement("li");
-    li.innerHTML = `<span>${esc(r.name || r.memberId)} <span class="muted">${esc(r.memberId)}</span></span><span class="badge ${r.status === "ok" ? "good" : ""}">${r.status === "ok" ? "Checked in" : "Already in"} · ${new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>`;
-    log.prepend(li);
+    if (r.status !== "error") document.dispatchEvent(new CustomEvent("cd:scanned", { detail: { id: r.memberId, name: r.name, at: r.at, status: r.status } }));
   }
 
   // ---------- server calls with an offline queue ----------
@@ -52,15 +46,15 @@
   async function flush() {
     const q = readQ(); if (!q.length) return;
     const left = [];
-    for (const item of q) { try { const r = await post("/api/scan", item); if (r.status === "ok") addLog(r); } catch (e) { left.push(item); } }
-    writeQ(left);
+    for (const item of q) { try { await post("/api/scan", item); } catch (e) { left.push(item); } }
+    writeQ(left); document.dispatchEvent(new CustomEvent("cd:ride"));
   }
   window.addEventListener("online", flush);
   setInterval(flush, 20000);
   showQ(); flush();
 
   // today's calendar rides: tap to choose that ride
-  document.querySelectorAll("[data-slot]").forEach((b) => b.addEventListener("click", () => { $("#activity").value = b.dataset.slot; }));
+  document.querySelectorAll("[data-slot]").forEach((b) => b.addEventListener("click", () => { $("#activity").value = b.dataset.slot; document.dispatchEvent(new CustomEvent("cd:ride")); }));
 
   // ---------- camera ----------
   function onScan(text) {
@@ -88,8 +82,8 @@
     const q = e.target.value.trim();
     t = setTimeout(async () => {
       if (q.length < 2) { $("#hitsList").innerHTML = ""; return; }
-      const r = await fetch("/api/members/search?q=" + encodeURIComponent(q), { credentials: "same-origin" }).then((x) => x.json()).catch(() => []);
-      $("#hitsList").innerHTML = r.length ? r.map((m) => `<li><span><b>${esc(m.name)}</b> <span class="muted">${esc(m.memberId)} ${esc(m.hint)}</span></span><button class="btn tblbtn" data-id="${esc(m.memberId)}">Check in</button></li>`).join("")
+      const r = await fetch("/api/members/search?" + new URLSearchParams({ q, ...ctx() }), { credentials: "same-origin" }).then((x) => x.json()).catch(() => []);
+      $("#hitsList").innerHTML = r.length ? r.map((m) => `<li><span><b>${esc(m.name)}</b> <span class="muted">${esc(m.memberId)} ${esc(m.hint)}</span></span>${m.scanned ? `<span class="sd-in">Scanned ${esc(m.at)}<i class="sd-tick"></i></span>` : `<button class="btn tblbtn" data-id="${esc(m.memberId)}">Check in</button>`}</li>`).join("")
         : `<li class="muted">No match. Use “Walk-in” below.</li>`;
     }, 250);
   });

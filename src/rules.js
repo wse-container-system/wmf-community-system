@@ -167,7 +167,7 @@ async function addParticipation(c, p, actor) {
 async function alreadyRode(c, member, isoDate, series) {
   const emails = [member.primary_email, ...String(member.alt_emails || "").split(/[;,\s]+/)].map(normEmail).filter(Boolean);
   const r = await c.query(
-    `SELECT record_id, activity_id, activity_name, activity_type, record_type FROM participation
+    `SELECT record_id, record_date, activity_id, activity_name, activity_type, record_type FROM participation
       WHERE voided_at IS NULL AND record_type = 'Attendance' AND status = 'Attended' AND record_date::date = $1::date
         AND (member_id = $2 OR lower(member_email) = ANY($3) OR form_response_id = $2)`, [isoDate, member.member_id, emails]);
   return r.rows.find((x) => {

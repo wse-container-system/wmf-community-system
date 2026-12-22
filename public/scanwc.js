@@ -23,6 +23,7 @@
     if (!p || p.classList.contains("in")) return;
     p.classList.add("in", "just"); setTimeout(function () { p.classList.remove("just"); }, 1600);
     var dd = p.querySelector(".wc-at"); if (dd) dd.textContent = "Checked in " + (t || new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }));
+    var tm = p.querySelector(".wc-t"); if (tm) tm.textContent = "Scanned " + (t || new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }));
     var b = p.querySelector("[data-checkin]"); if (b) b.remove();
     var r = p.querySelector("[data-rm]"); if (r) r.remove();
   }
@@ -30,6 +31,7 @@
     box.querySelectorAll(".wc-p[data-p]").forEach(function (p) {
       var t = arrived[p.dataset.p]; if (!t) return;
       mark(p, t); var dd = p.querySelector(".wc-at"); if (dd) dd.textContent = "Checked in " + t; // the server's time wins
+      var tm = p.querySelector(".wc-t"); if (tm) tm.textContent = "Scanned " + t;
     });
     recount();
   }
@@ -51,7 +53,7 @@
     var q = cur ? new URLSearchParams(cur.dataset.q) : null;
     if (!q || !sel) return;
     var o = Array.prototype.find.call(sel.options, function (x) { return x.dataset.co === q.get("company"); });
-    if (o) sel.value = o.value;
+    if (o && sel.value !== o.value) { sel.value = o.value; document.dispatchEvent(new CustomEvent("cd:ride")); }
   }
   function current() { var c = box.querySelector(".sc-rides [aria-current]"); return c ? c.dataset.q : ""; }
   function load(q, then) {
@@ -104,7 +106,7 @@
   document.addEventListener("cd:scanned", function (e) {
     var id = e.detail && e.detail.id; if (!id) return;
     var p = box.querySelector('.wc-p[data-pid="' + String(id).replace(/"/g, "") + '"]');
-    if (p && live()) { mark(p); recount(); }
+    if (p && live()) { mark(p, e.detail.at); recount(); }
     clearTimeout(timer); timer = setTimeout(poll, 1500);
   });
   recount(); follow();

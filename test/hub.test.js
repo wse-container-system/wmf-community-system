@@ -683,6 +683,39 @@ test("cycling development hub", async (t) => {
     assert.match(lcsv.text, /Approved/);
   });
 
+  await t.test("already scanned: every scanner ticks the names checked in to the chosen ride, a repeat scan says when", async () => {
+    const C = require("../src/corpdata"), hit = (r) => r.json().list, post = (json) => ({ method: "POST", json });
+    const [ann, lim] = await tx(async (c) => [await C.createParticipant(c, { company: "NMDC", full_name: "Tick Test Ann" }, "test", "test"), await C.createParticipant(c, { company: "LIMAD", full_name: "Tick Test Lim" }, "test", "test")]);
+    const wm = await tx((c) => R.createMember(c, { full_name: "Tick Test Rider", email: "tick.rider@example.org", mobile: "0507654000", waiver_consent: true }, "test", "test"));
+    const link = async (scope, companies = null) => { const tk = "tick" + scope + (companies || "") + Date.now(); await pool.query("INSERT INTO scanner_links (token, label, scope, companies) VALUES ($1, $1, $2, $3)", [tk, scope, companies]); return "/s/" + tk; };
+    const both = await link("both"), wmfOnly = await link("wmf"), nmdcOnly = await link("corporate", ["NMDC"]), pub = client();
+    const corpQ = "/scanned?mode=corp&session=ride:AUTO", wmfQ = "/scanned?mode=wmf&activityId=";
+    assert.ok(!hit(await pub(both + corpQ)).some((x) => x.id === ann.pid), "not ticked before the scan");
+    for (const p of [ann, lim]) assert.equal((await pub(both + "/scan", post({ code: p.pid, session: "ride:AUTO" }))).json().status, "ok");
+    const row = hit(await pub(both + corpQ)).find((x) => x.id === ann.pid);
+    assert.deepEqual(Object.keys(row).sort(), ["at", "id", "name"], "names, IDs and times only"); assert.match(row.at, /^\d\d:\d\d$/);
+    const rep = (await pub(nmdcOnly + "/scan", post({ code: ann.pid, session: "ride:AUTO" }))).json();
+    assert.equal(rep.status, "duplicate"); assert.equal(rep.at, row.at, "a repeat scan says when she was scanned");
+    const shop = hit(await pub(nmdcOnly + corpQ));
+    assert.ok(shop.some((x) => x.id === ann.pid)); assert.ok(!shop.some((x) => x.id === lim.pid), "an NMDC link never lists another company");
+    const sid = (await pool.query("SELECT session_id FROM corp_attendance WHERE participant_id = $1", [ann.id])).rows[0].session_id;
+    assert.equal(hit(await admin("/api/corp/scanned?session=" + sid)).filter((x) => x.id === ann.pid).length, 1, "the staff scanner shows her once");
+    // WMF
+    assert.equal((await pub(both + "/find", post({ q: "tick test rider", activityId: "RIDE-MORNING" }))).json()[0].scanned, false);
+    assert.equal((await pub(both + "/scan", post({ code: wm.member_id, activityId: "RIDE-MORNING" }))).json().status, "ok");
+    assert.equal((await pub(both + "/find", post({ q: "tick test rider", activityId: "RIDE-MORNING" }))).json()[0].scanned, true, "ticked in the search");
+    const wr = (await pub(wmfOnly + "/scan", post({ code: wm.member_id, activityId: "RIDE-MORNING" }))).json();
+    assert.equal(wr.status, "duplicate"); assert.match(wr.at, /^(\d\d:\d\d)?$/);
+    assert.ok(hit(await pub(wmfOnly + wmfQ + "RIDE-MORNING")).some((x) => x.id === wm.member_id));
+    assert.ok(!hit(await pub(wmfOnly + wmfQ + "RIDE-MONDAY-MADNESS")).some((x) => x.id === wm.member_id), "not on another ride's list");
+    assert.ok(hit(await admin("/api/scanned?activityId=RIDE-MORNING&date=" + today)).some((x) => x.id === wm.member_id));
+    // each link sees only its own programme; the staff lists need sign-in
+    assert.equal((await pub(wmfOnly + corpQ)).status, 403); assert.equal((await pub(nmdcOnly + wmfQ + "RIDE-MORNING")).status, 403);
+    for (const p of ["/api/scanned?activityId=RIDE-MORNING&date=" + today, "/api/corp/scanned?session=ride:AUTO"]) assert.notEqual((await pub(p)).status, 200);
+    assert.match(ok200(await pub(both), "scanner link").text, /id="scannedBox"/);
+    assert.match(ok200(await admin("/scan"), "WMF scanner").text, /id="scannedBox"/);
+  });
+
   await t.test("mystery box: riders guess with name and mobile, staff reveal, winners get a WhatsApp link", async () => {
     const MB = require("../src/mysterybox");
     assert.ok(MB.matches("A bike helmet!", "Bike helmet")); assert.ok(MB.matches("helmets", "Kask helmet")); assert.equal(MB.matches("Socks", "Kask helmet"), false); assert.ok(MB.matches("Kask helmet", "helmet"));
